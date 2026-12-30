@@ -81,19 +81,28 @@ export function SplashScreen({ onComplete, durationMs = 5000 }: SplashScreenProp
         aria-hidden="true"
       />
 
-      {/* Centered Animated Original Logo */}
+      {/* Centered Crisp Original Logo — animations run strictly on outer ring siblings, never scaling the bitmap */}
       <div className="relative z-10 flex flex-col items-center text-center max-w-md">
-        <div className="relative splash-logo-pop">
-          {/* Glowing gold shimmer ring */}
+        <div className="relative flex h-36 w-36 items-center justify-center">
+          {/* Outer animated gold shimmer ring wrapper */}
           <div
             className="splash-ring-sweep pointer-events-none absolute -inset-2.5 rounded-full"
             aria-hidden="true"
           />
-          <div className="relative flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-[#D4AF37] bg-black p-1 shadow-[0_0_45px_rgba(212,175,55,0.45)] splash-logo-pulse">
+          <div
+            className="splash-ring-glow pointer-events-none absolute -inset-1 rounded-full border border-[#FFE59B]/60"
+            aria-hidden="true"
+          />
+          {/* Static unscaled high-DPI logo frame */}
+          <div className="relative z-10 flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border-2 border-[#D4AF37] bg-black p-1 shadow-[0_0_32px_rgba(212,175,55,0.42)]">
             {BRAND_CONFIG.officialLogoUrl ? (
               <img
                 src={BRAND_CONFIG.officialLogoUrl}
                 alt={BRAND_CONFIG.fullName}
+                width={144}
+                height={144}
+                decoding="sync"
+                loading="eager"
                 className="h-full w-full object-contain"
               />
             ) : (

@@ -416,4 +416,14 @@ export interface GiftCodeClaimResult {
   ledger_id: string | null;
 }
 
+export interface PopupAnnouncement {
+  id: number;
+  is_enabled: boolean;
+  badge_text: string;
+  title: string;
+  message: string;
+  updated_at?: string;
+}
+
+
 

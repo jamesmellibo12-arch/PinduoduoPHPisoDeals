@@ -27,21 +27,41 @@ const safeAuthStorage = {
   getItem(key: string): string | null {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem(key);
+        const val = window.localStorage.getItem(key);
+        if (val !== null) return val;
       }
     } catch {
-      // Fallback to memory storage in restricted WebViews
+      // Fallback to sessionStorage in restricted WebViews
+    }
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const val = window.sessionStorage.getItem(key);
+        if (val !== null) return val;
+      }
+    } catch {
+      // Fallback to memory storage
     }
     return memoryStorage.get(key) ?? null;
   },
   setItem(key: string, value: string): void {
+    let persisted = false;
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(key, value);
-        return;
+        persisted = true;
       }
     } catch {
-      // Fallback to memory storage in restricted WebViews
+      // Fallback below
+    }
+    if (!persisted) {
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          window.sessionStorage.setItem(key, value);
+          persisted = true;
+        }
+      } catch {
+        // Fallback below
+      }
     }
     memoryStorage.set(key, value);
   },
@@ -49,10 +69,16 @@ const safeAuthStorage = {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(key);
-        return;
       }
     } catch {
-      // Fallback to memory storage in restricted WebViews
+      // Ignore
+    }
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore
     }
     memoryStorage.delete(key);
   },

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  Sparkles,
   Tag,
   Ticket,
   User,
@@ -29,6 +30,7 @@ import { AdminActivitiesView } from '../components/admin/AdminActivitiesView';
 import { AdminGiftCodesView } from '../components/admin/AdminGiftCodesView';
 import { AdminMembersView } from '../components/admin/AdminMembersView';
 import { AdminOrdersView } from '../components/admin/AdminOrdersView';
+import { AdminPopupAnnouncementView } from '../components/admin/AdminPopupAnnouncementView';
 import {
   AdminOverviewView,
   type AdminSection,
@@ -73,6 +75,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
   { id: 'gift_codes', label: 'Gift Codes', icon: Ticket },
+  { id: 'popup', label: 'Pop-Up Announcement', icon: Sparkles },
   { id: 'banners', label: '5-Slot Banners', icon: ImageIcon },
   { id: 'verse', label: 'Daily Verse', icon: BookOpen },
   { id: 'ranks', label: 'Membership Ranks', icon: Award },
@@ -120,6 +123,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'PROMO REWARDS',
     title: 'Gift Codes',
     subtitle: 'Create up to 6 active secret gift codes with reward points and claim caps.',
+  },
+  popup: {
+    eyebrow: 'FESTIVE GREETING',
+    title: 'Pop-Up Announcement',
+    subtitle: 'Edit and toggle the celebratory pop-up shown after the 5-second splash screen.',
   },
   banners: {
     eyebrow: 'HOME CAROUSEL',
@@ -447,6 +455,8 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               onChanged={loadData}
             />
           ) : null}
+
+          {section === 'popup' ? <AdminPopupAnnouncementView adminId={profile.id} /> : null}
 
           {section === 'banners' ? (
             <AdminBannersView

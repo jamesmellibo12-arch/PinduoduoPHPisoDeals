@@ -257,6 +257,25 @@
   animation: splash-pulse 2.6s ease-in-out 0.75s infinite;
 }
 
+@keyframes splash-ring-glow-kf {
+  0%, 100% {
+    opacity: 0.45;
+    box-shadow: 0 0 14px rgba(212, 175, 55, 0.25);
+  }
+  50% {
+    opacity: 0.95;
+    box-shadow: 0 0 28px rgba(255, 229, 155, 0.6);
+  }
+}
+
+.splash-ring-glow {
+  animation: splash-ring-glow-kf 2.6s ease-in-out infinite;
+}
+
+.popup-sparkle-soft {
+  animation: sparkle-float 4.8s ease-in-out infinite;
+}
+
 .splash-ring-sweep {
   background: conic-gradient(
     from 0deg,
@@ -289,7 +308,9 @@
   .sparkle-bokeh,
   .splash-logo-pop,
   .splash-logo-pulse,
+  .splash-ring-glow,
   .splash-ring-sweep,
+  .popup-sparkle-soft,
   .btn-shimmer-gold::after,
   .confetti-coin,
   .burst-badge {

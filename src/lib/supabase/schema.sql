@@ -593,5 +593,61 @@ $$;
 revoke all on function public.claim_gift_code(text) from public;
 grant execute on function public.claim_gift_code(text) to authenticated;
 
+-- ============================================================================
+-- Incremental Migration: Festive Pop-Up Announcement (id = 1)
+-- Run these idempotent statements in the Supabase SQL Editor:
+-- ============================================================================
+
+create table if not exists public.popup_announcement (
+  id integer primary key default 1 check (id = 1),
+  is_enabled boolean not null default false,
+  badge_text text not null default 'HAPPY NEW YEAR 2027',
+  title text not null default 'Happy New Year 2027!',
+  message text not null default '',
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.popup_announcement (id, is_enabled, badge_text, title, message)
+values (
+  1,
+  false,
+  'HAPPY NEW YEAR 2027',
+  'Happy New Year 2027!',
+  'Wishing our PINDUODUO PH family a blessed, joyful, and abundant New Year! Keep checking in daily and enjoy Piso Deals & Freebies.'
+)
+on conflict (id) do nothing;
+
+alter table public.popup_announcement enable row level security;
+
+drop policy if exists "popup_announcement_read_all" on public.popup_announcement;
+create policy "popup_announcement_read_all"
+  on public.popup_announcement for select
+  using (true);
+
+drop policy if exists "popup_announcement_admin_write" on public.popup_announcement;
+create policy "popup_announcement_admin_write"
+  on public.popup_announcement for all
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.status = 'active'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.status = 'active'
+    )
+  );
+
+grant select on public.popup_announcement to anon, authenticated;
+grant insert, update, delete on public.popup_announcement to authenticated;
+
+
 
 

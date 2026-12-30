@@ -198,6 +198,10 @@ export const PLANNED_SUPABASE_TABLES = [
     purpose: 'Per-member atomic gift code claim records preventing duplicate redemptions.',
   },
   {
+    name: 'popup_announcement',
+    purpose: 'Festive Admin-editable pop-up announcement modal shown after the splash screen (id = 1).',
+  },
+  {
     name: 'admin_logs',
     purpose: 'Immutable audit trail of Admin actions.',
   },

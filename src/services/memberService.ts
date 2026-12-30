@@ -14,6 +14,7 @@ import {
   type NotificationItem,
   type OrderWithItems,
   type PointsLedgerRow,
+  type PopupAnnouncement,
   type ProductWithDetails,
   type ServiceResult,
   type ShippingAddress,
@@ -863,6 +864,24 @@ export async function fetchDailyVerse(): Promise<ServiceResult<DailyVerse | null
   }
 
   return { status: 'success', data: (data ?? null) as DailyVerse | null };
+}
+
+export async function fetchPopupAnnouncement(): Promise<ServiceResult<PopupAnnouncement | null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('popup_announcement')
+    .select('id, is_enabled, badge_text, title, message, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError) {
+    // Gracefully return null if the table hasn't been created yet
+    return { status: 'success', data: null };
+  }
+
+  return { status: 'success', data: (data ?? null) as PopupAnnouncement | null };
 }
 
 export async function uploadActivityMedia(

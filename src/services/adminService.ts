@@ -12,6 +12,7 @@ import {
   type OrderWithItems,
   type PointsLedgerRow,
   type PointsLedgerType,
+  type PopupAnnouncement,
   type ProductCategory,
   DEFAULT_ESTIMATED_DELIVERY,
   MAX_ACTIVE_GIFT_CODES,
@@ -1514,4 +1515,84 @@ export async function adminDeleteGiftCode(params: {
   });
 
   return { status: 'success', data: null };
+}
+
+export async function fetchPopupAnnouncementAdmin(): Promise<
+  ServiceResult<PopupAnnouncement | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('popup_announcement')
+    .select('id, is_enabled, badge_text, title, message, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        dbError.code === 'PGRST205' || dbError.code === '42P01'
+          ? 'Table public.popup_announcement does not exist yet. Run the Pop-Up Announcement SQL migration in src/lib/supabase/schema.sql.'
+          : formatDbError(dbError, 'Could not load pop-up announcement.'),
+    };
+  }
+
+  return { status: 'success', data: (data ?? null) as PopupAnnouncement | null };
+}
+
+export async function adminSavePopupAnnouncement(params: {
+  adminId: string;
+  is_enabled: boolean;
+  badge_text: string;
+  title: string;
+  message: string;
+}): Promise<ServiceResult<PopupAnnouncement>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    id: 1,
+    is_enabled: params.is_enabled,
+    badge_text: params.badge_text.trim(),
+    title: params.title.trim(),
+    message: params.message.trim(),
+    updated_by: params.adminId,
+    updated_at: nowIso,
+  };
+
+  const { data, error: dbError } = await supabase
+    .from('popup_announcement')
+    .upsert(payload)
+    .select('id, is_enabled, badge_text, title, message, updated_at')
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        dbError.code === 'PGRST205' || dbError.code === '42P01'
+          ? 'Table public.popup_announcement does not exist yet. Run the Pop-Up Announcement SQL migration in src/lib/supabase/schema.sql.'
+          : formatDbError(dbError, 'Could not save pop-up announcement.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'update_popup_announcement',
+    entityType: 'popup_announcement',
+    entityId: '1',
+    details: {
+      is_enabled: payload.is_enabled,
+      badge_text: payload.badge_text,
+      title: payload.title,
+      has_message: Boolean(payload.message),
+    },
+  });
+
+  return { status: 'success', data: data as PopupAnnouncement };
 }

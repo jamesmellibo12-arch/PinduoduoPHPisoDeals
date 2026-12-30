@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandLogo } from './components/BrandLogo';
-import { PwaInstallModal } from './components/PwaInstallModal';
+import { PopupAnnouncementModal } from './components/PopupAnnouncementModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { SplashScreen } from './components/SplashScreen';
 import { initSoundUnlockListeners } from './lib/soundEffects';
@@ -46,6 +46,27 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [showSplash, setShowSplash] = useState<boolean>(() => !hasSeenSplash());
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const profileRef = useRef<UserProfile | null>(null);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  const replaceRoute = useCallback((nextRoute: AppRoute) => {
+    if (window.location.pathname !== nextRoute) {
+      try {
+        window.history.replaceState({}, '', nextRoute);
+      } catch {
+        // Ignore history restriction in sandboxed WebViews
+      }
+    }
+    setRoute(nextRoute);
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      // Ignore scroll error in restricted WebViews
+    }
+  }, []);
 
   const navigate = useCallback((nextRoute: AppRoute) => {
     if (window.location.pathname !== nextRoute) {
@@ -77,15 +98,25 @@ export default function App() {
     setShowSplash(false);
   }, []);
 
+  // Keep signed-in users on their verified dashboard when pressing Back
   useEffect(() => {
     const handlePopState = () => {
-      setRoute(normalizeRoute(window.location.pathname));
+      const next = normalizeRoute(window.location.pathname);
+      const activeProfile = profileRef.current;
+      if (activeProfile && activeProfile.status === 'active') {
+        const home = resolveDashboardRouteForRole(activeProfile.role);
+        if (next === '/login' || next === '/register' || next !== home) {
+          replaceRoute(home);
+          return;
+        }
+      }
+      setRoute(next);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [replaceRoute]);
 
-  // Hydrate active Supabase session & server-verified role on boot
+  // Hydrate active Supabase session & server-verified role on boot and resume
   useEffect(() => {
     let active = true;
     const hydrate = async () => {
@@ -93,17 +124,12 @@ export default function App() {
       if (!active) return;
 
       if (verified && verified.status === 'active') {
+        profileRef.current = verified;
         setProfile(verified);
         const dest = resolveDashboardRouteForRole(verified.role);
-        if (window.location.pathname !== dest) {
-          try {
-            window.history.replaceState({}, '', dest);
-          } catch {
-            // Ignore history restriction in sandboxed WebViews
-          }
-        }
-        setRoute(dest);
+        replaceRoute(dest);
       } else {
+        profileRef.current = null;
         setProfile(null);
         if (errorMessage) setAuthNotice(errorMessage);
       }
@@ -113,10 +139,17 @@ export default function App() {
     void hydrate();
 
     const supabase = getSupabaseClient();
-    const subscription = supabase?.auth.onAuthStateChange((event) => {
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        profileRef.current = null;
         setProfile(null);
-        navigate('/login');
+        replaceRoute('/login');
+      } else if (
+        (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
+        session?.user &&
+        !profileRef.current
+      ) {
+        void hydrate();
       }
     }).data.subscription;
 
@@ -124,23 +157,26 @@ export default function App() {
       active = false;
       subscription?.unsubscribe();
     };
-  }, [navigate]);
+  }, [replaceRoute]);
 
   const handleAuthSuccess = useCallback(
     (verifiedProfile: UserProfile, destination: AppRoute) => {
       setAuthNotice(null);
+      profileRef.current = verifiedProfile;
       setProfile(verifiedProfile);
-      navigate(destination);
+      // Replace /login or /register in history so Back never flashes Sign In
+      replaceRoute(destination);
     },
-    [navigate],
+    [replaceRoute],
   );
 
   const handleLogout = useCallback(async () => {
     await signOutSession();
+    profileRef.current = null;
     setProfile(null);
     setAuthNotice(null);
-    navigate('/login');
-  }, [navigate]);
+    replaceRoute('/login');
+  }, [replaceRoute]);
 
   const renderMainContent = () => {
     if (booting) {
@@ -152,48 +188,8 @@ export default function App() {
       );
     }
 
-    // Server-verified role route guards
-    if (route === '/admin') {
-      if (!profile || profile.status !== 'active') {
-        return (
-          <LoginPage
-            onNavigate={navigate}
-            onAuthSuccess={handleAuthSuccess}
-            externalMessage={
-              authNotice || 'Sign in with a verified Admin account to access the Admin Console.'
-            }
-          />
-        );
-      }
-      if (profile.role !== 'admin') {
-        return (
-          <MemberDashboard
-            profile={profile}
-            onProfileChange={setProfile}
-            onLogout={handleLogout}
-          />
-        );
-      }
-      return (
-        <AdminDashboard
-          profile={profile}
-          onProfileChange={setProfile}
-          onNavigate={navigate}
-          onLogout={handleLogout}
-        />
-      );
-    }
-
-    if (route === '/member') {
-      if (!profile || profile.status !== 'active') {
-        return (
-          <LoginPage
-            onNavigate={navigate}
-            onAuthSuccess={handleAuthSuccess}
-            externalMessage={authNotice}
-          />
-        );
-      }
+    // Always keep signed-in active sessions on their verified dashboard (never flash Sign In)
+    if (profile && profile.status === 'active') {
       if (profile.role === 'admin') {
         return (
           <AdminDashboard
@@ -209,6 +205,18 @@ export default function App() {
           profile={profile}
           onProfileChange={setProfile}
           onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (route === '/admin') {
+      return (
+        <LoginPage
+          onNavigate={navigate}
+          onAuthSuccess={handleAuthSuccess}
+          externalMessage={
+            authNotice || 'Sign in with a verified Admin account to access the Admin Console.'
+          }
         />
       );
     }
@@ -231,7 +239,7 @@ export default function App() {
       <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-hidden shadow-2xl app-canvas-texture flex flex-col">
         <PwaUpdateBanner />
         {renderMainContent()}
-        <PwaInstallModal ready={!showSplash} />
+        <PopupAnnouncementModal ready={!showSplash && !booting} />
         {showSplash ? <SplashScreen onComplete={handleSplashComplete} durationMs={5000} /> : null}
       </div>
     </div>
