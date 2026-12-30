@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Award, BookHeart, Crown, ShieldCheck, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Award, BookHeart, Crown, ShieldCheck, Trophy } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import {
@@ -101,19 +101,40 @@ export function MemberCardModal({
 
   return (
     <div
-      className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label="Member Profile Card"
-      onClick={onClose}
     >
+      {/* Sticky Crimson Header */}
       <div
-        className="animate-fade-up relative w-full max-w-[380px] overflow-hidden rounded-3xl border border-[#E9D3A1] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+        style={{
+          background: 'linear-gradient(145deg, #7A0918 0%, #B8142C 60%, #6B0816 100%)',
+        }}
       >
-        {/* Festive Crimson Header Band */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Back"
+          className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-[16px] font-bold leading-tight text-white truncate">
+            Member Profile Card
+          </h2>
+          <p className="text-[11px] text-[#FFF5E4]/85 truncate">
+            {card?.full_name ?? fallbackName ?? 'Verified community profile'}
+          </p>
+        </div>
+      </div>
+
+      {/* Scrollable Profile Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
         <div
-          className="relative h-24 w-full"
+          className="relative h-20 w-full"
           style={{
             background: 'linear-gradient(145deg, #7A0918 0%, #B8142C 60%, #6B0816 100%)',
           }}
@@ -125,25 +146,9 @@ export function MemberCardModal({
                 'linear-gradient(90deg, transparent 0%, #D4AF37 25%, #FFE59B 50%, #D4AF37 75%, transparent 100%)',
             }}
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back"
-            className="press-tactile absolute left-3 top-3 flex h-10 w-10 min-h-[40px] min-w-[40px] items-center justify-center rounded-full border-2 border-white/90 bg-black/45 text-white shadow-md backdrop-blur-sm hover:bg-black/65 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close profile card"
-            className="absolute right-3 top-3 flex h-10 w-10 min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-black/30 text-white hover:bg-black/50 transition-colors cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
-        <div className="px-6 pb-6">
+        <div className="px-6 pb-[max(24px,env(safe-area-inset-bottom))]">
           {/* Avatar overlapping header */}
           <div className="-mt-12 flex justify-center">
             <AvatarDisplay

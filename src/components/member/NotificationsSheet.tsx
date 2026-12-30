@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, CheckCheck, X } from 'lucide-react';
+import { ArrowLeft, Bell, CheckCheck } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { type NotificationItem } from '../../types/domain';
@@ -26,52 +26,46 @@ export function NotificationsSheet({
 
   return (
     <div
-      className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/45 backdrop-blur-sm"
+      className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-labelledby="notifications-title"
     >
-      <div className="flex max-h-[85dvh] w-full flex-col rounded-t-3xl border-t border-[#E9E4E1] bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-t-3xl border-b border-[#E9E4E1] bg-white px-4 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Back"
-              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <div className="min-w-0">
-              <h2 id="notifications-title" className="font-display text-[17px] font-bold text-[#1A1615] truncate">
-                Notifications
-              </h2>
-              <p className="text-[12px] text-[#827874] tabular-nums">{unreadCount} unread</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            {unreadCount > 0 ? (
-              <button
-                type="button"
-                onClick={onMarkAllRead}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FDF2F3] cursor-pointer"
-              >
-                <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Read all</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close notifications"
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F1EE] cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
+      <div
+        className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+        style={{
+          background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+        }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <div className="min-w-0">
+            <h2 id="notifications-title" className="font-display text-[17px] font-bold text-white truncate">
+              Notifications
+            </h2>
+            <p className="text-[11px] text-[#FFF5E4]/85 tabular-nums">{unreadCount} unread</p>
           </div>
         </div>
+        {unreadCount > 0 ? (
+          <button
+            type="button"
+            onClick={onMarkAllRead}
+            className="press-tactile inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3 text-[12px] font-semibold text-white hover:bg-white/25 cursor-pointer"
+          >
+            <CheckCheck className="h-4 w-4" aria-hidden="true" />
+            <span>Read all</span>
+          </button>
+        ) : null}
+      </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#F0EBE8]">
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F0EBE8] pb-[env(safe-area-inset-bottom)]">
           {notifications.length === 0 ? (
             <EmptyState
               icon={<Bell className="h-5 w-5" aria-hidden="true" />}
@@ -112,7 +106,6 @@ export function NotificationsSheet({
               </button>
             ))
           )}
-        </div>
       </div>
     </div>
   );

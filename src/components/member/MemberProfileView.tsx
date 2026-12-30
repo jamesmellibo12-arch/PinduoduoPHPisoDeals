@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, LogOut, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LogOut, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AvatarPickerModal } from '../AvatarPickerModal';
 import { EmptyState } from '../EmptyState';
@@ -326,40 +326,37 @@ export function MemberProfileView({
       </section>
 
       {addressFormOpen ? (
-        <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm"
+        <form
+          onSubmit={handleSaveAddress}
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
-          <form
-            onSubmit={handleSaveAddress}
-            className="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E9E4E1] bg-white"
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E9E4E1] bg-white px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setAddressFormOpen(false)}
-                  aria-label="Back"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <h3 className="font-display text-[16px] font-bold text-[#1A1615] truncate">
-                  {addressForm.id ? 'Edit Shipping Address' : 'New Shipping Address'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAddressFormOpen(false)}
-                aria-label="Close"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F1EE] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <button
+              type="button"
+              onClick={() => setAddressFormOpen(false)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-[16px] font-bold text-white truncate">
+                {addressForm.id ? 'Edit Shipping Address' : 'New Shipping Address'}
+              </h3>
+              <p className="text-[11px] text-[#FFF5E4]/85 truncate">
+                Used for J&amp;T Express free delivery
+              </p>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-4 pb-6 space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3.5">
 
             <div className="grid grid-cols-1 gap-3">
               <input
@@ -485,9 +482,8 @@ export function MemberProfileView({
                 {savingAddress ? 'Saving…' : 'Save Address'}
               </button>
             </div>
-            </div>
-          </form>
-        </div>
+          </div>
+        </form>
       ) : null}
     </div>
   );

@@ -189,6 +189,7 @@ export function MemberDashboard({
     openNonce: number;
   } | null>(null);
   const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
+  const [csOpen, setCsOpen] = useState(false);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
   const [acknowledgingAward, setAcknowledgingAward] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -893,7 +894,9 @@ export function MemberDashboard({
             </div>
           ) : null}
 
-          {activeTab === 'chat' ? <FreedomChatView currentUser={profile} /> : null}
+          {activeTab === 'chat' ? (
+            <FreedomChatView currentUser={profile} onBack={() => setActiveTab('home')} />
+          ) : null}
 
           {activeTab === 'rewards' ? (
             <RewardsShopView
@@ -960,8 +963,14 @@ export function MemberDashboard({
         </main>
       </div>
 
-      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden while inside Product Detail / Checkout / Order Successful */}
-      {!rewardsOverlayOpen ? (
+      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden during full-screen chats, modals, or checkout */}
+      {!(
+        activeTab === 'chat' ||
+        rewardsOverlayOpen ||
+        notificationsOpen ||
+        Boolean(selectedMemberCard) ||
+        csOpen
+      ) ? (
         <nav
           aria-label="Member mobile navigation"
           className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 border-t border-[#E9D3A1]/80 bg-[#FFFDF9]/92 backdrop-blur-lg shadow-[0_-6px_24px_-12px_rgba(90,20,28,0.18)] pb-[env(safe-area-inset-bottom)]"
@@ -972,7 +981,7 @@ export function MemberDashboard({
               const isActive =
                 activeTab === item.id ||
                 (item.id === 'home' &&
-                  (activeTab === 'chat' || activeTab === 'activities' || activeTab === 'points'));
+                  (activeTab === 'activities' || activeTab === 'points'));
               return (
                 <button
                   key={item.id}
@@ -1015,8 +1024,14 @@ export function MemberDashboard({
         onAcknowledge={handleAcknowledgeAward}
       />
 
-      {!rewardsOverlayOpen ? (
+      {!(
+        activeTab === 'chat' ||
+        rewardsOverlayOpen ||
+        notificationsOpen ||
+        Boolean(selectedMemberCard)
+      ) ? (
         <CustomerServiceWidget
+          onOpenChange={setCsOpen}
           context={{
             profile,
             currentRank,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ExternalLink, Headset, Send, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Headset, Send } from 'lucide-react';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { playNotificationSound } from '../../lib/soundEffects';
 import { fetchVerifiedProfile } from '../../services/authService';
@@ -662,6 +662,7 @@ interface CustomerServiceWidgetProps {
   context?: CustomerServiceContext | null;
   triggerRequest?: CustomerServiceTrigger | null;
   variant?: 'member' | 'auth';
+  onOpenChange?: (open: boolean) => void;
   onLiveProfileSynced?: (profile: UserProfile) => void;
   onLiveRankSynced?: (rank: MyLeaderboardRank | null) => void;
 }
@@ -670,6 +671,7 @@ export function CustomerServiceWidget({
   context = null,
   triggerRequest = null,
   variant = 'member',
+  onOpenChange,
   onLiveProfileSynced,
   onLiveRankSynced,
 }: CustomerServiceWidgetProps) {
@@ -679,6 +681,16 @@ export function CustomerServiceWidget({
   const [input, setInput] = useState('');
 
   useBackNavigation(open, () => setOpen(false));
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpenChange?.(false);
+    };
+  }, [onOpenChange]);
   const [typing, setTyping] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
@@ -838,74 +850,61 @@ export function CustomerServiceWidget({
   };
 
   const fabBottomClass = variant === 'auth' ? 'bottom-5' : 'bottom-[78px]';
-  const drawerBottomClass = variant === 'auth' ? 'bottom-[82px]' : 'bottom-[140px]';
 
   return (
     <>
-      {/* Floating Crimson-and-Gold Customer Service Button pinned inside 430px frame */}
-      <div
-        className={`pointer-events-none fixed ${fabBottomClass} left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-4 flex justify-end`}
-      >
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
-          aria-label={open ? 'Close Customer Service chat' : 'Open Customer Service chat'}
-          aria-expanded={open}
-          className="pointer-events-auto press-tactile inline-flex h-13 w-13 items-center justify-center rounded-full border-2 border-[#E6C782] bg-gradient-to-br from-[#C71A34] via-[#990F23] to-[#6B0816] text-white shadow-[0_12px_28px_-8px_rgba(122,9,24,0.65)] hover:brightness-105 cursor-pointer"
+      {/* Floating Crimson-and-Gold Customer Service Button pinned inside 430px frame — hidden when open */}
+      {!open ? (
+        <div
+          className={`pointer-events-none fixed ${fabBottomClass} left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-4 flex justify-end`}
         >
-          {open ? (
-            <X className="h-5 w-5 text-[#FFF5E4]" aria-hidden="true" />
-          ) : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Open Customer Service chat"
+            aria-expanded={open}
+            className="pointer-events-auto press-tactile inline-flex h-13 w-13 items-center justify-center rounded-full border-2 border-[#E6C782] bg-gradient-to-br from-[#C71A34] via-[#990F23] to-[#6B0816] text-white shadow-[0_12px_28px_-8px_rgba(122,9,24,0.65)] hover:brightness-105 cursor-pointer"
+          >
             <Headset className="h-5 w-5 text-[#FFE59B]" aria-hidden="true" />
-          )}
-        </button>
-      </div>
+          </button>
+        </div>
+      ) : null}
 
-      {/* Customer Service Chat Panel constrained inside 430px mobile frame */}
+      {/* Full-Screen Customer Service View constrained inside 430px mobile frame */}
       {open ? (
         <section
           role="dialog"
-          aria-modal="false"
+          aria-modal="true"
           aria-label="PINDUODUO PH Customer Service"
-          className={`animate-fade-up fixed ${drawerBottomClass} left-1/2 z-50 flex max-h-[68dvh] w-[calc(100%-24px)] max-w-[406px] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-[#E9D3A1] bg-[#FFFDF9] shadow-[0_22px_50px_-16px_rgba(58,8,16,0.45)]`}
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
         >
-          {/* Curved Crimson Header (High-Contrast White Text) */}
+          {/* Sticky Crimson Header (High-Contrast White Text) */}
           <div
-            className="flex items-center justify-between gap-2 px-3 py-3 text-white border-b border-[#D4AF37]/40"
+            className="sticky top-0 z-10 flex items-center gap-3 px-3.5 py-3 text-white border-b border-[#D4AF37]/40 shrink-0"
             style={{
               background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
             }}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Back"
-                className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <div className="min-w-0">
-                <p className="font-display text-[14px] font-bold leading-tight text-white truncate">
-                  Customer Service
-                </p>
-                <p className="text-[11px] text-[#FFF5E4]/85 truncate">
-                  {isGuest ? 'Password & sign-in help · Free support' : 'Live account helper · Free support'}
-                </p>
-              </div>
-            </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close chat panel"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 cursor-pointer"
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </button>
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-[15px] font-bold leading-tight text-white truncate">
+                Customer Service
+              </p>
+              <p className="text-[11px] text-[#FFF5E4]/85 truncate">
+                {isGuest ? 'Password & sign-in help · Free support' : 'Live account helper · Free support'}
+              </p>
+            </div>
           </div>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 bg-[#FFF9F2]">
+          {/* Scrollable Messages Area */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -971,8 +970,8 @@ export function CustomerServiceWidget({
             <div ref={endRef} />
           </div>
 
-          {/* Input & Messenger Group Chat CTA */}
-          <div className="border-t border-[#E9DFD5] bg-white p-3 space-y-2.5">
+          {/* Sticky Bottom Input & Messenger Group Chat CTA */}
+          <div className="shrink-0 border-t border-[#E9DFD5] bg-white px-3.5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] space-y-2.5">
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <input
                 type="text"

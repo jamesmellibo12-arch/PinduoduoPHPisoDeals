@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Camera, Check, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Trash2 } from 'lucide-react';
 import { AvatarDisplay, CARTOON_AVATARS, CartoonAvatarThumb } from './AvatarDisplay';
 import { StatusNotice } from './StatusNotice';
 import { useBackNavigation } from '../hooks/useBackNavigation';
@@ -118,67 +118,49 @@ export function AvatarPickerModal({
 
   return (
     <div
-      className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label="Choose Your Avatar"
-      onClick={() => {
-        if (!isBusy) onClose();
-      }}
     >
+      {/* Sticky Header */}
       <div
-        className="animate-fade-up w-full overflow-hidden rounded-t-3xl border border-[#E9D3A1] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 px-3.5 py-3 text-white"
+        style={{
+          background: 'linear-gradient(145deg, #7A0918 0%, #B8142C 65%, #6B0816 100%)',
+        }}
       >
-        {/* Header */}
-        <div
-          className="flex items-center justify-between gap-2 px-3.5 py-3 text-white"
-          style={{
-            background: 'linear-gradient(145deg, #7A0918 0%, #B8142C 65%, #6B0816 100%)',
-          }}
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={onClose}
+          aria-label="Back"
+          className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] disabled:opacity-50 cursor-pointer"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={onClose}
-              aria-label="Back"
-              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] disabled:opacity-50 cursor-pointer"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <AvatarDisplay
-              name={fullName}
-              avatarUrl={profile.avatar_url}
-              avatarPreset={profile.avatar_preset}
-              avatarVersion={profile.updated_at}
-              sizeClass="h-10 w-10"
-              textClass="text-[13px]"
-              ringClass="ring-2 ring-[#FFE59B]"
-            />
-            <div className="min-w-0">
-              <h3 className="font-display text-[15px] font-bold leading-tight truncate">
-                Choose Your Avatar
-              </h3>
-              <p className="text-[11px] text-[#FFF5E4]/85 truncate">
-                Tap any cartoon to save immediately
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={onClose}
-            aria-label="Close avatar picker"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 disabled:opacity-50 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <AvatarDisplay
+          name={fullName}
+          avatarUrl={profile.avatar_url}
+          avatarPreset={profile.avatar_preset}
+          avatarVersion={profile.updated_at}
+          sizeClass="h-10 w-10"
+          textClass="text-[13px]"
+          ringClass="ring-2 ring-[#FFE59B]"
+        />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-[15px] font-bold leading-tight truncate">
+            Choose Your Avatar
+          </h3>
+          <p className="text-[11px] text-[#FFF5E4]/85 truncate">
+            Tap any cartoon to save immediately
+          </p>
         </div>
+      </div>
 
-        <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
+      <div className="h-[2px] w-full shrink-0 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
 
-        <div className="space-y-4 p-5 pb-6">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-5 p-5 pb-[max(24px,env(safe-area-inset-bottom))]">
           {error ? <StatusNotice tone="warning" message={error} /> : null}
 
           {/* 8 Cartoon Avatars Grid */}
@@ -260,7 +242,6 @@ export function AvatarPickerModal({
               Photos are compressed to ≤ 1 MB and saved directly to your account.
             </p>
           </div>
-        </div>
       </div>
     </div>
   );

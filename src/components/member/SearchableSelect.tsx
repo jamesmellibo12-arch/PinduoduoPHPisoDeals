@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Search } from 'lucide-react';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 
 interface SearchableSelectProps {
@@ -61,37 +61,31 @@ export function SearchableSelect({
 
       {open ? (
         <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-[80] flex items-end justify-center bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label={`Select ${label}`}
         >
-          <div className="flex max-h-[80dvh] w-full flex-col rounded-t-2xl border border-[#E3DDD9] bg-white">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-t-2xl border-b border-[#E9E4E1] bg-white px-3.5 py-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  aria-label="Back"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <h4 className="font-display text-[15px] font-bold text-[#1A1615] truncate">
-                  Select {label}
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close selector"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F1EE] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <h4 className="font-display text-[16px] font-bold text-white truncate">
+              Select {label}
+            </h4>
+          </div>
 
-            <div className="border-b border-[#F0EBE8] p-3">
+          <div className="shrink-0 border-b border-[#F0EBE8] bg-white p-3">
               <div className="relative">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#827874]"
@@ -108,7 +102,7 @@ export function SearchableSelect({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-[#F4F0ED]">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F4F0ED] pb-[env(safe-area-inset-bottom)]">
               {filtered.length === 0 ? (
                 <p className="px-4 py-8 text-center text-[13px] text-[#827874]">
                   No matching {label.toLowerCase()} found.
@@ -141,7 +135,6 @@ export function SearchableSelect({
                 })
               )}
             </div>
-          </div>
         </div>
       ) : null}
     </div>

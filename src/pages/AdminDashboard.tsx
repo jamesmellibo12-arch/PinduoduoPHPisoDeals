@@ -19,7 +19,6 @@ import {
   Ticket,
   User,
   Users,
-  X,
 } from 'lucide-react';
 import { AvatarDisplay } from '../components/AvatarDisplay';
 import { FreedomChatView } from '../components/FreedomChatView';
@@ -236,39 +235,28 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
 
   return (
     <div className="min-h-dvh w-full overflow-x-hidden app-canvas-texture text-[#1A1615] flex flex-col">
-      {/* Slide-Over Mobile Admin Drawer (available at all viewport widths) */}
+      {/* Full-Screen Admin Navigation Drawer */}
       {drawerOpen ? (
-        <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex"
+        <aside
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col bg-[#191615] text-white shadow-2xl"
           role="dialog"
           aria-modal="true"
+          aria-label="Admin navigation"
         >
-          <div
-            className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-black/55 backdrop-blur-sm"
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 flex h-full w-72 max-w-[82%] flex-col bg-[#191615] text-white shadow-2xl">
-            <div className="flex h-14 items-center justify-between border-b border-white/10 px-3">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Back"
-                className="press-tactile inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-full border border-white/85 bg-white px-3 text-[12px] font-bold text-[#191615] hover:bg-[#FAF6F0] cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Back</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close navigation drawer"
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <nav aria-label="Admin navigation" className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
+          <div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-white/10 px-3.5">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#191615] hover:bg-[#FAF6F0] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="font-display text-[16px] font-bold text-white truncate">
+              Admin Menu
+            </span>
+          </div>
+          <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-0.5">
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = section === item.id;
@@ -289,33 +277,32 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
                 );
               })}
             </nav>
-            <div className="border-t border-white/10 p-4 space-y-2">
-              <div className="flex items-center gap-2.5 px-2 text-[12px]">
-                <AvatarDisplay
-                  name={adminName}
-                  avatarUrl={profile.avatar_url}
-                  avatarPreset={profile.avatar_preset}
-                  avatarVersion={profile.updated_at}
-                  sizeClass="h-8 w-8"
-                  textClass="text-[11px]"
-                  ringClass="ring-2 ring-[#D4AF37]"
-                />
-                <div className="min-w-0">
-                  <p className="font-semibold text-white truncate">{adminName}</p>
-                  <p className="text-[11px] text-[#C59B47]">Verified Admin</p>
-                </div>
+          <div className="shrink-0 border-t border-white/10 px-4 pt-4 pb-[max(16px,env(safe-area-inset-bottom))] space-y-2">
+            <div className="flex items-center gap-2.5 px-2 text-[12px]">
+              <AvatarDisplay
+                name={adminName}
+                avatarUrl={profile.avatar_url}
+                avatarPreset={profile.avatar_preset}
+                avatarVersion={profile.updated_at}
+                sizeClass="h-8 w-8"
+                textClass="text-[11px]"
+                ringClass="ring-2 ring-[#D4AF37]"
+              />
+              <div className="min-w-0">
+                <p className="font-semibold text-white truncate">{adminName}</p>
+                <p className="text-[11px] text-[#C59B47]">Verified Admin</p>
               </div>
-              <button
-                type="button"
-                onClick={() => void onLogout()}
-                className="flex min-h-[42px] w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-white/80 hover:bg-white/10 cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Sign Out</span>
-              </button>
             </div>
-          </aside>
-        </div>
+            <button
+              type="button"
+              onClick={() => void onLogout()}
+              className="flex min-h-[42px] w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-white/80 hover:bg-white/10 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </aside>
       ) : null}
 
       {/* Main Content Area (Strictly Mobile-Only Layout) */}
@@ -416,7 +403,13 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
             />
           ) : null}
 
-          {section === 'chat' ? <FreedomChatView currentUser={profile} isAdmin /> : null}
+          {section === 'chat' ? (
+            <FreedomChatView
+              currentUser={profile}
+              isAdmin
+              onBack={() => setSection('overview')}
+            />
+          ) : null}
 
           {section === 'members' ? (
             <AdminMembersView

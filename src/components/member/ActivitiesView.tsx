@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, Upload, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Upload, Video } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
@@ -216,41 +216,35 @@ export function ActivitiesView({
 
       {selectedActivity ? (
         <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[#E9E4E1] bg-white">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E9E4E1] bg-white px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedActivity(null)}
-                  aria-label="Back"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-[#A97E2F]">
-                    +{selectedActivity.reward_points.toLocaleString()} pts reward
-                  </p>
-                  <h3 className="font-display text-[16px] font-bold text-[#1A1615] truncate">
-                    {selectedActivity.title}
-                  </h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedActivity(null)}
-                aria-label="Close"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F1EE] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedActivity(null)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-[#FFE59B]">
+                +{selectedActivity.reward_points.toLocaleString()} pts reward
+              </p>
+              <h3 className="font-display text-[16px] font-bold text-white truncate">
+                {selectedActivity.title}
+              </h3>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
               {selectedActivity.instructions ? (
                 <p className="rounded-xl border border-[#E8DAC0] bg-[#FFF9EE] p-3.5 text-[13px] text-[#4C3E26] leading-relaxed">
                   {selectedActivity.instructions}
@@ -339,7 +333,6 @@ export function ActivitiesView({
                   {submitting ? 'Submitting…' : 'Submit Entry'}
                 </button>
               </div>
-            </div>
           </div>
         </div>
       ) : null}

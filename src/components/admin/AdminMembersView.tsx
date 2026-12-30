@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft, Search, UserCheck, Users, UserX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Search, UserCheck, Users, UserX } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
 import { formatPhoneDisplay } from '../../config/phoneAuth';
@@ -376,43 +376,37 @@ export function AdminMembersView({
       {/* Member Detail Drawer */}
       {selectedMember && !adjustOpen ? (
         <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex justify-end bg-black/45 backdrop-blur-sm"
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex h-full w-full flex-col bg-white">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E3DDD9] bg-white px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMember(null)}
-                  aria-label="Back to Members"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-[#A97E2F]">
-                    {getMemberRankName(selectedMember.lifetime_points, ranks)} · {selectedMember.role}
-                  </p>
-                  <h2 className="font-display text-[17px] font-bold text-[#1A1615] truncate">
-                    {[selectedMember.first_name, selectedMember.last_name].filter(Boolean).join(' ') ||
-                      'Member'}
-                  </h2>
-                  <p className="font-mono text-[10px] text-[#827874] truncate">{selectedMember.id}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedMember(null)}
-                aria-label="Close drawer"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F3F1] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedMember(null)}
+              aria-label="Back to Members"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-[#FFE59B]">
+                {getMemberRankName(selectedMember.lifetime_points, ranks)} · {selectedMember.role}
+              </p>
+              <h2 className="font-display text-[17px] font-bold text-white truncate">
+                {[selectedMember.first_name, selectedMember.last_name].filter(Boolean).join(' ') ||
+                  'Member'}
+              </h2>
+              <p className="font-mono text-[10px] text-[#FFF5E4]/80 truncate">{selectedMember.id}</p>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-5">
               <div className="grid grid-cols-3 gap-2.5 text-center">
                 <div className="rounded-xl border border-[#E3DDD9] bg-[#FAF9F8] p-3">
                   <p className="text-[11px] text-[#827874]">Available</p>
@@ -547,7 +541,6 @@ export function AdminMembersView({
                   </div>
                 </>
               ) : null}
-            </div>
           </div>
         </div>
       ) : null}
@@ -555,39 +548,35 @@ export function AdminMembersView({
       {/* Points Adjustment Modal */}
       {adjustOpen && selectedMember ? (
         <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full rounded-t-2xl border border-[#E3DDD9] bg-white p-5 pb-6 space-y-4">
-            <div className="flex items-center justify-between gap-2 border-b border-[#E3DDD9] pb-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={closeAdjustModal}
-                  aria-label="Back"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div className="min-w-0">
-                  <h3 className="font-display text-[16px] font-bold text-[#1A1615] truncate">
-                    Adjust Points Balance
-                  </h3>
-                  <p className="text-[12px] text-[#5E5552] tabular-nums">
-                    Current: {selectedMember.available_points.toLocaleString()} pts
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeAdjustModal}
-                aria-label="Close"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F3F1] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={closeAdjustModal}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-[16px] font-bold text-white truncate">
+                Adjust Points Balance
+              </h3>
+              <p className="text-[11px] text-[#FFF5E4]/85 tabular-nums">
+                Current: {selectedMember.available_points.toLocaleString()} pts
+              </p>
             </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
 
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E3DDD9] bg-[#FAF9F8] p-1">
               {(

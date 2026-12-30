@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   MessageCircle,
   Pin,
   PinOff,
@@ -25,13 +28,14 @@ import { type FreedomChatMessage, type UserProfile } from '../types/domain';
 interface FreedomChatViewProps {
   currentUser: UserProfile;
   isAdmin?: boolean;
+  onBack?: () => void;
 }
 
 const POLL_INTERVAL_MS = 5000;
 const MESSAGE_LIMIT = 60;
 const MAX_CHARS = 600;
 
-export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatViewProps) {
+export function FreedomChatView({ currentUser, isAdmin = false, onBack }: FreedomChatViewProps) {
   const [messages, setMessages] = useState<FreedomChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +43,7 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
   const [sending, setSending] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pinnedExpanded, setPinnedExpanded] = useState(false);
   const [selectedMember, setSelectedMember] = useState<{
     userId: string;
     name: string;
@@ -203,18 +208,29 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
   const latestPinned = pinnedMessages[pinnedMessages.length - 1] ?? null;
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#E9D3A1] bg-white shadow-lg card-featured-gold">
-      {/* Messenger-Style Room Header */}
+    <div className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl">
+      {/* Sticky Full-Screen Crimson Header */}
       <div
-        className="flex items-center justify-between gap-3 px-4 py-3.5 text-white"
+        className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2.5 px-3.5 py-3 text-white"
         style={{
           background: 'linear-gradient(135deg, #8E0E22 0%, #B8142C 62%, #7A0918 100%)',
         }}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#FFE59B]/60 bg-white/15">
-            <MessageCircle className="h-5 w-5 text-[#FFE59B]" aria-hidden="true" />
-          </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#FFE59B]/60 bg-white/15">
+              <MessageCircle className="h-5 w-5 text-[#FFE59B]" aria-hidden="true" />
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="font-display text-[16px] font-bold truncate">Freedom Chat</h2>
@@ -225,8 +241,8 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
             </div>
             <p className="text-[11px] text-[#FFF5E4]/85 truncate">
               {isAdmin
-                ? 'Admin mode · Your messages display the gold ADMIN badge'
-                : 'Tap any avatar or name to view member profile cards'}
+                ? 'Admin mode · Gold ADMIN badge enabled'
+                : 'Tap any avatar or name to view profile card'}
             </p>
           </div>
         </div>
@@ -235,7 +251,7 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
           type="button"
           onClick={() => void loadMessages({ silent: false })}
           aria-label="Refresh Freedom Chat"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
         </button>
@@ -243,47 +259,74 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
 
       {/* Gold Accent Hairline */}
       <div
-        className="h-[2px] w-full"
+        className="h-[2px] w-full shrink-0"
         style={{
           background:
             'linear-gradient(90deg, transparent 0%, #D4AF37 25%, #FFE59B 50%, #D4AF37 75%, transparent 100%)',
         }}
       />
 
-      {/* Pinned Message Banner */}
+      {/* Compact Collapsible Pinned Message Strip */}
       {latestPinned ? (
-        <div className="flex items-start justify-between gap-2.5 border-b border-[#E8DAC0] bg-[#FFF9EE] px-4 py-2.5">
-          <div className="flex min-w-0 items-start gap-2">
-            <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B8142C]" aria-hidden="true" />
-            <div className="min-w-0 text-[12px]">
-              <button
-                type="button"
-                onClick={() => openMemberCard(latestPinned.user_id, latestPinned.full_name)}
-                className="font-bold text-[#7A5416] hover:underline cursor-pointer"
-              >
-                {latestPinned.full_name}
-              </button>
-              <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#A97E2F]">
-                Pinned
-              </span>
-              <p className="mt-0.5 line-clamp-2 text-[#4C3E26]">{latestPinned.message}</p>
-            </div>
-          </div>
-          {isAdmin ? (
+        <div className="shrink-0 border-b border-[#E8DAC0] bg-[#FFF9EE] px-3.5 py-2">
+          <div className="flex items-start justify-between gap-2">
             <button
               type="button"
-              disabled={actionBusyId === latestPinned.id}
-              onClick={() => void handleTogglePin(latestPinned)}
-              className="shrink-0 rounded-lg border border-[#E6C782] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#7A5416] hover:bg-[#FDF2F3] cursor-pointer"
+              onClick={() => setPinnedExpanded((prev) => !prev)}
+              aria-expanded={pinnedExpanded}
+              className="flex min-w-0 flex-1 items-start gap-2 text-left cursor-pointer"
             >
-              Unpin
+              <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B8142C]" aria-hidden="true" />
+              <div className="min-w-0 flex-1 text-[12px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-[#7A5416] truncate">
+                    {latestPinned.full_name}
+                  </span>
+                  <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#A97E2F]">
+                    Pinned
+                  </span>
+                </div>
+                <p
+                  className={`mt-0.5 text-[#4C3E26] ${
+                    pinnedExpanded ? 'whitespace-pre-wrap break-words' : 'line-clamp-1'
+                  }`}
+                >
+                  {latestPinned.message}
+                </p>
+              </div>
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#8A6520]">
+                {pinnedExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </span>
+            </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                disabled={actionBusyId === latestPinned.id}
+                onClick={() => void handleTogglePin(latestPinned)}
+                className="shrink-0 rounded-lg border border-[#E6C782] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#7A5416] hover:bg-[#FDF2F3] cursor-pointer"
+              >
+                Unpin
+              </button>
+            ) : null}
+          </div>
+          {pinnedExpanded ? (
+            <button
+              type="button"
+              onClick={() => openMemberCard(latestPinned.user_id, latestPinned.full_name)}
+              className="mt-1.5 ml-5 text-[11px] font-semibold text-[#B8142C] hover:underline cursor-pointer"
+            >
+              View {latestPinned.full_name}&apos;s profile card
             </button>
           ) : null}
         </div>
       ) : null}
 
       {error ? (
-        <div className="border-b border-[#F2E4D0] bg-[#FFFBF5] px-4 py-3">
+        <div className="shrink-0 border-b border-[#F2E4D0] bg-[#FFFBF5] px-4 py-3">
           <StatusNotice tone="warning" message={error} />
         </div>
       ) : null}
@@ -291,10 +334,8 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
       {/* Scrollable Chat Thread */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3.5"
+        className="flex-1 min-h-0 overflow-y-auto px-3.5 py-4 space-y-3.5"
         style={{
-          minHeight: '340px',
-          maxHeight: '58vh',
           background:
             'radial-gradient(circle at top right, rgba(245,212,135,0.14) 0%, transparent 46%), linear-gradient(180deg, #FFFBF6 0%, #F7F1E9 100%)',
         }}
@@ -507,10 +548,10 @@ export function FreedomChatView({ currentUser, isAdmin = false }: FreedomChatVie
         )}
       </div>
 
-      {/* Messenger Composer */}
+      {/* Sticky Bottom Messenger Composer */}
       <form
         onSubmit={(e) => void handleSend(e)}
-        className="border-t border-[#EAE0D5] bg-white px-3 py-3"
+        className="shrink-0 border-t border-[#EAE0D5] bg-white px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       >
         <div className="flex items-end gap-2">
           <div className="relative flex-1">

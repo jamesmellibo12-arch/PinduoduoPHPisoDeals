@@ -11,7 +11,6 @@ import {
   Star,
   Tag,
   Trash2,
-  X,
 } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StarRatingDisplay } from '../StarRatingDisplay';
@@ -514,44 +513,37 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
       {/* Product Editor Modal */}
       {editorOpen ? (
         <div
-          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/55 backdrop-blur-sm"
+          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-labelledby="product-editor-title"
         >
-          <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E3DDD9] bg-white">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E3DDD9] bg-white px-4 py-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  disabled={saving || uploading}
-                  onClick={() => setEditorOpen(false)}
-                  aria-label="Back"
-                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] disabled:opacity-50 cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div className="min-w-0">
-                  <h2 id="product-editor-title" className="font-display text-[17px] font-bold text-[#1A1615] truncate">
-                    {editingId ? 'Edit Product' : 'New Product'}
-                  </h2>
-                  <p className="text-[11px] text-[#7A6F6B] truncate">
-                    Up to {MAX_PRODUCT_IMAGES} gallery photos (≤ 1 MB each)
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={saving || uploading}
-                onClick={() => setEditorOpen(false)}
-                aria-label="Close"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F3F1] disabled:opacity-50 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              disabled={saving || uploading}
+              onClick={() => setEditorOpen(false)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] disabled:opacity-50 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h2 id="product-editor-title" className="font-display text-[17px] font-bold text-white truncate">
+                {editingId ? 'Edit Product' : 'New Product'}
+              </h2>
+              <p className="text-[11px] text-[#FFF5E4]/85 truncate">
+                Up to {MAX_PRODUCT_IMAGES} gallery photos (≤ 1 MB each)
+              </p>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-4 pb-6 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-5">
 
             {/* Basic Product Info */}
             <div className="grid grid-cols-1 gap-3">
@@ -1047,7 +1039,6 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
               >
                 {saving ? 'Saving…' : 'Save Product'}
               </button>
-            </div>
             </div>
           </div>
         </div>
