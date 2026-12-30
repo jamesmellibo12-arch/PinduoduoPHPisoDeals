@@ -1,0 +1,239 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { BrandLogo } from './components/BrandLogo';
+import { PwaInstallModal } from './components/PwaInstallModal';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import { SplashScreen } from './components/SplashScreen';
+import { initSoundUnlockListeners } from './lib/soundEffects';
+import { getSupabaseClient } from './lib/supabase/client';
+import { AdminDashboard } from './pages/AdminDashboard';
+import { LoginPage } from './pages/LoginPage';
+import { MemberDashboard } from './pages/MemberDashboard';
+import { RegisterPage } from './pages/RegisterPage';
+import {
+  loadCurrentSessionProfile,
+  resolveDashboardRouteForRole,
+  signOutSession,
+} from './services/authService';
+import { type AppRoute, type UserProfile } from './types/domain';
+
+const VALID_ROUTES = new Set<AppRoute>(['/login', '/register', '/member', '/admin']);
+const SPLASH_SESSION_KEY = 'pdd_splash_seen';
+
+function normalizeRoute(pathname: string): AppRoute {
+  const cleaned = pathname.replace(/\/+$/, '') || '/login';
+  if (VALID_ROUTES.has(cleaned as AppRoute)) {
+    return cleaned as AppRoute;
+  }
+  return '/login';
+}
+
+function hasSeenSplash(): boolean {
+  try {
+    return window.sessionStorage.getItem(SPLASH_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() => normalizeRoute(window.location.pathname));
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [showSplash, setShowSplash] = useState<boolean>(() => !hasSeenSplash());
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const navigate = useCallback((nextRoute: AppRoute) => {
+    if (window.location.pathname !== nextRoute) {
+      try {
+        window.history.pushState({}, '', nextRoute);
+      } catch {
+        // Ignore history restriction in sandboxed WebViews
+      }
+    }
+    setRoute(nextRoute);
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      // Ignore scroll error in restricted WebViews
+    }
+  }, []);
+
+  // Unlock Web Audio API on first user tap (no looping music)
+  useEffect(() => {
+    return initSoundUnlockListeners();
+  }, []);
+
+  const handleSplashComplete = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    setShowSplash(false);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(normalizeRoute(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Hydrate active Supabase session & server-verified role on boot
+  useEffect(() => {
+    let active = true;
+    const hydrate = async () => {
+      const { profile: verified, errorMessage } = await loadCurrentSessionProfile();
+      if (!active) return;
+
+      if (verified && verified.status === 'active') {
+        setProfile(verified);
+        const dest = resolveDashboardRouteForRole(verified.role);
+        if (window.location.pathname !== dest) {
+          try {
+            window.history.replaceState({}, '', dest);
+          } catch {
+            // Ignore history restriction in sandboxed WebViews
+          }
+        }
+        setRoute(dest);
+      } else {
+        setProfile(null);
+        if (errorMessage) setAuthNotice(errorMessage);
+      }
+      setBooting(false);
+    };
+
+    void hydrate();
+
+    const supabase = getSupabaseClient();
+    const subscription = supabase?.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setProfile(null);
+        navigate('/login');
+      }
+    }).data.subscription;
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, [navigate]);
+
+  const handleAuthSuccess = useCallback(
+    (verifiedProfile: UserProfile, destination: AppRoute) => {
+      setAuthNotice(null);
+      setProfile(verifiedProfile);
+      navigate(destination);
+    },
+    [navigate],
+  );
+
+  const handleLogout = useCallback(async () => {
+    await signOutSession();
+    setProfile(null);
+    setAuthNotice(null);
+    navigate('/login');
+  }, [navigate]);
+
+  const renderMainContent = () => {
+    if (booting) {
+      return (
+        <div className="min-h-screen min-h-[100dvh] flex flex-col items-center justify-center auth-crimson-bg px-4 text-white">
+          <BrandLogo tone="light" size="lg" />
+          <p className="mt-4 text-[13px] text-[#F2D58A]">Verifying account session…</p>
+        </div>
+      );
+    }
+
+    // Server-verified role route guards
+    if (route === '/admin') {
+      if (!profile || profile.status !== 'active') {
+        return (
+          <LoginPage
+            onNavigate={navigate}
+            onAuthSuccess={handleAuthSuccess}
+            externalMessage={
+              authNotice || 'Sign in with a verified Admin account to access the Admin Console.'
+            }
+          />
+        );
+      }
+      if (profile.role !== 'admin') {
+        return (
+          <MemberDashboard
+            profile={profile}
+            onProfileChange={setProfile}
+            onLogout={handleLogout}
+          />
+        );
+      }
+      return (
+        <AdminDashboard
+          profile={profile}
+          onProfileChange={setProfile}
+          onNavigate={navigate}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (route === '/member') {
+      if (!profile || profile.status !== 'active') {
+        return (
+          <LoginPage
+            onNavigate={navigate}
+            onAuthSuccess={handleAuthSuccess}
+            externalMessage={authNotice}
+          />
+        );
+      }
+      if (profile.role === 'admin') {
+        return (
+          <AdminDashboard
+            profile={profile}
+            onProfileChange={setProfile}
+            onNavigate={navigate}
+            onLogout={handleLogout}
+          />
+        );
+      }
+      return (
+        <MemberDashboard
+          profile={profile}
+          onProfileChange={setProfile}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (route === '/register') {
+      return <RegisterPage onNavigate={navigate} onAuthSuccess={handleAuthSuccess} />;
+    }
+
+    return (
+      <LoginPage
+        onNavigate={navigate}
+        onAuthSuccess={handleAuthSuccess}
+        externalMessage={authNotice}
+      />
+    );
+  };
+
+  return (
+    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center">
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-hidden shadow-2xl app-canvas-texture flex flex-col">
+        <PwaUpdateBanner />
+        {renderMainContent()}
+        <PwaInstallModal ready={!showSplash} />
+        {showSplash ? <SplashScreen onComplete={handleSplashComplete} durationMs={5000} /> : null}
+      </div>
+    </div>
+  );
+}

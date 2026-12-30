@@ -1,0 +1,988 @@
+import { compressImageFile, formatBytes, MAX_VIDEO_BYTES } from '../lib/imageCompression';
+import { getSupabaseClient } from '../lib/supabase/client';
+import {
+  type Activity,
+  type ActivitySubmission,
+  type BannerSlot,
+  type CheckInRpcResult,
+  type DailyCheckInRow,
+  type DailyVerse,
+  type GiftCodeClaimResult,
+  type LeaderboardEntry,
+  type MembershipRank,
+  type MyLeaderboardRank,
+  type NotificationItem,
+  type OrderWithItems,
+  type PointsLedgerRow,
+  type ProductWithDetails,
+  type ServiceResult,
+  type ShippingAddress,
+  type UserProfile,
+} from '../types/domain';
+
+function requireClient() {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { supabase: null, error: 'Supabase is not configured.' };
+  }
+  return { supabase, error: null };
+}
+
+function formatDbError(error: { code?: string; message?: string }, fallback: string): string {
+  if (error.code === '42501') {
+    return 'Permission denied by database. Please run the SQL GRANT snippet in Supabase SQL Editor.';
+  }
+  return error.message || fallback;
+}
+
+export function getManilaDateKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    // Fallback for restricted WebViews missing Intl timeZone support
+    const utcMs = Date.now() + 8 * 60 * 60 * 1000;
+    return new Date(utcMs).toISOString().slice(0, 10);
+  }
+}
+
+export async function fetchBanners(): Promise<ServiceResult<BannerSlot[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('banners')
+    .select('slot_number, title, subtitle, image_url, target_url, is_active, updated_at')
+    .eq('is_active', true)
+    .order('slot_number', { ascending: true });
+
+  if (dbError) {
+    return { status: 'error', data: [], message: formatDbError(dbError, 'Could not load banners.') };
+  }
+  return { status: 'success', data: (data ?? []) as BannerSlot[] };
+}
+
+export async function fetchMembershipRanks(): Promise<ServiceResult<MembershipRank[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('membership_ranks')
+    .select('id, name, min_points, max_points, badge_color, sort_order')
+    .order('sort_order', { ascending: true });
+
+  if (dbError) {
+    return { status: 'error', data: [], message: formatDbError(dbError, 'Could not load ranks.') };
+  }
+  return { status: 'success', data: (data ?? []) as MembershipRank[] };
+}
+
+export async function fetchTodayCheckIn(userId: string): Promise<ServiceResult<DailyCheckInRow | null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  // Fetch the member's latest check-in to evaluate the 24-hour rolling reset window
+  const { data, error: dbError } = await supabase
+    .from('daily_check_ins')
+    .select('id, user_id, check_in_date, points_awarded, ledger_id, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not check status.') };
+  }
+  return { status: 'success', data: (data ?? null) as DailyCheckInRow | null };
+}
+
+export async function performDailyCheckIn(): Promise<ServiceResult<CheckInRpcResult>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('perform_daily_check_in');
+  if (rpcError) {
+    return { status: 'error', data: null, message: formatDbError(rpcError, 'Daily check-in failed.') };
+  }
+  return { status: 'success', data: data as CheckInRpcResult };
+}
+
+export async function fetchPointsLedger(userId: string): Promise<ServiceResult<PointsLedgerRow[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('points_ledger')
+    .select(
+      'id, user_id, type, amount, prev_balance, new_balance, status, reason, ref_id, admin_id, created_at',
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(dbError, 'Could not load points history.'),
+    };
+  }
+  return { status: 'success', data: (data ?? []) as PointsLedgerRow[] };
+}
+
+function normalizeLeaderboardEntry(
+  raw: Record<string, unknown>,
+  fallbackRank: number,
+): LeaderboardEntry {
+  const available = Number(raw.available_points ?? raw.lifetime_points ?? 0);
+  const lifetime = Number(raw.lifetime_points ?? raw.available_points ?? 0);
+  return {
+    user_id: typeof raw.user_id === 'string' && raw.user_id.trim() ? raw.user_id.trim() : null,
+    rank_position: Number(raw.rank_position ?? fallbackRank) || fallbackRank,
+    display_name:
+      typeof raw.display_name === 'string' && raw.display_name.trim()
+        ? raw.display_name.trim()
+        : 'Member',
+    rank_name:
+      typeof raw.rank_name === 'string' && raw.rank_name.trim() ? raw.rank_name.trim() : 'Bronze',
+    badge_color:
+      typeof raw.badge_color === 'string' && raw.badge_color.trim()
+        ? raw.badge_color.trim()
+        : '#B07D56',
+    available_points: Number.isFinite(available) ? available : 0,
+    lifetime_points: Number.isFinite(lifetime) ? lifetime : 0,
+    avatar_url: typeof raw.avatar_url === 'string' && raw.avatar_url.trim() ? raw.avatar_url.trim() : null,
+    avatar_preset:
+      typeof raw.avatar_preset === 'string' && raw.avatar_preset.trim()
+        ? raw.avatar_preset.trim()
+        : null,
+    updated_at: typeof raw.updated_at === 'string' && raw.updated_at.trim() ? raw.updated_at.trim() : null,
+  };
+}
+
+function normalizeMyLeaderboardRank(raw: Record<string, unknown>): MyLeaderboardRank {
+  const available = Number(raw.available_points ?? raw.lifetime_points ?? 0);
+  const lifetime = Number(raw.lifetime_points ?? raw.available_points ?? 0);
+  return {
+    rank_position: Number(raw.rank_position ?? 0) || 0,
+    display_name:
+      typeof raw.display_name === 'string' && raw.display_name.trim()
+        ? raw.display_name.trim()
+        : 'Member',
+    rank_name:
+      typeof raw.rank_name === 'string' && raw.rank_name.trim() ? raw.rank_name.trim() : 'Bronze',
+    badge_color:
+      typeof raw.badge_color === 'string' && raw.badge_color.trim()
+        ? raw.badge_color.trim()
+        : '#B07D56',
+    available_points: Number.isFinite(available) ? available : 0,
+    lifetime_points: Number.isFinite(lifetime) ? lifetime : 0,
+    total_ranked_members: Number(raw.total_ranked_members ?? 0) || 0,
+  };
+}
+
+export async function fetchLeaderboardTop5(): Promise<ServiceResult<LeaderboardEntry[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('get_top_leaderboard');
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(rpcError, 'Could not load leaderboard.'),
+    };
+  }
+  const rows = Array.isArray(data) ? data : [];
+  const normalized = rows
+    .map((row, idx) => normalizeLeaderboardEntry(row as Record<string, unknown>, idx + 1))
+    .sort((a, b) => b.available_points - a.available_points)
+    .map((entry, idx) => ({ ...entry, rank_position: idx + 1 }));
+  return { status: 'success', data: normalized };
+}
+
+export async function fetchMyLeaderboardRank(): Promise<ServiceResult<MyLeaderboardRank | null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('get_my_leaderboard_rank');
+  if (rpcError) {
+    // Gracefully skip if the extra snippet hasn't been executed yet
+    return { status: 'error', data: null, message: rpcError.message };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row !== 'object') {
+    return { status: 'success', data: null };
+  }
+  return {
+    status: 'success',
+    data: normalizeMyLeaderboardRank(row as Record<string, unknown>),
+  };
+}
+
+export async function fetchProductsWithDetails(): Promise<ServiceResult<ProductWithDetails[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const primaryRes = await supabase
+    .from('products')
+    .select(
+      `
+      id, name, slug, description, category, points_price, stock, is_available, is_archived, badge_label, sold_display, star_rating, rating_emoji, created_at, updated_at,
+      product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+      product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+    `,
+    )
+    .eq('is_available', true)
+    .eq('is_archived', false)
+    .order('created_at', { ascending: false });
+
+  let dbError = primaryRes.error;
+  let resolvedProducts = (primaryRes.data ?? []) as ProductWithDetails[];
+
+  if (
+    dbError &&
+    (dbError.code === 'PGRST204' ||
+      dbError.code === '42703' ||
+      (dbError.message ?? '').toLowerCase().includes('star_rating') ||
+      (dbError.message ?? '').toLowerCase().includes('rating_emoji'))
+  ) {
+    const fallbackWithMeta = await supabase
+      .from('products')
+      .select(
+        `
+        id, name, slug, description, category, points_price, stock, is_available, is_archived, badge_label, sold_display, created_at, updated_at,
+        product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+        product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+      `,
+      )
+      .eq('is_available', true)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false });
+    resolvedProducts = (fallbackWithMeta.data ?? []) as ProductWithDetails[];
+    dbError = fallbackWithMeta.error;
+  }
+
+  if (
+    dbError &&
+    (dbError.code === 'PGRST204' ||
+      dbError.code === '42703' ||
+      (dbError.message ?? '').toLowerCase().includes('badge_label') ||
+      (dbError.message ?? '').toLowerCase().includes('sold_display'))
+  ) {
+    const fallback = await supabase
+      .from('products')
+      .select(
+        `
+        id, name, slug, description, category, points_price, stock, is_available, is_archived, created_at, updated_at,
+        product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+        product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+      `,
+      )
+      .eq('is_available', true)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false });
+    resolvedProducts = (fallback.data ?? []) as ProductWithDetails[];
+    dbError = fallback.error;
+  }
+
+  if (dbError) {
+    return { status: 'error', data: [], message: formatDbError(dbError, 'Could not load shop items.') };
+  }
+  return { status: 'success', data: resolvedProducts };
+}
+
+export async function redeemReward(params: {
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  shippingAddressId: string;
+  memberNote?: string;
+}): Promise<
+  ServiceResult<{
+    order_id: string;
+    order_number: string;
+    total_points: number;
+    new_balance: number;
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('redeem_reward', {
+    p_product_id: params.productId,
+    p_variant_id: params.variantId,
+    p_quantity: params.quantity,
+    p_shipping_address_id: params.shippingAddressId,
+    p_member_note: params.memberNote?.trim() || null,
+  });
+
+  if (rpcError) {
+    return { status: 'error', data: null, message: formatDbError(rpcError, 'Redemption failed.') };
+  }
+
+  return {
+    status: 'success',
+    data: data as {
+      order_id: string;
+      order_number: string;
+      total_points: number;
+      new_balance: number;
+    },
+  };
+}
+
+export async function fetchMyOrders(userId: string): Promise<ServiceResult<OrderWithItems[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const primaryOrdersRes = await supabase
+    .from('orders')
+    .select(
+      `
+      id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+      courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+      created_at, updated_at, cancelled_at, delivered_at,
+      order_items (
+        id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+        unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+      )
+    `,
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  let dbError = primaryOrdersRes.error;
+  let resolvedOrders = (primaryOrdersRes.data ?? []) as OrderWithItems[];
+
+  if (
+    dbError &&
+    (dbError.code === 'PGRST204' ||
+      dbError.code === '42703' ||
+      (dbError.message ?? '').toLowerCase().includes('estimated_delivery'))
+  ) {
+    const fallbackOrdersRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    resolvedOrders = (fallbackOrdersRes.data ?? []) as OrderWithItems[];
+    dbError = fallbackOrdersRes.error;
+  }
+
+  if (dbError) {
+    return { status: 'error', data: [], message: formatDbError(dbError, 'Could not load orders.') };
+  }
+  return { status: 'success', data: resolvedOrders };
+}
+
+export async function cancelMyOrder(
+  orderId: string,
+  reason: string,
+): Promise<ServiceResult<{ order_number: string; refunded_points: number; new_balance: number }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('cancel_order_and_refund', {
+    p_order_id: orderId,
+    p_reason: reason.trim() || 'Cancelled by member',
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Could not cancel this order.'),
+    };
+  }
+  return {
+    status: 'success',
+    data: data as { order_number: string; refunded_points: number; new_balance: number },
+  };
+}
+
+export async function fetchActivitiesAndSubmissions(userId: string): Promise<
+  ServiceResult<{
+    activities: Activity[];
+    submissions: ActivitySubmission[];
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) {
+    return { status: 'not_configured', data: { activities: [], submissions: [] }, message: error };
+  }
+
+  const [actRes, subRes] = await Promise.all([
+    supabase
+      .from('activities')
+      .select(
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+      )
+      .eq('is_active', true)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('activity_submissions')
+      .select(
+        'id, activity_id, user_id, submission_text, media_url, quiz_answers, status, reward_paid, reward_points_awarded, ledger_id, review_note, submitted_at, reviewed_at',
+      )
+      .eq('user_id', userId)
+      .order('submitted_at', { ascending: false }),
+  ]);
+
+  if (actRes.error) {
+    return {
+      status: 'error',
+      data: { activities: [], submissions: [] },
+      message: formatDbError(actRes.error, 'Could not load activities.'),
+    };
+  }
+  if (subRes.error) {
+    return {
+      status: 'error',
+      data: { activities: (actRes.data ?? []) as Activity[], submissions: [] },
+      message: formatDbError(subRes.error, 'Could not load submissions.'),
+    };
+  }
+
+  return {
+    status: 'success',
+    data: {
+      activities: (actRes.data ?? []) as Activity[],
+      submissions: (subRes.data ?? []) as ActivitySubmission[],
+    },
+  };
+}
+
+export async function submitActivityEntry(payload: {
+  activityId: string;
+  userId: string;
+  submissionText: string;
+  mediaUrl: string;
+  quizAnswers: Record<string, string> | null;
+}): Promise<ServiceResult<ActivitySubmission>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('activity_submissions')
+    .insert({
+      activity_id: payload.activityId,
+      user_id: payload.userId,
+      submission_text: payload.submissionText.trim() || null,
+      media_url: payload.mediaUrl.trim() || null,
+      quiz_answers: payload.quizAnswers,
+      status: 'Submitted',
+      reward_paid: false,
+      reward_points_awarded: 0,
+    })
+    .select(
+      'id, activity_id, user_id, submission_text, media_url, quiz_answers, status, reward_paid, reward_points_awarded, ledger_id, review_note, submitted_at, reviewed_at',
+    )
+    .single();
+
+  if (dbError) {
+    const msg =
+      dbError.code === '23505'
+        ? 'You have already submitted an entry for this activity.'
+        : formatDbError(dbError, 'Could not submit entry.');
+    return { status: 'error', data: null, message: msg };
+  }
+
+  return { status: 'success', data: data as ActivitySubmission };
+}
+
+export async function fetchNotifications(userId: string): Promise<ServiceResult<NotificationItem[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('notifications')
+    .select('id, user_id, title, body, type, ref_id, is_read, read_at, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(40);
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(dbError, 'Could not load notifications.'),
+    };
+  }
+  return { status: 'success', data: (data ?? []) as NotificationItem[] };
+}
+
+export async function markNotificationRead(notificationId: string): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('notifications')
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq('id', notificationId);
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not update notification.') };
+  }
+  return { status: 'success', data: null };
+}
+
+export async function markAllNotificationsRead(userId: string): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('notifications')
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .eq('is_read', false);
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not mark notifications read.') };
+  }
+  return { status: 'success', data: null };
+}
+
+export async function fetchShippingAddresses(userId: string): Promise<ServiceResult<ShippingAddress[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('shipping_addresses')
+    .select(
+      'id, user_id, label, recipient_name, phone_number, region, province, city, barangay, street_address, postal_code, is_default, created_at, updated_at',
+    )
+    .eq('user_id', userId)
+    .order('is_default', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(dbError, 'Could not load shipping addresses.'),
+    };
+  }
+  return { status: 'success', data: (data ?? []) as ShippingAddress[] };
+}
+
+export async function saveShippingAddress(
+  userId: string,
+  address: {
+    id?: string;
+    label: string;
+    recipient_name: string;
+    phone_number: string;
+    region: string;
+    province: string;
+    city: string;
+    barangay: string;
+    street_address: string;
+    postal_code: string;
+    is_default: boolean;
+  },
+): Promise<ServiceResult<ShippingAddress>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  if (address.is_default) {
+    await supabase
+      .from('shipping_addresses')
+      .update({ is_default: false })
+      .eq('user_id', userId);
+  }
+
+  const payload = {
+    user_id: userId,
+    label: address.label.trim() || 'Home',
+    recipient_name: address.recipient_name.trim(),
+    phone_number: address.phone_number.trim(),
+    region: address.region.trim(),
+    province: address.province.trim(),
+    city: address.city.trim(),
+    barangay: address.barangay.trim(),
+    street_address: address.street_address.trim(),
+    postal_code: address.postal_code.trim(),
+    is_default: address.is_default,
+  };
+
+  const query = address.id
+    ? supabase
+        .from('shipping_addresses')
+        .update(payload)
+        .eq('id', address.id)
+        .eq('user_id', userId)
+    : supabase.from('shipping_addresses').insert(payload);
+
+  const { data, error: dbError } = await query
+    .select(
+      'id, user_id, label, recipient_name, phone_number, region, province, city, barangay, street_address, postal_code, is_default, created_at, updated_at',
+    )
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(dbError, 'Could not save shipping address.'),
+    };
+  }
+  return { status: 'success', data: data as ShippingAddress };
+}
+
+export async function deleteShippingAddress(addressId: string): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('shipping_addresses')
+    .delete()
+    .eq('id', addressId);
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not delete address.') };
+  }
+  return { status: 'success', data: null };
+}
+
+const PROFILE_FRESH_SELECT =
+  'id, phone_number, first_name, last_name, avatar_url, avatar_preset, bio, favorite_verse, available_points, lifetime_points, redeemed_points, role, status, created_at, updated_at';
+
+function formatProfileDbError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): string {
+  const code = error.code ? `[${error.code}] ` : '';
+  return `${code}${error.message || fallback}`;
+}
+
+export async function fetchFreshProfileRow(userId: string): Promise<ServiceResult<UserProfile>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('profiles')
+    .select(PROFILE_FRESH_SELECT)
+    .eq('id', userId)
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatProfileDbError(dbError, 'Could not load your latest profile from database.'),
+    };
+  }
+  if (!data) {
+    return {
+      status: 'error',
+      data: null,
+      message: '[NO_ROW] Your profile row could not be found in public.profiles.',
+    };
+  }
+  return { status: 'success', data: data as UserProfile };
+}
+
+export async function updateOwnProfileAvatar(
+  userId: string,
+  avatar: { avatar_preset: string | null; avatar_url: string | null },
+): Promise<ServiceResult<UserProfile>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('profiles')
+    .update({
+      avatar_preset: avatar.avatar_preset ? avatar.avatar_preset.trim() : null,
+      avatar_url: avatar.avatar_url ? avatar.avatar_url.trim() : null,
+    })
+    .eq('id', userId)
+    .select(PROFILE_FRESH_SELECT)
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatProfileDbError(dbError, 'Could not save your avatar.'),
+    };
+  }
+  if (!data) {
+    return {
+      status: 'error',
+      data: null,
+      message: '[0_ROWS] No profile row was updated. Please check database permissions.',
+    };
+  }
+  return { status: 'success', data: data as UserProfile };
+}
+
+export async function updateOwnProfileNames(
+  userId: string,
+  updates: {
+    first_name: string;
+    last_name: string;
+    avatar_url?: string | null;
+    avatar_preset?: string | null;
+    bio?: string | null;
+    favorite_verse?: string | null;
+  },
+): Promise<ServiceResult<UserProfile>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  // Strictly update ONLY user-editable non-privileged columns allowed by trg_profiles_protect
+  const payload: {
+    first_name: string;
+    last_name: string;
+    avatar_url: string | null;
+    avatar_preset: string | null;
+    bio: string | null;
+    favorite_verse: string | null;
+  } = {
+    first_name: updates.first_name.trim(),
+    last_name: updates.last_name.trim(),
+    avatar_url: updates.avatar_url ? updates.avatar_url.trim() : null,
+    avatar_preset: updates.avatar_preset ? updates.avatar_preset.trim() : null,
+    bio: updates.bio ? updates.bio.trim() : null,
+    favorite_verse: updates.favorite_verse ? updates.favorite_verse.trim() : null,
+  };
+
+  const { data, error: dbError } = await supabase
+    .from('profiles')
+    .update(payload)
+    .eq('id', userId)
+    .select(PROFILE_FRESH_SELECT)
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatProfileDbError(dbError, 'Could not update profile.'),
+    };
+  }
+  if (!data) {
+    return {
+      status: 'error',
+      data: null,
+      message: '[0_ROWS] No profile row was updated. Please check database permissions.',
+    };
+  }
+  return { status: 'success', data: data as UserProfile };
+}
+
+export async function uploadProfileAvatar(
+  userId: string,
+  file: File,
+): Promise<ServiceResult<{ url: string; summary: string }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  if (!file.type.startsWith('image/')) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please select an image file from your device gallery.',
+    };
+  }
+
+  let uploadBlob: Blob;
+  let mimeType: string;
+  let ext: string;
+  let summary: string;
+
+  try {
+    const compressed = await compressImageFile(file);
+    uploadBlob = compressed.blob;
+    mimeType = compressed.mimeType;
+    ext = mimeType.includes('webp') ? 'webp' : 'jpg';
+    summary = `Photo saved (${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)})`;
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not process image.',
+    };
+  }
+
+  // Unique timestamped path prevents browser/CDN caching from showing an old photo
+  const path = `avatars/${userId}/${Date.now()}.${ext}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, uploadBlob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    return {
+      status: 'error',
+      data: null,
+      message: uploadError.message.toLowerCase().includes('bucket')
+        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
+        : formatProfileDbError(
+            uploadError as { code?: string; message?: string },
+            'Upload failed.',
+          ),
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return {
+    status: 'success',
+    data: { url: data.publicUrl, summary },
+  };
+}
+
+export async function fetchDailyVerse(): Promise<ServiceResult<DailyVerse | null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('daily_verse')
+    .select('id, verse_text, reference, reflection, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError) {
+    // Gracefully return null if the table hasn't been created yet
+    return { status: 'success', data: null };
+  }
+
+  return { status: 'success', data: (data ?? null) as DailyVerse | null };
+}
+
+export async function uploadActivityMedia(
+  userId: string,
+  file: File,
+): Promise<ServiceResult<{ url: string; summary: string; isVideo: boolean }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+
+  if (!isImage && !isVideo) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please choose a photo or video file from your device gallery.',
+    };
+  }
+
+  let uploadBlob: Blob = file;
+  let mimeType = file.type;
+  let fileName = '';
+  let summary = '';
+
+  if (isImage) {
+    try {
+      const compressed = await compressImageFile(file);
+      uploadBlob = compressed.blob;
+      mimeType = compressed.mimeType;
+      fileName = compressed.fileName;
+      summary = `Photo compressed ${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)}`;
+    } catch (err) {
+      return {
+        status: 'error',
+        data: null,
+        message: err instanceof Error ? err.message : 'Photo compression failed.',
+      };
+    }
+  } else {
+    if (file.size > MAX_VIDEO_BYTES) {
+      return {
+        status: 'error',
+        data: null,
+        message: `Video is ${formatBytes(file.size)}, which exceeds the 15 MB limit. Choose a shorter/compressed clip.`,
+      };
+    }
+    const ext = file.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'mp4';
+    fileName = `video_${Date.now()}.${ext}`;
+    summary = `Video ready (${formatBytes(file.size)} / 15 MB max)`;
+  }
+
+  const path = `activities/${userId}/${fileName}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, uploadBlob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    return {
+      status: 'error',
+      data: null,
+      message: uploadError.message.toLowerCase().includes('bucket')
+        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
+        : `Upload failed: ${uploadError.message}`,
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return {
+    status: 'success',
+    data: { url: data.publicUrl, summary, isVideo },
+  };
+}
+
+export async function claimGiftCode(
+  rawCode: string,
+): Promise<ServiceResult<GiftCodeClaimResult>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const pCode = rawCode.trim().toUpperCase();
+  if (!pCode) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please enter a gift code.',
+    };
+  }
+
+  const { data, error: rpcError } = await supabase.rpc('claim_gift_code', {
+    p_code: pCode,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: rpcError.message || 'Could not claim gift code.',
+    };
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || typeof row !== 'object') {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Gift code claimed, but server returned an unexpected response.',
+    };
+  }
+
+  return {
+    status: 'success',
+    data: {
+      code: typeof row.code === 'string' && row.code ? row.code : pCode,
+      points_awarded: Number(row.points_awarded ?? 0) || 0,
+      prev_balance: Number(row.prev_balance ?? 0) || 0,
+      new_balance: Number(row.new_balance ?? 0) || 0,
+      claimed_count: Number(row.claimed_count ?? 0) || 0,
+      max_claims: Number(row.max_claims ?? 0) || 0,
+      ledger_id: typeof row.ledger_id === 'string' ? row.ledger_id : null,
+    },
+  };
+}

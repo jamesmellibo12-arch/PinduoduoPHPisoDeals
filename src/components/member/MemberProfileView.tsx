@@ -1,0 +1,494 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, CheckCircle2, LogOut, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AvatarDisplay } from '../AvatarDisplay';
+import { AvatarPickerModal } from '../AvatarPickerModal';
+import { EmptyState } from '../EmptyState';
+import { ProfileIdentityEditor } from '../ProfileIdentityEditor';
+import { StatusNotice } from '../StatusNotice';
+import { SearchableSelect } from './SearchableSelect';
+import { formatPhoneDisplay } from '../../config/phoneAuth';
+import { useBackNavigation } from '../../hooks/useBackNavigation';
+import {
+  getBarangays,
+  getCities,
+  getProvinces,
+  getRegions,
+} from '../../data/phLocations';
+import {
+  deleteShippingAddress,
+  fetchFreshProfileRow,
+  saveShippingAddress,
+} from '../../services/memberService';
+import { type ShippingAddress, type UserProfile } from '../../types/domain';
+
+interface MemberProfileViewProps {
+  profile: UserProfile;
+  addresses: ShippingAddress[];
+  onProfileSynced: (profile: UserProfile) => void;
+  onProfileUpdated: (profile: UserProfile) => void;
+  onAddressesChanged: () => Promise<void>;
+  onLogout: () => Promise<void>;
+}
+
+const EMPTY_ADDRESS = {
+  id: undefined as string | undefined,
+  label: 'Home',
+  recipient_name: '',
+  phone_number: '',
+  region: '',
+  province: '',
+  city: '',
+  barangay: '',
+  street_address: '',
+  postal_code: '',
+  is_default: true,
+};
+
+export function MemberProfileView({
+  profile,
+  addresses,
+  onProfileSynced,
+  onProfileUpdated,
+  onAddressesChanged,
+  onLogout,
+}: MemberProfileViewProps) {
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
+  const [addressForm, setAddressForm] = useState(EMPTY_ADDRESS);
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
+  const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
+
+  useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false));
+
+  const onProfileSyncedRef = useRef(onProfileSynced);
+  useEffect(() => {
+    onProfileSyncedRef.current = onProfileSynced;
+  }, [onProfileSynced]);
+
+  // Always fetch fresh row from public.profiles whenever the Profile page mounts
+  useEffect(() => {
+    let active = true;
+    setProfileSyncError(null);
+    void fetchFreshProfileRow(profile.id).then((res) => {
+      if (!active) return;
+      if (res.status === 'success' && res.data) {
+        onProfileSyncedRef.current(res.data);
+      } else if (res.message) {
+        setProfileSyncError(res.message);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile.id]);
+
+  // Auto-dismiss brief "Avatar saved" confirmation
+  useEffect(() => {
+    if (!avatarNotice) return;
+    const timer = window.setTimeout(() => setAvatarNotice(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [avatarNotice]);
+
+  const openNewAddress = () => {
+    setAddressForm({
+      ...EMPTY_ADDRESS,
+      recipient_name: `${profile.first_name} ${profile.last_name}`.trim(),
+      phone_number: profile.phone_number ?? '',
+      is_default: addresses.length === 0,
+    });
+    setAddressError(null);
+    setAddressFormOpen(true);
+  };
+
+  const openEditAddress = (addr: ShippingAddress) => {
+    setAddressForm({
+      id: addr.id,
+      label: addr.label,
+      recipient_name: addr.recipient_name,
+      phone_number: addr.phone_number,
+      region: addr.region,
+      province: addr.province,
+      city: addr.city,
+      barangay: addr.barangay,
+      street_address: addr.street_address,
+      postal_code: addr.postal_code,
+      is_default: addr.is_default,
+    });
+    setAddressError(null);
+    setAddressFormOpen(true);
+  };
+
+  const handleSaveAddress = async (e: FormEvent) => {
+    e.preventDefault();
+    setAddressError(null);
+
+    if (!addressForm.recipient_name.trim() || !addressForm.phone_number.trim()) {
+      setAddressError('Recipient name and contact phone are required.');
+      return;
+    }
+    if (!addressForm.region.trim() || !addressForm.province.trim() || !addressForm.city.trim()) {
+      setAddressError('Please select your Region, Province, and City / Municipality.');
+      return;
+    }
+    if (!addressForm.barangay.trim() || !addressForm.street_address.trim()) {
+      setAddressError('Please select a Barangay and enter your street / house no. / landmark.');
+      return;
+    }
+
+    setSavingAddress(true);
+    try {
+      const result = await saveShippingAddress(profile.id, addressForm);
+      if (result.status !== 'success') {
+        setAddressError(result.message ?? 'Could not save shipping address.');
+        return;
+      }
+      setAddressFormOpen(false);
+      await onAddressesChanged();
+    } finally {
+      setSavingAddress(false);
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    const result = await deleteShippingAddress(id);
+    if (result.status === 'success') {
+      await onAddressesChanged();
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="animate-fade-up flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9D3A1] bg-white p-4 card-featured-gold">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setAvatarModalOpen(true)}
+            aria-label="Change avatar or upload profile photo"
+            title="Tap to change avatar"
+            className="group relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8142C] cursor-pointer"
+          >
+            <AvatarDisplay
+              name={[profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Member'}
+              avatarUrl={profile.avatar_url}
+              avatarPreset={profile.avatar_preset}
+              avatarVersion={profile.updated_at}
+              sizeClass="h-16 w-16"
+              textClass="text-[20px]"
+              ringClass="ring-2 ring-[#D4AF37] transition-transform group-hover:scale-105"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#B8142C] text-white shadow-sm group-hover:bg-[#990F23]"
+            >
+              <Pencil className="h-3 w-3" />
+            </span>
+          </button>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
+              Verified Member Account
+            </p>
+            <p className="font-display text-[17px] font-bold text-[#1A1615] truncate">
+              {[profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Member'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setAvatarModalOpen(true)}
+              className="text-[12px] font-medium text-[#B8142C] hover:underline cursor-pointer"
+            >
+              Tap avatar to change
+            </button>
+            <p className="text-[12px] text-[#5E5552] tabular-nums">
+              {formatPhoneDisplay(profile.phone_number)}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void onLogout()}
+          className="press-tactile inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E9D3A1] bg-[#FFF9EE] px-4 text-[13px] font-semibold text-[#8E0E22] hover:bg-[#FDF2F3] transition-colors cursor-pointer"
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+
+      {avatarNotice ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#F1FBF6] px-4 py-2.5 text-[13px] font-semibold text-[#186A4D]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{avatarNotice}</span>
+        </div>
+      ) : null}
+
+      {profileSyncError ? <StatusNotice tone="warning" message={profileSyncError} /> : null}
+
+      {/* Avatar, Photo Upload, Cartoon Picker, Bio & Favorite Verse */}
+      <ProfileIdentityEditor
+        profile={profile}
+        onProfileUpdated={onProfileUpdated}
+        heading="Account & Public Profile Card"
+      />
+
+      <AvatarPickerModal
+        open={avatarModalOpen}
+        profile={profile}
+        onClose={() => setAvatarModalOpen(false)}
+        onSaved={(updated, notice) => {
+          setProfileSyncError(null);
+          setAvatarNotice(notice);
+          onProfileUpdated(updated);
+        }}
+      />
+
+      {/* Shipping Addresses */}
+      <section className="rounded-2xl border border-[#E9E4E1] bg-white">
+        <div className="flex items-center justify-between gap-3 border-b border-[#E9E4E1] px-5 py-4">
+          <div>
+            <h3 className="font-display text-[15px] font-semibold text-[#1A1615]">
+              Shipping Addresses
+            </h3>
+            <p className="text-[12px] text-[#827874]">Required when redeeming rewards.</p>
+          </div>
+          <button
+            type="button"
+            onClick={openNewAddress}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#1A1615] px-3.5 text-[12px] font-semibold text-white hover:bg-[#352F2D] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Add Address</span>
+          </button>
+        </div>
+
+        {addresses.length === 0 ? (
+          <EmptyState
+            icon={<MapPin className="h-5 w-5" aria-hidden="true" />}
+            title="No shipping addresses saved"
+            description="Add your delivery address so you can redeem Piso Deals, Freebies, and Rewards."
+            compact
+          />
+        ) : (
+          <div className="divide-y divide-[#F0EBE8]">
+            {addresses.map((addr) => (
+              <div
+                key={addr.id}
+                className="flex flex-col gap-3 px-4 py-4"
+              >
+                <div className="min-w-0 text-[13px]">
+                  <p className="font-display font-bold text-[#1A1615]">
+                    {addr.label}
+                    {addr.is_default ? (
+                      <span className="ml-2 text-[11px] font-semibold text-[#B8142C]">Default</span>
+                    ) : null}
+                  </p>
+                  <p className="mt-0.5 text-[#1A1615]">
+                    {addr.recipient_name} · {addr.phone_number}
+                  </p>
+                  <p className="mt-0.5 text-[#5E5552]">
+                    {[
+                      addr.street_address,
+                      addr.barangay,
+                      addr.city,
+                      addr.province,
+                      addr.region,
+                      addr.postal_code,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditAddress(addr)}
+                    aria-label="Edit address"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E9E4E1] text-[#5E5552] hover:border-[#1A1615] hover:text-[#1A1615] cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteAddress(addr.id)}
+                    aria-label="Delete address"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E9E4E1] text-[#B8142C] hover:bg-[#FDF2F3] cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {addressFormOpen ? (
+        <div
+          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveAddress}
+            className="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E9E4E1] bg-white"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E9E4E1] bg-white px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setAddressFormOpen(false)}
+                  aria-label="Back"
+                  className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-[#DDD6D2] bg-white text-[#1A1615] hover:bg-[#FAF5EA] cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <h3 className="font-display text-[16px] font-bold text-[#1A1615] truncate">
+                  {addressForm.id ? 'Edit Shipping Address' : 'New Shipping Address'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddressFormOpen(false)}
+                aria-label="Close"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#5E5552] hover:bg-[#F5F1EE] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 pb-6 space-y-3.5">
+
+            <div className="grid grid-cols-1 gap-3">
+              <input
+                type="text"
+                value={addressForm.label}
+                onChange={(e) => setAddressForm((p) => ({ ...p, label: e.target.value }))}
+                placeholder="Label (Home, Office)"
+                className="h-11 rounded-xl border border-[#DDD6D2] px-3.5 text-[14px]"
+              />
+              <input
+                type="text"
+                value={addressForm.recipient_name}
+                onChange={(e) => setAddressForm((p) => ({ ...p, recipient_name: e.target.value }))}
+                placeholder="Recipient full name *"
+                className="h-11 rounded-xl border border-[#DDD6D2] px-3.5 text-[14px]"
+              />
+              <input
+                type="tel"
+                value={addressForm.phone_number}
+                onChange={(e) => setAddressForm((p) => ({ ...p, phone_number: e.target.value }))}
+                placeholder="Contact phone *"
+                className="h-11 rounded-xl border border-[#DDD6D2] px-3.5 text-[14px]"
+              />
+
+              <SearchableSelect
+                label="Region *"
+                value={addressForm.region}
+                options={getRegions()}
+                placeholder="Select Region"
+                onChange={(region) =>
+                  setAddressForm((p) => ({
+                    ...p,
+                    region,
+                    province: '',
+                    city: '',
+                    barangay: '',
+                  }))
+                }
+              />
+
+              <SearchableSelect
+                label="Province *"
+                value={addressForm.province}
+                options={getProvinces(addressForm.region)}
+                placeholder={addressForm.region ? 'Select Province' : 'Choose region first'}
+                disabled={!addressForm.region}
+                onChange={(province) =>
+                  setAddressForm((p) => ({
+                    ...p,
+                    province,
+                    city: '',
+                    barangay: '',
+                  }))
+                }
+              />
+
+              <SearchableSelect
+                label="City / Municipality *"
+                value={addressForm.city}
+                options={getCities(addressForm.region, addressForm.province)}
+                placeholder={addressForm.province ? 'Select City / Municipality' : 'Choose province first'}
+                disabled={!addressForm.province}
+                onChange={(city) =>
+                  setAddressForm((p) => ({
+                    ...p,
+                    city,
+                    barangay: '',
+                  }))
+                }
+              />
+
+              <SearchableSelect
+                label="Barangay *"
+                value={addressForm.barangay}
+                options={getBarangays(addressForm.region, addressForm.province, addressForm.city)}
+                placeholder={addressForm.city ? 'Select Barangay' : 'Choose city first'}
+                disabled={!addressForm.city}
+                onChange={(barangay) => setAddressForm((p) => ({ ...p, barangay }))}
+              />
+
+              <input
+                type="text"
+                value={addressForm.street_address}
+                onChange={(e) => setAddressForm((p) => ({ ...p, street_address: e.target.value }))}
+                placeholder="Street / House No. / Delivery Landmark *"
+                className="h-11 rounded-xl border border-[#DDD6D2] px-3.5 text-[14px]"
+              />
+
+              <input
+                type="text"
+                value={addressForm.postal_code}
+                onChange={(e) => setAddressForm((p) => ({ ...p, postal_code: e.target.value }))}
+                placeholder="Postal code"
+                className="h-11 rounded-xl border border-[#DDD6D2] px-3.5 text-[14px]"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[#5E5552]">
+              <input
+                type="checkbox"
+                checked={addressForm.is_default}
+                onChange={(e) => setAddressForm((p) => ({ ...p, is_default: e.target.checked }))}
+                className="h-4 w-4 accent-[#B8142C]"
+              />
+              <span>Set as default shipping address</span>
+            </label>
+
+            {addressError ? <StatusNotice tone="warning" message={addressError} /> : null}
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setAddressFormOpen(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingAddress}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#B8142C] text-[13px] font-semibold text-white hover:bg-[#990F23] disabled:opacity-60 cursor-pointer"
+              >
+                {savingAddress ? 'Saving…' : 'Save Address'}
+              </button>
+            </div>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </div>
+  );
+}

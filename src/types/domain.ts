@@ -1,0 +1,419 @@
+export type UserRole = 'member' | 'admin';
+
+export type AccountStatus = 'active' | 'suspended';
+
+export type AppRoute = '/login' | '/register' | '/member' | '/admin';
+
+export type ServiceStatus = 'not_configured' | 'error' | 'success';
+
+export interface ServiceResult<T> {
+  status: ServiceStatus;
+  data: T | null;
+  message?: string;
+}
+
+/**
+ * Mirrors `public.profiles` in Supabase.
+ * Role assignment is strictly server-controlled and never inferred from a phone number.
+ */
+export interface UserProfile {
+  id: string;
+  phone_number: string | null;
+  first_name: string;
+  last_name: string;
+  role: UserRole;
+  status: AccountStatus;
+  available_points: number;
+  lifetime_points: number;
+  redeemed_points: number;
+  avatar_url: string | null;
+  avatar_preset?: string | null;
+  bio?: string | null;
+  favorite_verse?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MembershipRank {
+  id: number;
+  name: string;
+  min_points: number;
+  max_points: number | null;
+  badge_color: string;
+  sort_order: number;
+}
+
+export type PointsLedgerType =
+  | 'check_in'
+  | 'activity_reward'
+  | 'redemption'
+  | 'order_refund'
+  | 'admin_adjustment'
+  | 'bonus'
+  | 'correction';
+
+export type PointsLedgerStatus = 'completed' | 'pending' | 'reversed';
+
+export interface PointsLedgerRow {
+  id: string;
+  user_id: string;
+  type: PointsLedgerType;
+  amount: number;
+  prev_balance: number;
+  new_balance: number;
+  status: PointsLedgerStatus;
+  reason: string;
+  ref_id: string | null;
+  admin_id: string | null;
+  created_at: string;
+}
+
+export interface DailyCheckInRow {
+  id: string;
+  user_id: string;
+  check_in_date: string;
+  points_awarded: number;
+  ledger_id: string | null;
+  created_at: string;
+}
+
+export interface CheckInRpcResult {
+  check_in_id: string;
+  check_in_date: string;
+  points_awarded: number;
+  prev_balance: number;
+  new_balance: number;
+  ledger_id: string;
+}
+
+export type ProductCategory = 'piso_deal' | 'freebie' | 'reward';
+
+// Legacy aliases retained for existing AdminDashboard until Batch B
+export type DealCategory = 'piso_deal' | 'freebie';
+export type RedemptionStatus = 'pending' | 'approved' | 'declined' | 'fulfilled';
+
+export const PRODUCT_BADGE_PRESETS = [
+  'Best Seller',
+  'Hot Sell',
+  'Piso Deal',
+  'Flash Freebie',
+  'New Arrival',
+  'Limited Stock',
+  'Top Rated',
+  'VIP Pick',
+] as const;
+
+export const MAX_PRODUCT_IMAGES = 5;
+
+export const PRODUCT_RATING_EMOJIS = ['😍', '🔥', '⭐', '👍', '💖', '👑', '✨'] as const;
+
+export const DEFAULT_COURIER = 'J&T Express';
+export const DEFAULT_ESTIMATED_DELIVERY = 'Estimated 30 days';
+
+export interface Product {
+  id: string;
+  name: string;
+  slug: string | null;
+  description: string;
+  category: ProductCategory;
+  points_price: number;
+  stock: number;
+  is_available: boolean;
+  is_archived: boolean;
+  badge_label?: string | null;
+  sold_display?: string | null;
+  star_rating?: number | null;
+  rating_emoji?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductImage {
+  id: string;
+  product_id: string;
+  image_url: string;
+  alt_text: string;
+  is_primary: boolean;
+  sort_order: number;
+}
+
+export interface ProductVariant {
+  id: string;
+  product_id: string;
+  sku: string | null;
+  label: string;
+  size: string | null;
+  color: string | null;
+  points_price_override: number | null;
+  stock: number;
+  is_available: boolean;
+  is_archived: boolean;
+}
+
+export interface ProductWithDetails extends Product {
+  product_images: ProductImage[];
+  product_variants: ProductVariant[];
+}
+
+export interface ShippingAddress {
+  id: string;
+  user_id: string;
+  label: string;
+  recipient_name: string;
+  phone_number: string;
+  region: string;
+  province: string;
+  city: string;
+  barangay: string;
+  street_address: string;
+  postal_code: string;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type OrderStatus =
+  | 'Pending'
+  | 'Confirmed'
+  | 'Processing'
+  | 'Packed'
+  | 'Shipped'
+  | 'In Transit'
+  | 'Arrived at Destination Country'
+  | 'Arrived at Local Sorting Facility'
+  | 'Out for Delivery'
+  | 'Delivered'
+  | 'Cancelled';
+
+export const ORDER_TIMELINE_STEPS: OrderStatus[] = [
+  'Pending',
+  'Confirmed',
+  'Processing',
+  'Packed',
+  'Shipped',
+  'In Transit',
+  'Arrived at Destination Country',
+  'Arrived at Local Sorting Facility',
+  'Out for Delivery',
+  'Delivered',
+];
+
+export interface OrderTimelineEntry {
+  status: string;
+  note?: string;
+  timestamp: string;
+  actor_id?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  order_id: string;
+  product_id: string | null;
+  variant_id: string | null;
+  product_name_snapshot: string;
+  variant_label_snapshot: string | null;
+  unit_points_price: number;
+  quantity: number;
+  subtotal_points: number;
+  image_url_snapshot: string | null;
+  created_at: string;
+}
+
+export interface Order {
+  id: string;
+  order_number: string;
+  user_id: string;
+  shipping_address_id: string | null;
+  shipping_snapshot: {
+    label?: string;
+    recipient_name?: string;
+    phone_number?: string;
+    region?: string;
+    province?: string;
+    city?: string;
+    barangay?: string;
+    street_address?: string;
+    postal_code?: string;
+  };
+  status: OrderStatus;
+  total_points: number;
+  courier: string | null;
+  tracking_number: string | null;
+  estimated_delivery?: string | null;
+  status_timeline: OrderTimelineEntry[];
+  member_note: string | null;
+  admin_note: string | null;
+  refund_ledger_id: string | null;
+  created_at: string;
+  updated_at: string;
+  cancelled_at: string | null;
+  delivered_at: string | null;
+}
+
+export interface OrderWithItems extends Order {
+  order_items: OrderItem[];
+}
+
+export type ActivityType = 'quiz' | 'photo' | 'video';
+
+export type SubmissionStatus = 'Submitted' | 'Under Review' | 'Approved' | 'Rejected';
+
+export interface QuizQuestion {
+  id?: string;
+  question: string;
+  options?: string[];
+}
+
+export interface Activity {
+  id: string;
+  title: string;
+  description: string;
+  activity_type: ActivityType;
+  reward_points: number;
+  instructions: string;
+  quiz_questions: QuizQuestion[] | null;
+  is_active: boolean;
+  is_archived: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+}
+
+export interface ActivitySubmission {
+  id: string;
+  activity_id: string;
+  user_id: string;
+  submission_text: string | null;
+  media_url: string | null;
+  quiz_answers: Record<string, string> | null;
+  status: SubmissionStatus;
+  reward_paid: boolean;
+  reward_points_awarded: number;
+  ledger_id: string | null;
+  review_note: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  title: string;
+  body: string;
+  type: string;
+  ref_id: string | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface BannerSlot {
+  slot_number: number;
+  title: string;
+  subtitle: string;
+  image_url: string | null;
+  target_url: string | null;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface DailyVerse {
+  id: number;
+  verse_text: string;
+  reference: string;
+  reflection: string;
+  updated_at?: string;
+}
+
+export interface LeaderboardEntry {
+  user_id?: string | null;
+  rank_position: number;
+  display_name: string;
+  rank_name: string;
+  badge_color: string;
+  available_points: number;
+  lifetime_points: number;
+  avatar_url?: string | null;
+  avatar_preset?: string | null;
+  updated_at?: string | null;
+}
+
+export interface MyLeaderboardRank {
+  rank_position: number;
+  display_name: string;
+  rank_name: string;
+  badge_color: string;
+  available_points: number;
+  lifetime_points: number;
+  total_ranked_members: number;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+}
+
+export interface RegisterMemberPayload {
+  firstName: string;
+  lastName: string;
+  phoneNumber: string;
+  password: string;
+  acceptedTerms: boolean;
+}
+
+export interface FreedomChatMessage {
+  id: string;
+  user_id: string;
+  message: string;
+  is_admin_badge: boolean;
+  is_pinned: boolean;
+  created_at: string;
+  full_name: string;
+  avatar_url: string | null;
+  avatar_preset: string | null;
+  avatar_updated_at?: string | null;
+  rank_name: string;
+  badge_color: string;
+}
+
+export interface PublicMemberCard {
+  user_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  avatar_preset: string | null;
+  rank_name: string;
+  badge_color: string;
+  leaderboard_rank: number | null;
+  available_points: number;
+  lifetime_points: number;
+  bio: string | null;
+  favorite_verse: string | null;
+  updated_at?: string | null;
+  is_admin?: boolean;
+}
+
+export const MAX_ACTIVE_GIFT_CODES = 6;
+
+export interface GiftCode {
+  id: string;
+  code: string;
+  points_reward: number;
+  max_claims: number;
+  claimed_count: number;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GiftCodeClaimResult {
+  code: string;
+  points_awarded: number;
+  prev_balance: number;
+  new_balance: number;
+  claimed_count: number;
+  max_claims: number;
+  ledger_id: string | null;
+}
+
+

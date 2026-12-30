@@ -1,0 +1,6 @@
+{
+  "name": "PINDUODUO PH – Piso Deals & Freebies",
+  "description": "Shop Smart. Earn Points. Redeem Rewards. Member and Admin portal interface prepared for Supabase integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

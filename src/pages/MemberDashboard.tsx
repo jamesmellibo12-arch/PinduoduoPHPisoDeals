@@ -1,0 +1,1041 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Award,
+  Bell,
+  CalendarCheck,
+  CheckCircle2,
+  ChevronRight,
+  Gift,
+  Home,
+  LogOut,
+  MessageCircle,
+  Package,
+  RefreshCw,
+  ShoppingBag,
+  Trophy,
+  User,
+} from 'lucide-react';
+import { AvatarDisplay } from '../components/AvatarDisplay';
+import { BrandLogo } from '../components/BrandLogo';
+import { FreedomChatView } from '../components/FreedomChatView';
+import { MemberCardModal } from '../components/MemberCardModal';
+import { SoundToggleButton } from '../components/SoundToggleButton';
+import { StatusNotice } from '../components/StatusNotice';
+import { ActivitiesView } from '../components/member/ActivitiesView';
+import { ActivityAwardModal } from '../components/member/ActivityAwardModal';
+import { BannerCarousel } from '../components/member/BannerCarousel';
+import { CheckInBurst } from '../components/member/CheckInBurst';
+import { CustomerServiceWidget } from '../components/member/CustomerServiceWidget';
+import { DailyVerseCard } from '../components/member/DailyVerseCard';
+import { GiftCodeClaimCard } from '../components/member/GiftCodeClaimCard';
+import { MemberProfileView } from '../components/member/MemberProfileView';
+import { NotificationsSheet } from '../components/member/NotificationsSheet';
+import { OrdersView } from '../components/member/OrdersView';
+import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
+import { RewardsShopView } from '../components/member/RewardsShopView';
+import { BRAND_CONFIG } from '../config/brand';
+import { useBackNavigation } from '../hooks/useBackNavigation';
+import { playCheckInSound, playNotificationSound } from '../lib/soundEffects';
+import { getSupabaseClient } from '../lib/supabase/client';
+import { fetchVerifiedProfile } from '../services/authService';
+import { subscribeToAllProfileUpdates } from '../services/freedomChatService';
+import {
+  fetchActivitiesAndSubmissions,
+  fetchBanners,
+  fetchDailyVerse,
+  fetchLeaderboardTop5,
+  fetchMembershipRanks,
+  fetchMyLeaderboardRank,
+  fetchMyOrders,
+  fetchNotifications,
+  fetchPointsLedger,
+  fetchProductsWithDetails,
+  fetchShippingAddresses,
+  fetchTodayCheckIn,
+  markAllNotificationsRead,
+  markNotificationRead,
+  performDailyCheckIn,
+} from '../services/memberService';
+import {
+  type Activity,
+  type ActivitySubmission,
+  type BannerSlot,
+  type DailyCheckInRow,
+  type DailyVerse,
+  type LeaderboardEntry,
+  type MembershipRank,
+  type MyLeaderboardRank,
+  type NotificationItem,
+  type OrderWithItems,
+  type PointsLedgerRow,
+  type ProductWithDetails,
+  type ShippingAddress,
+  type UserProfile,
+} from '../types/domain';
+
+type MemberTab = 'home' | 'chat' | 'rewards' | 'orders' | 'activities' | 'points' | 'profile';
+
+interface MemberDashboardProps {
+  profile: UserProfile;
+  onProfileChange: (profile: UserProfile) => void;
+  onLogout: () => Promise<void>;
+}
+
+const DESKTOP_NAV: Array<{ id: MemberTab; label: string; icon: typeof Home }> = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'chat', label: 'Freedom Chat', icon: MessageCircle },
+  { id: 'rewards', label: 'Rewards Shop', icon: ShoppingBag },
+  { id: 'orders', label: 'My Orders', icon: Package },
+  { id: 'activities', label: 'Photo & Video Tasks', icon: CheckCircle2 },
+  { id: 'points', label: 'Points & Ranks', icon: Award },
+  { id: 'profile', label: 'Profile & Addresses', icon: User },
+];
+
+// Strictly fixed 4-tab mobile bottom nav as requested
+const MOBILE_BOTTOM_NAV: Array<{ id: MemberTab; label: string; icon: typeof Home }> = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'rewards', label: 'Rewards', icon: ShoppingBag },
+  { id: 'orders', label: 'Orders', icon: Package },
+  { id: 'profile', label: 'Profile', icon: User },
+];
+
+const MEMBER_HEADER_COPY: Record<
+  MemberTab,
+  { eyebrow: string; title: string; subtitle: string }
+> = {
+  home: {
+    eyebrow: 'PINDUODUO PH',
+    title: 'Member Home',
+    subtitle: 'Daily check-ins, Piso Deals, Freebies, and your live points balance.',
+  },
+  chat: {
+    eyebrow: 'COMMUNITY LOUNGE',
+    title: 'Freedom Chat',
+    subtitle: 'Connect with fellow members, share blessings, and tap any profile to view their card.',
+  },
+  rewards: {
+    eyebrow: 'REWARDS MARKETPLACE',
+    title: 'Rewards Shop',
+    subtitle: 'Redeem your points for Piso Deals, Freebies, and exclusive rewards.',
+  },
+  orders: {
+    eyebrow: 'ORDER TRACKING',
+    title: 'My Orders',
+    subtitle:
+      'Follow every shipment step from Pending through Delivered, with historical points prices preserved.',
+  },
+  activities: {
+    eyebrow: 'EARN BONUS POINTS',
+    title: 'Photo & Video Tasks',
+    subtitle:
+      'Upload proof directly from your device gallery to earn one-time points upon Admin approval.',
+  },
+  points: {
+    eyebrow: 'LOYALTY & RANKINGS',
+    title: 'Points & Ranks',
+    subtitle: 'Review your points history, Bronze-to-Mythic tier ladder, and live leaderboard.',
+  },
+  profile: {
+    eyebrow: 'ACCOUNT & DELIVERY',
+    title: 'Member Profile',
+    subtitle: 'Manage your personal details and Philippine shipping addresses.',
+  },
+};
+
+const ROLLING_CHECK_IN_MS = 24 * 60 * 60 * 1000;
+
+function formatCountdownHms(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+export function MemberDashboard({
+  profile,
+  onProfileChange,
+  onLogout,
+}: MemberDashboardProps) {
+  const [activeTab, setActiveTab] = useState<MemberTab>('home');
+  const [loading, setLoading] = useState(true);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  const [banners, setBanners] = useState<BannerSlot[]>([]);
+  const [ranks, setRanks] = useState<MembershipRank[]>([]);
+  const [todayCheckIn, setTodayCheckIn] = useState<DailyCheckInRow | null>(null);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInFeedback, setCheckInFeedback] = useState<{
+    tone: 'neutral' | 'warning';
+    message: string;
+  } | null>(null);
+
+  const [products, setProducts] = useState<ProductWithDetails[]>([]);
+  const [orders, setOrders] = useState<OrderWithItems[]>([]);
+  const [ledger, setLedger] = useState<PointsLedgerRow[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [myRank, setMyRank] = useState<MyLeaderboardRank | null>(null);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [submissions, setSubmissions] = useState<ActivitySubmission[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
+  const [dailyVerse, setDailyVerse] = useState<DailyVerse | null>(null);
+  const [burstPoints, setBurstPoints] = useState<number | null>(null);
+  const [selectedMemberCard, setSelectedMemberCard] = useState<{
+    userId: string;
+    name: string;
+    openNonce: number;
+  } | null>(null);
+  const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
+  const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
+  const [acknowledgingAward, setAcknowledgingAward] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [profilesSyncNonce, setProfilesSyncNonce] = useState(0);
+  const prevUnreadRef = useRef<number | null>(null);
+  const shownAwardIdsRef = useRef<Set<string>>(new Set());
+  const activeAwardModalRef = useRef<NotificationItem | null>(null);
+  const hasMountedTabRef = useRef(false);
+
+  useEffect(() => {
+    activeAwardModalRef.current = activeAwardModal;
+  }, [activeAwardModal]);
+
+  useBackNavigation(activeTab !== 'home', () => setActiveTab('home'));
+
+  const inspectActivityAwards = useCallback((list: NotificationItem[]): boolean => {
+    const nextUnreadAward = list.find(
+      (n) => n.type === 'activity_award' && !n.is_read && !shownAwardIdsRef.current.has(n.id),
+    );
+    if (!nextUnreadAward || activeAwardModalRef.current) {
+      return false;
+    }
+    shownAwardIdsRef.current.add(nextUnreadAward.id);
+    setActiveAwardModal(nextUnreadAward);
+    playCheckInSound();
+    return true;
+  }, []);
+
+  const loadMemberData = useCallback(async () => {
+    setLoading(true);
+    setDataError(null);
+    try {
+      const [
+        profileRes,
+        bannersRes,
+        ranksRes,
+        checkInRes,
+        productsRes,
+        ordersRes,
+        ledgerRes,
+        lbRes,
+        myRankRes,
+        actRes,
+        notifRes,
+        addrRes,
+        verseRes,
+      ] = await Promise.all([
+        fetchVerifiedProfile(profile.id),
+        fetchBanners(),
+        fetchMembershipRanks(),
+        fetchTodayCheckIn(profile.id),
+        fetchProductsWithDetails(),
+        fetchMyOrders(profile.id),
+        fetchPointsLedger(profile.id),
+        fetchLeaderboardTop5(),
+        fetchMyLeaderboardRank(),
+        fetchActivitiesAndSubmissions(profile.id),
+        fetchNotifications(profile.id),
+        fetchShippingAddresses(profile.id),
+        fetchDailyVerse(),
+      ]);
+
+      if (profileRes.status === 'success' && profileRes.data) {
+        onProfileChange(profileRes.data);
+      }
+
+      setBanners(bannersRes.data ?? []);
+      setRanks(ranksRes.data ?? []);
+      setTodayCheckIn(checkInRes.data ?? null);
+      setProducts(productsRes.data ?? []);
+      setOrders(ordersRes.data ?? []);
+      setLedger(ledgerRes.data ?? []);
+      setLeaderboard(lbRes.data ?? []);
+      setMyRank(myRankRes.status === 'success' ? myRankRes.data : null);
+      setActivities(actRes.data?.activities ?? []);
+      setSubmissions(actRes.data?.submissions ?? []);
+      const nextNotifs = notifRes.data ?? [];
+      const showedAwardPopup = inspectActivityAwards(nextNotifs);
+      const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
+      if (
+        !showedAwardPopup &&
+        prevUnreadRef.current !== null &&
+        nextUnread > prevUnreadRef.current
+      ) {
+        playNotificationSound();
+      }
+      prevUnreadRef.current = nextUnread;
+
+      setNotifications(nextNotifs);
+      setAddresses(addrRes.data ?? []);
+      setDailyVerse(verseRes.data ?? null);
+
+      const firstCriticalError = [
+        bannersRes,
+        ranksRes,
+        productsRes,
+        ordersRes,
+        ledgerRes,
+      ].find((r) => r.status === 'error');
+      if (firstCriticalError?.message) {
+        setDataError(firstCriticalError.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [inspectActivityAwards, onProfileChange, profile.id]);
+
+  const refreshLeaderboardOnly = useCallback(async () => {
+    const [profileRes, lbRes, myRankRes] = await Promise.all([
+      fetchVerifiedProfile(profile.id),
+      fetchLeaderboardTop5(),
+      fetchMyLeaderboardRank(),
+    ]);
+    if (profileRes.status === 'success' && profileRes.data) {
+      onProfileChange(profileRes.data);
+    }
+    if (lbRes.status === 'success') setLeaderboard(lbRes.data ?? []);
+    if (myRankRes.status === 'success') setMyRank(myRankRes.data);
+    setProfilesSyncNonce((n) => n + 1);
+  }, [onProfileChange, profile.id]);
+
+  useEffect(() => {
+    void loadMemberData();
+  }, [loadMemberData]);
+
+  // Always re-fetch fresh profile & leaderboard when switching back to Home or Points & Ranks
+  useEffect(() => {
+    if (!hasMountedTabRef.current) {
+      hasMountedTabRef.current = true;
+      return;
+    }
+    if (activeTab === 'home' || activeTab === 'points') {
+      void refreshLeaderboardOnly();
+    }
+  }, [activeTab, refreshLeaderboardOnly]);
+
+  // Live Supabase Realtime sync on any public.profiles change (manual edits, check-ins, redemptions)
+  useEffect(() => {
+    let debounceTimer: number | null = null;
+    const unsubscribe = subscribeToAllProfileUpdates(() => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        void refreshLeaderboardOnly();
+      }, 150);
+    }, `member-dashboard-profiles-${profile.id}`);
+
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      unsubscribe();
+    };
+  }, [profile.id, refreshLeaderboardOnly]);
+
+  // Listen for new activity_award notifications via Supabase Realtime + gentle fallback poll
+  useEffect(() => {
+    let active = true;
+
+    const checkNotificationsAndBalance = async () => {
+      const notifRes = await fetchNotifications(profile.id);
+      if (!active || notifRes.status !== 'success') return;
+      const nextNotifs = notifRes.data ?? [];
+      const showedAward = inspectActivityAwards(nextNotifs);
+      const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
+      if (
+        !showedAward &&
+        prevUnreadRef.current !== null &&
+        nextUnread > prevUnreadRef.current
+      ) {
+        playNotificationSound();
+      }
+      prevUnreadRef.current = nextUnread;
+      setNotifications(nextNotifs);
+
+      if (showedAward) {
+        const profileRes = await fetchVerifiedProfile(profile.id);
+        if (active && profileRes.status === 'success' && profileRes.data) {
+          onProfileChange(profileRes.data);
+        }
+      }
+    };
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      ? supabase
+          .channel(`member-notifs-${profile.id}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'notifications',
+              filter: `user_id=eq.${profile.id}`,
+            },
+            () => {
+              void checkNotificationsAndBalance();
+            },
+          )
+          .subscribe()
+      : null;
+
+    const pollInterval = window.setInterval(() => {
+      void checkNotificationsAndBalance();
+    }, 30000);
+
+    return () => {
+      active = false;
+      window.clearInterval(pollInterval);
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [inspectActivityAwards, onProfileChange, profile.id]);
+
+  const nextUnlockMs = todayCheckIn
+    ? new Date(todayCheckIn.created_at).getTime() + ROLLING_CHECK_IN_MS
+    : 0;
+  const remainingCheckInMs = todayCheckIn ? Math.max(0, nextUnlockMs - nowMs) : 0;
+  const isCheckInLocked = Boolean(todayCheckIn) && remainingCheckInMs > 0;
+  const checkInCountdown = formatCountdownHms(remainingCheckInMs);
+
+  useEffect(() => {
+    if (!todayCheckIn) return;
+    const unlockAt = new Date(todayCheckIn.created_at).getTime() + ROLLING_CHECK_IN_MS;
+    if (Date.now() >= unlockAt) return;
+
+    const interval = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= unlockAt) {
+        window.clearInterval(interval);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [todayCheckIn]);
+
+  const handleDailyCheckIn = async () => {
+    setCheckingIn(true);
+    setCheckInFeedback(null);
+    try {
+      const result = await performDailyCheckIn();
+      if (result.status !== 'success' || !result.data) {
+        setCheckInFeedback({
+          tone: 'warning',
+          message: result.message ?? 'Daily check-in could not be completed.',
+        });
+        return;
+      }
+      setNowMs(Date.now());
+      playCheckInSound();
+      setBurstPoints(result.data.points_awarded);
+      setCheckInFeedback({
+        tone: 'neutral',
+        message: `Checked in! You earned +${result.data.points_awarded} random points (2–10 random points). Next check-in unlocks in 24 hours. New balance: ${result.data.new_balance.toLocaleString()} pts.`,
+      });
+      await loadMemberData();
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    const res = await markNotificationRead(id);
+    if (res.status === 'success') {
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      if (activeAwardModal?.id === id) {
+        setActiveAwardModal(null);
+      }
+    }
+  };
+
+  const handleAcknowledgeAward = async (notif: NotificationItem) => {
+    setAcknowledgingAward(true);
+    try {
+      await markNotificationRead(notif.id);
+      const remaining = notifications.map((n) =>
+        n.id === notif.id ? { ...n, is_read: true } : n,
+      );
+      setNotifications(remaining);
+      prevUnreadRef.current = remaining.filter((n) => !n.is_read).length;
+      setActiveAwardModal(null);
+      activeAwardModalRef.current = null;
+
+      // Refresh points balance so newly awarded points appear immediately
+      const profileRes = await fetchVerifiedProfile(profile.id);
+      if (profileRes.status === 'success' && profileRes.data) {
+        onProfileChange(profileRes.data);
+      }
+
+      // If another unread activity_award is queued, display it next
+      const nextQueued = remaining.find(
+        (n) => n.type === 'activity_award' && !n.is_read && !shownAwardIdsRef.current.has(n.id),
+      );
+      if (nextQueued) {
+        shownAwardIdsRef.current.add(nextQueued.id);
+        setActiveAwardModal(nextQueued);
+        playCheckInSound();
+      }
+    } finally {
+      setAcknowledgingAward(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const res = await markAllNotificationsRead(profile.id);
+    if (res.status === 'success') {
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    }
+  };
+
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const currentRank =
+    [...ranks]
+      .sort((a, b) => b.min_points - a.min_points)
+      .find((r) => profile.lifetime_points >= r.min_points) ?? null;
+
+  const displayName =
+    [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim() || 'Member';
+
+  const currentTitle =
+    DESKTOP_NAV.find((i) => i.id === activeTab)?.label ?? 'Home';
+
+  return (
+    <div className="min-h-dvh w-full overflow-x-hidden app-canvas-texture text-[#1A1615] flex flex-col">
+      {/* Main Content (Strictly Mobile-Only Layout) */}
+      <div className="relative flex flex-1 flex-col min-w-0">
+        {/* Compact Sticky Top App Bar */}
+        <header className="sticky top-0 z-30 h-14 border-b border-white/15 bg-[#7A0918]/95 backdrop-blur-md text-white">
+          <div className="flex h-full items-center justify-between gap-2 px-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {activeTab !== 'home' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('home')}
+                    aria-label="Back to Home"
+                    className="press-tactile inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1 rounded-full border border-white/85 bg-white px-3 text-[13px] font-bold text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Back</span>
+                  </button>
+                  <span className="font-display text-[15px] font-bold text-white truncate">
+                    {currentTitle}
+                  </span>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="shrink-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B]"
+                  aria-label={BRAND_CONFIG.fullName}
+                >
+                  <BrandLogo tone="light" size="sm" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              <SoundToggleButton tone="light" />
+              <button
+                type="button"
+                onClick={() => void loadMemberData()}
+                aria-label="Refresh member data"
+                className="press-tactile flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen(true)}
+                aria-label="Open notifications"
+                className="press-tactile relative flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
+              >
+                <Bell className="h-5 w-5" aria-hidden="true" />
+                {unreadCount > 0 ? (
+                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#7A0918] bg-[#FFE59B] px-1 text-[10px] font-bold text-[#7A0918] tabular-nums">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Dedicated Curved Crimson Header Hero Band (high-contrast white/ivory text) */}
+        <section
+          className="relative overflow-hidden rounded-b-[28px] text-white"
+          style={{
+            background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 60%, #8C0C1F 100%)',
+            boxShadow: '0 10px 26px -14px rgba(122, 9, 24, 0.5)',
+          }}
+        >
+          <div
+            className="pointer-events-none absolute -right-14 -top-12 h-44 w-44 rounded-full"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(255,229,155,0.22) 0%, rgba(212,175,55,0.06) 50%, transparent 72%)',
+            }}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 px-4 pt-3.5 pb-9">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F5D487]">
+              {activeTab === 'home' && currentRank
+                ? `${currentRank.name} Member`
+                : MEMBER_HEADER_COPY[activeTab].eyebrow}
+            </p>
+            <h1 className="mt-1 font-display text-[21px] font-bold leading-tight text-white">
+              {activeTab === 'home'
+                ? `Hello, ${displayName}`
+                : MEMBER_HEADER_COPY[activeTab].title}
+            </h1>
+            <p className="mt-1 text-[12px] leading-relaxed text-[#FFF5E4]/90">
+              {MEMBER_HEADER_COPY[activeTab].subtitle}
+            </p>
+          </div>
+          <div
+            className="h-[3px] w-full"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 0%, #D4AF37 22%, #FFE59B 50%, #D4AF37 78%, transparent 100%)',
+            }}
+            aria-hidden="true"
+          />
+        </section>
+
+        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-32">
+          {dataError ? (
+            <div className="mb-4">
+              <StatusNotice tone="warning" title="Database notice" message={dataError} />
+            </div>
+          ) : null}
+
+          {activeTab === 'home' ? (
+            <div className="space-y-4">
+              {/* 5-Slot Banner Carousel */}
+              <BannerCarousel banners={banners} loading={loading} />
+
+              {/* Hero Balance & Daily Check-In with soft radial gold ambient glow */}
+              <section className="animate-fade-up relative overflow-hidden rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#A61127] via-[#990F23] to-[#6B0816] p-4.5 text-white card-featured-gold">
+                <div
+                  className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(255,229,155,0.28) 0%, rgba(212,175,55,0.08) 50%, transparent 72%)',
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 flex flex-col gap-4">
+                  <div>
+                    <p className="text-[11px] font-semibold tracking-[0.12em] text-[#F2D58A]">
+                      {currentRank ? `${currentRank.name} Member` : BRAND_CONFIG.tagline}
+                    </p>
+                    <h2 className="mt-1 font-display text-[19px] font-bold">
+                      Hello, {displayName}
+                    </h2>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="font-display text-[36px] font-bold leading-none tabular-nums text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.25)]">
+                        {profile.available_points.toLocaleString()}
+                      </span>
+                      <span className="text-[13px] text-white/85">available pts</span>
+                    </div>
+                    <p className="mt-1.5 text-[12px] text-white/75 tabular-nums">
+                      Lifetime: {profile.lifetime_points.toLocaleString()} pts · Redeemed:{' '}
+                      {profile.redeemed_points.toLocaleString()} pts
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      disabled={isCheckInLocked || checkingIn}
+                      onClick={() => void handleDailyCheckIn()}
+                      className="press-tactile inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#F2D58A]/70 bg-gradient-to-b from-[#FFFDF7] to-[#FCEFCC] px-4 text-[13px] font-bold text-[#8E0E22] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.4)] hover:brightness-105 disabled:border-white/25 disabled:bg-none disabled:bg-white/20 disabled:text-white transition-all cursor-pointer tabular-nums"
+                    >
+                      <CalendarCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {isCheckInLocked
+                          ? `Next Check-In: ${checkInCountdown}`
+                          : checkingIn
+                            ? 'Checking in…'
+                            : 'Daily Check-In (2–10 random pts)'}
+                      </span>
+                    </button>
+                    {isCheckInLocked && todayCheckIn ? (
+                      <p className="text-center text-[11px] text-[#FFF5E4]/85 tabular-nums">
+                        Last reward: +{todayCheckIn.points_awarded} pts · 24h rolling reset
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('rewards')}
+                      className="press-tactile inline-flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[#E6C782]/45 bg-white/10 px-4 text-[13px] font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
+                    >
+                      Open Rewards Shop
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {checkInFeedback ? (
+                <StatusNotice tone={checkInFeedback.tone} message={checkInFeedback.message} />
+              ) : null}
+
+              {/* Festive Gift Code Claim Ticket Card (never exposes secret active codes) */}
+              <GiftCodeClaimCard
+                onClaimed={async () => {
+                  await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
+                }}
+              />
+
+              {/* Bible Verse of the Day (hidden automatically if verse_text is empty) */}
+              <DailyVerseCard verse={dailyVerse} />
+
+              {/* Quick Access 2x2 Mobile Grid */}
+              <section className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="press-tactile card-featured-gold animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#FFFDF7] to-[#FFF4E0] p-4 text-left hover:border-[#B8142C]/60 cursor-pointer"
+                >
+                  <MessageCircle className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Freedom Chat
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552]">
+                    Live community chat room
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('activities')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.04s' }}
+                >
+                  <CheckCircle2 className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Photo &amp; Video Tasks
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
+                    {activities.length} active {activities.length === 1 ? 'task' : 'tasks'}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('points')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.08s' }}
+                >
+                  <Award className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Points &amp; Ranks
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552]">
+                    {currentRank ? `${currentRank.name} tier` : 'Bronze–Mythic'} · {ledger.length} logs
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('orders')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.12s' }}
+                >
+                  <Gift className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    My Orders
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
+                    {orders.length} {orders.length === 1 ? 'order' : 'orders'} recorded
+                  </p>
+                </button>
+              </section>
+
+              {/* Top 5 Leaderboard Preview */}
+              <section className="animate-fade-up overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white/95 card-featured-gold">
+                <div className="flex items-center justify-between border-b border-[#E9E4E1] px-5 py-4">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-[#A97E2F]" aria-hidden="true" />
+                    <h3 className="font-display text-[15px] font-bold text-[#1A1615]">
+                      Top 5 Leaderboard
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('points')}
+                    className="text-[12px] font-semibold text-[#B8142C] hover:underline cursor-pointer"
+                  >
+                    See full view
+                  </button>
+                </div>
+
+                {myRank ? (
+                  <div className="flex items-center justify-between border-b border-[#E9E4E1] bg-[#FAF5EA] px-5 py-3 text-[13px]">
+                    <span className="font-medium text-[#4C3E26] tabular-nums">
+                      Your rank: <strong className="text-[#1A1615]">#{myRank.rank_position}</strong>{' '}
+                      of {myRank.total_ranked_members}
+                    </span>
+                    <div className="text-right leading-tight">
+                      <span className="block font-display font-bold text-[#1A1615] tabular-nums">
+                        {profile.available_points.toLocaleString()} pts
+                      </span>
+                      <span className="block text-[10px] font-medium text-[#827874]">
+                        available
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {leaderboard.length === 0 ? (
+                  <p className="px-5 py-6 text-center text-[13px] text-[#827874]">
+                    No ranked members yet. Earn points to claim the #1 spot!
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F0EBE8]">
+                    {leaderboard.map((entry) => {
+                      const isClickable = Boolean(entry.user_id);
+                      const rowBody = (
+                        <>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-bold tabular-nums ${
+                                entry.rank_position === 1
+                                  ? 'bg-gradient-to-br from-[#D4AF37] to-[#A97E2F] text-white'
+                                  : 'bg-[#F5F1EE] text-[#5E5552]'
+                              }`}
+                            >
+                              {entry.rank_position}
+                            </span>
+                            <AvatarDisplay
+                              name={entry.display_name}
+                              avatarUrl={entry.avatar_url}
+                              avatarPreset={entry.avatar_preset}
+                              avatarVersion={entry.updated_at}
+                              sizeClass="h-8 w-8"
+                              textClass="text-[11px]"
+                              ringClass={
+                                entry.rank_position === 1
+                                  ? 'ring-2 ring-[#D4AF37]'
+                                  : 'ring-1 ring-[#E9E4E1]'
+                              }
+                            />
+                            <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-[#1A1615] truncate">
+                                {entry.display_name}
+                              </span>
+                              <span
+                                className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
+                                style={{ backgroundColor: entry.badge_color || '#B07D56' }}
+                              >
+                                {entry.rank_name}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <div className="text-right leading-tight">
+                              <span className="block font-display font-bold text-[#1A1615] tabular-nums">
+                                {entry.available_points.toLocaleString()} pts
+                              </span>
+                              <span className="block text-[10px] font-medium text-[#827874]">
+                                available
+                              </span>
+                            </div>
+                            {isClickable ? (
+                              <ChevronRight className="h-4 w-4 text-[#A99E9A]" aria-hidden="true" />
+                            ) : null}
+                          </div>
+                        </>
+                      );
+
+                      return isClickable ? (
+                        <button
+                          key={entry.rank_position}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMemberCard({
+                              userId: entry.user_id as string,
+                              name: entry.display_name,
+                              openNonce: Date.now(),
+                            })
+                          }
+                          className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-[13px] hover:bg-[#FFF9EE] transition-colors cursor-pointer"
+                        >
+                          {rowBody}
+                        </button>
+                      ) : (
+                        <div
+                          key={entry.rank_position}
+                          className="flex items-center justify-between gap-3 px-5 py-3 text-[13px]"
+                        >
+                          {rowBody}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : null}
+
+          {activeTab === 'chat' ? <FreedomChatView currentUser={profile} /> : null}
+
+          {activeTab === 'rewards' ? (
+            <RewardsShopView
+              profile={profile}
+              products={products}
+              addresses={addresses}
+              availablePoints={profile.available_points}
+              loading={loading}
+              onOverlayChange={setRewardsOverlayOpen}
+              onRedeemed={loadMemberData}
+              onViewOrders={async () => {
+                await loadMemberData();
+                setActiveTab('orders');
+              }}
+            />
+          ) : null}
+
+          {activeTab === 'orders' ? (
+            <OrdersView
+              orders={orders}
+              loading={loading}
+              onOrderChanged={loadMemberData}
+              onBrowseRewards={() => setActiveTab('rewards')}
+            />
+          ) : null}
+
+          {activeTab === 'activities' ? (
+            <ActivitiesView
+              userId={profile.id}
+              activities={activities}
+              submissions={submissions}
+              loading={loading}
+              onSubmitted={loadMemberData}
+            />
+          ) : null}
+
+          {activeTab === 'points' ? (
+            <PointsAndRanksView
+              availablePoints={profile.available_points}
+              lifetimePoints={profile.lifetime_points}
+              ranks={ranks}
+              ledger={ledger}
+              leaderboard={leaderboard}
+              myRank={myRank}
+              loading={loading}
+              leaderboardRefreshNonce={profilesSyncNonce}
+              onRefreshLeaderboard={refreshLeaderboardOnly}
+            />
+          ) : null}
+
+          {activeTab === 'profile' ? (
+            <MemberProfileView
+              profile={profile}
+              addresses={addresses}
+              onProfileSynced={onProfileChange}
+              onProfileUpdated={(updated) => {
+                onProfileChange(updated);
+                void refreshLeaderboardOnly();
+              }}
+              onAddressesChanged={loadMemberData}
+              onLogout={onLogout}
+            />
+          ) : null}
+        </main>
+      </div>
+
+      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden while inside Product Detail / Checkout / Order Successful */}
+      {!rewardsOverlayOpen ? (
+        <nav
+          aria-label="Member mobile navigation"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 border-t border-[#E9D3A1]/80 bg-[#FFFDF9]/92 backdrop-blur-lg shadow-[0_-6px_24px_-12px_rgba(90,20,28,0.18)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid h-16 grid-cols-4 items-center">
+            {MOBILE_BOTTOM_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                activeTab === item.id ||
+                (item.id === 'home' &&
+                  (activeTab === 'chat' || activeTab === 'activities' || activeTab === 'points'));
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`press-tactile flex min-h-[48px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    isActive ? 'text-[#B8142C] font-semibold' : 'text-[#6D6360]'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.75} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      ) : null}
+
+      <NotificationsSheet
+        open={notificationsOpen}
+        notifications={notifications}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkRead={handleMarkNotificationRead}
+        onMarkAllRead={handleMarkAllRead}
+      />
+
+      <MemberCardModal
+        userId={selectedMemberCard?.userId ?? null}
+        fallbackName={selectedMemberCard?.name}
+        openNonce={selectedMemberCard?.openNonce}
+        refreshNonce={profilesSyncNonce}
+        onClose={() => setSelectedMemberCard(null)}
+      />
+
+      <CheckInBurst points={burstPoints} onDone={() => setBurstPoints(null)} />
+
+      <ActivityAwardModal
+        notification={activeAwardModal}
+        busy={acknowledgingAward}
+        onAcknowledge={handleAcknowledgeAward}
+      />
+
+      {!rewardsOverlayOpen ? (
+        <CustomerServiceWidget
+          context={{
+            profile,
+            currentRank,
+            ranks,
+            myRank,
+            orders,
+            activeActivitiesCount: activities.filter(
+              (a) => a.activity_type === 'photo' || a.activity_type === 'video',
+            ).length,
+            savedAddressesCount: addresses.length,
+            unreadNotifications: unreadCount,
+            checkInLocked: isCheckInLocked,
+            lastCheckInPoints: todayCheckIn?.points_awarded ?? null,
+            checkInCountdown,
+          }}
+          onLiveProfileSynced={onProfileChange}
+          onLiveRankSynced={setMyRank}
+        />
+      ) : null}
+    </div>
+  );
+}

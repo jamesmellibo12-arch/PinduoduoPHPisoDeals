@@ -1,0 +1,306 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Lora", Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand: #b8142c;
+  --color-brand-hover: #990f23;
+  --color-brand-soft: #fdf2f3;
+  --color-brand-border: #f2cfd4;
+
+  --color-gold: #a97e2f;
+  --color-gold-bright: #d4af37;
+  --color-gold-soft: #fff9ee;
+  --color-gold-border: #e9d3a1;
+
+  --color-ink: #1a1615;
+  --color-ink-muted: #5e5552;
+  --color-ink-subtle: #827874;
+  --color-surface: #ffffff;
+  --color-canvas: #fff9f2;
+  --color-line: #e9dfd5;
+  --color-admin-nav: #191615;
+  --color-admin-surface: #24201e;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #fff9f2;
+    background-image:
+      linear-gradient(155deg, #fff9f2 0%, #faf0e4 52%, #fffdf9 100%);
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Deep crimson-to-ruby background for Splash, Login & Register */
+.auth-crimson-bg {
+  background-color: #7a0918;
+  background-image:
+    radial-gradient(circle at 50% 18%, rgba(242, 206, 114, 0.24) 0%, rgba(212, 175, 55, 0.08) 32%, transparent 62%),
+    radial-gradient(circle at 12% 84%, rgba(212, 175, 55, 0.14) 0%, transparent 45%),
+    linear-gradient(155deg, #7a0918 0%, #b8142c 48%, #5a0612 100%);
+}
+
+/* Layered warm ivory-to-champagne canvas with crisp 5-6% scalloped/diamond gold pattern */
+.app-canvas-texture {
+  background-color: #fff9f2;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='56' height='56' viewBox='0 0 56 56' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23B88625' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M28 0L56 28L28 56L0 28Z'/%3E%3Cpath d='M0 28C7 20 21 20 28 28C35 20 49 20 56 28'/%3E%3Ccircle cx='28' cy='28' r='2.2' fill='%23D4AF37' fill-opacity='0.055' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse 75% 42% at 50% 0%, rgba(212, 175, 55, 0.12) 0%, transparent 68%),
+    linear-gradient(160deg, #fff9f2 0%, #faf0e4 52%, #fffdf9 100%);
+  background-repeat: repeat, no-repeat, no-repeat;
+  background-size: 56px 56px, 100% 420px, cover;
+}
+
+/* Warm-tinted elevated card surfaces */
+.card-elevated {
+  box-shadow:
+    0 10px 26px -14px rgba(90, 20, 28, 0.16),
+    0 2px 8px -2px rgba(169, 126, 47, 0.1);
+}
+
+.card-featured-gold {
+  border-color: #e9d3a1;
+  box-shadow:
+    0 12px 28px -14px rgba(122, 9, 24, 0.16),
+    0 3px 10px -2px rgba(180, 134, 37, 0.13);
+}
+
+/* Subtle gold shimmer sweep for primary red CTA buttons */
+.btn-shimmer-gold {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn-shimmer-gold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 229, 155, 0.28) 48%,
+    rgba(255, 255, 255, 0.18) 52%,
+    transparent 76%
+  );
+  transform: translateX(-130%);
+  animation: gold-btn-sweep 4.6s ease-in-out infinite;
+}
+
+.btn-shimmer-gold > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* Tactile press feedback */
+.press-tactile {
+  transition: transform 140ms ease, box-shadow 180ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.press-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Safe area padding helper for mobile bottom navigation bars */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Keyframes */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gold-btn-sweep {
+  0%, 62% {
+    transform: translateX(-130%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+@keyframes sparkle-float {
+  0%, 100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(-16px) scale(1.25);
+    opacity: 0.85;
+  }
+}
+
+@keyframes splash-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes splash-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes progress-fill {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes confetti-launch {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(1.1);
+  }
+}
+
+@keyframes burst-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) translateY(10px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.06) translateY(0);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-16px);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sparkle-bokeh {
+  background: radial-gradient(circle, rgba(255, 236, 179, 0.95) 0%, rgba(212, 175, 55, 0.35) 55%, transparent 100%);
+  box-shadow: 0 0 12px rgba(242, 206, 114, 0.5);
+  animation-name: sparkle-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.splash-logo-pop {
+  animation: splash-pop 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-logo-pulse {
+  animation: splash-pulse 2.6s ease-in-out 0.75s infinite;
+}
+
+.splash-ring-sweep {
+  background: conic-gradient(
+    from 0deg,
+    rgba(212, 175, 55, 0.08) 0deg,
+    rgba(255, 232, 163, 0.95) 70deg,
+    rgba(212, 175, 55, 0.25) 140deg,
+    rgba(212, 175, 55, 0.08) 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  animation: ring-spin 3.2s linear infinite;
+}
+
+.splash-progress-fill {
+  animation-name: progress-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.confetti-coin {
+  animation: confetti-launch 1.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.burst-badge {
+  animation: burst-pop 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .sparkle-bokeh,
+  .splash-logo-pop,
+  .splash-logo-pulse,
+  .splash-ring-sweep,
+  .btn-shimmer-gold::after,
+  .confetti-coin,
+  .burst-badge {
+    animation: none !important;
+  }
+
+  .splash-progress-fill {
+    animation-duration: 0.01ms !important;
+  }
+
+  .press-tactile:active:not(:disabled) {
+    transform: none;
+  }
+}

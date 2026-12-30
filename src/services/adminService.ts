@@ -1,0 +1,1517 @@
+import { getSupabaseClient } from '../lib/supabase/client';
+import {
+  type AccountStatus,
+  type Activity,
+  type ActivitySubmission,
+  type ActivityType,
+  type BannerSlot,
+  type DailyVerse,
+  type GiftCode,
+  type MembershipRank,
+  type OrderStatus,
+  type OrderWithItems,
+  type PointsLedgerRow,
+  type PointsLedgerType,
+  type ProductCategory,
+  DEFAULT_ESTIMATED_DELIVERY,
+  MAX_ACTIVE_GIFT_CODES,
+  MAX_PRODUCT_IMAGES,
+  type ProductWithDetails,
+  type QuizQuestion,
+  type ServiceResult,
+  type ShippingAddress,
+  type SubmissionStatus,
+  type UserProfile,
+} from '../types/domain';
+
+export interface AdminLogRow {
+  id: string;
+  admin_id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminSubmissionWithMeta extends ActivitySubmission {
+  activity_title?: string;
+  activity_reward?: number;
+  member_name?: string;
+  member_phone?: string | null;
+}
+
+export interface AdminOverviewStats {
+  totalMembers: number;
+  activeMembers: number;
+  suspendedMembers: number;
+  totalAvailablePoints: number;
+  totalLifetimePoints: number;
+  totalRedeemedPoints: number;
+  totalProducts: number;
+  lowStockProducts: number;
+  outOfStockProducts: number;
+  totalOrders: number;
+  pendingOrders: number;
+  pendingSubmissions: number;
+  activeGiftCodes: number;
+}
+
+export interface AdminDashboardBundle {
+  stats: AdminOverviewStats;
+  profiles: UserProfile[];
+  ranks: MembershipRank[];
+  products: ProductWithDetails[];
+  orders: OrderWithItems[];
+  activities: Activity[];
+  submissions: AdminSubmissionWithMeta[];
+  banners: BannerSlot[];
+  giftCodes: GiftCode[];
+  auditLogs: AdminLogRow[];
+  warnings: string[];
+}
+
+export const LOW_STOCK_THRESHOLD = 5;
+
+function requireClient() {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return { supabase: null, error: 'Supabase is not configured.' };
+  }
+  return { supabase, error: null };
+}
+
+function formatDbError(error: { code?: string; message?: string }, fallback: string): string {
+  if (error.code === '42501') {
+    return 'Database permission denied. Confirm you are signed in as a verified Admin and that table GRANTs are applied.';
+  }
+  return error.message || fallback;
+}
+
+function isMissingProductMetaColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST204' || error.code === '42703') return true;
+  const msg = (error.message ?? '').toLowerCase();
+  return msg.includes('badge_label') || msg.includes('sold_display');
+}
+
+function isMissingProductRatingColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? '').toLowerCase();
+  return msg.includes('star_rating') || msg.includes('rating_emoji');
+}
+
+function isMissingOrderEstimateColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? '').toLowerCase();
+  return msg.includes('estimated_delivery');
+}
+
+function normalizeStarRating(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value * 2) / 2;
+  if (rounded < 1 || rounded > 5) return null;
+  return rounded;
+}
+
+async function tryWriteAuditLog(params: {
+  adminId: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown>;
+}): Promise<string | null> {
+  const { supabase } = requireClient();
+  if (!supabase) return null;
+
+  const { error } = await supabase.from('admin_logs').insert({
+    admin_id: params.adminId,
+    action: params.action,
+    entity_type: params.entityType,
+    entity_id: params.entityId,
+    details: params.details,
+  });
+
+  if (error) {
+    return error.code === '42501'
+      ? 'Action saved, but audit log insert needs the optional admin_logs INSERT policy.'
+      : null;
+  }
+  return null;
+}
+
+export function getEffectiveProductStock(product: ProductWithDetails): number {
+  const activeVariants = (product.product_variants ?? []).filter((v) => !v.is_archived);
+  if (activeVariants.length > 0) {
+    return activeVariants.reduce((sum, v) => sum + v.stock, 0);
+  }
+  return product.stock;
+}
+
+export function getMemberRankName(lifetimePoints: number, ranks: MembershipRank[]): string {
+  const matched = [...ranks]
+    .sort((a, b) => b.min_points - a.min_points)
+    .find((r) => lifetimePoints >= r.min_points);
+  return matched?.name ?? 'Bronze';
+}
+
+export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDashboardBundle>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) {
+    return { status: 'not_configured', data: null, message: error };
+  }
+
+  const warnings: string[] = [];
+
+  const [
+    profilesRes,
+    ranksRes,
+    productsRes,
+    ordersRes,
+    activitiesRes,
+    submissionsRes,
+    bannersRes,
+    giftCodesRes,
+    logsRes,
+  ] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select(
+        'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at',
+      )
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('membership_ranks')
+      .select('id, name, min_points, max_points, badge_color, sort_order')
+      .order('sort_order', { ascending: true }),
+    supabase
+      .from('products')
+      .select(
+        `
+        id, name, slug, description, category, points_price, stock, is_available, is_archived, badge_label, sold_display, star_rating, rating_emoji, created_at, updated_at,
+        product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+        product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+      `,
+      )
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('activities')
+      .select(
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+      )
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('activity_submissions')
+      .select(
+        'id, activity_id, user_id, submission_text, media_url, quiz_answers, status, reward_paid, reward_points_awarded, ledger_id, review_note, submitted_at, reviewed_at',
+      )
+      .order('submitted_at', { ascending: false }),
+    supabase
+      .from('banners')
+      .select('slot_number, title, subtitle, image_url, target_url, is_active, updated_at')
+      .order('slot_number', { ascending: true }),
+    supabase
+      .from('gift_codes')
+      .select(
+        'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      )
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('admin_logs')
+      .select('id, admin_id, action, entity_type, entity_id, details, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  let resolvedProfiles = (profilesRes.data ?? []) as UserProfile[];
+  if (
+    profilesRes.error &&
+    (profilesRes.error.code === 'PGRST204' ||
+      profilesRes.error.code === '42703' ||
+      /avatar_preset|favorite_verse|\bbio\b/i.test(profilesRes.error.message ?? ''))
+  ) {
+    const fallbackProfiles = await supabase
+      .from('profiles')
+      .select(
+        'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, created_at, updated_at',
+      )
+      .order('created_at', { ascending: false });
+    if (!fallbackProfiles.error) {
+      resolvedProfiles = (fallbackProfiles.data ?? []) as UserProfile[];
+    }
+  } else if (profilesRes.error) {
+    warnings.push(`Profiles: ${formatDbError(profilesRes.error, 'Load failed')}`);
+  }
+  if (ranksRes.error) warnings.push(`Ranks: ${formatDbError(ranksRes.error, 'Load failed')}`);
+  let resolvedProducts = (productsRes.data ?? []) as ProductWithDetails[];
+  if (productsRes.error && isMissingProductRatingColumnError(productsRes.error)) {
+    const fallbackWithMeta = await supabase
+      .from('products')
+      .select(
+        `
+        id, name, slug, description, category, points_price, stock, is_available, is_archived, badge_label, sold_display, created_at, updated_at,
+        product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+        product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+      `,
+      )
+      .order('created_at', { ascending: false });
+    if (!fallbackWithMeta.error) {
+      resolvedProducts = (fallbackWithMeta.data ?? []) as ProductWithDetails[];
+      warnings.push(
+        'Optional product columns "star_rating" and "rating_emoji" are not yet added in Supabase. Run the ALTER TABLE snippet in schema.sql to enable star ratings & emojis.',
+      );
+    } else if (isMissingProductMetaColumnError(fallbackWithMeta.error)) {
+      const baseFallback = await supabase
+        .from('products')
+        .select(
+          `
+          id, name, slug, description, category, points_price, stock, is_available, is_archived, created_at, updated_at,
+          product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+          product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+        `,
+        )
+        .order('created_at', { ascending: false });
+      if (baseFallback.error) {
+        warnings.push(`Products: ${formatDbError(baseFallback.error, 'Load failed')}`);
+      } else {
+        resolvedProducts = (baseFallback.data ?? []) as ProductWithDetails[];
+        warnings.push(
+          'Optional product columns "badge_label", "sold_display", "star_rating", and "rating_emoji" are not yet added in Supabase.',
+        );
+      }
+    } else {
+      warnings.push(`Products: ${formatDbError(fallbackWithMeta.error, 'Load failed')}`);
+    }
+  } else if (productsRes.error && isMissingProductMetaColumnError(productsRes.error)) {
+    const fallbackRes = await supabase
+      .from('products')
+      .select(
+        `
+        id, name, slug, description, category, points_price, stock, is_available, is_archived, created_at, updated_at,
+        product_images ( id, product_id, image_url, alt_text, is_primary, sort_order ),
+        product_variants ( id, product_id, sku, label, size, color, points_price_override, stock, is_available, is_archived )
+      `,
+      )
+      .order('created_at', { ascending: false });
+    if (fallbackRes.error) {
+      warnings.push(`Products: ${formatDbError(fallbackRes.error, 'Load failed')}`);
+    } else {
+      resolvedProducts = (fallbackRes.data ?? []) as ProductWithDetails[];
+      warnings.push(
+        'Optional product columns "badge_label" and "sold_display" are not yet added in Supabase. Run the 2-line ALTER TABLE snippet to enable merchandising badges & custom sold labels.',
+      );
+    }
+  } else if (productsRes.error) {
+    warnings.push(`Products: ${formatDbError(productsRes.error, 'Load failed')}`);
+  }
+
+  let resolvedOrders = (ordersRes.data ?? []) as OrderWithItems[];
+  if (
+    ordersRes.error &&
+    (ordersRes.error.code === 'PGRST204' ||
+      ordersRes.error.code === '42703' ||
+      isMissingOrderEstimateColumnError(ordersRes.error))
+  ) {
+    const fallbackOrdersRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .order('created_at', { ascending: false });
+    if (fallbackOrdersRes.error) {
+      warnings.push(`Orders: ${formatDbError(fallbackOrdersRes.error, 'Load failed')}`);
+    } else {
+      resolvedOrders = (fallbackOrdersRes.data ?? []) as OrderWithItems[];
+      warnings.push(
+        'Optional order column "estimated_delivery" is not yet added in Supabase. Run the ALTER TABLE snippet in schema.sql to enable per-order delivery estimates.',
+      );
+    }
+  } else if (ordersRes.error) {
+    warnings.push(`Orders: ${formatDbError(ordersRes.error, 'Load failed')}`);
+  }
+  if (activitiesRes.error) warnings.push(`Activities: ${formatDbError(activitiesRes.error, 'Load failed')}`);
+  if (submissionsRes.error) warnings.push(`Submissions: ${formatDbError(submissionsRes.error, 'Load failed')}`);
+  if (bannersRes.error) warnings.push(`Banners: ${formatDbError(bannersRes.error, 'Load failed')}`);
+  if (giftCodesRes.error) {
+    if (giftCodesRes.error.code === 'PGRST205' || giftCodesRes.error.code === '42P01') {
+      warnings.push(
+        'Table public.gift_codes is not created yet. Run the Gift Codes SQL migration in src/lib/supabase/schema.sql.',
+      );
+    } else {
+      warnings.push(`Gift Codes: ${formatDbError(giftCodesRes.error, 'Load failed')}`);
+    }
+  }
+  if (logsRes.error) warnings.push(`Audit Logs: ${formatDbError(logsRes.error, 'Load failed')}`);
+
+  const profiles = resolvedProfiles;
+  const ranks = (ranksRes.data ?? []) as MembershipRank[];
+  const products = resolvedProducts;
+  const orders = resolvedOrders;
+  const activities = (activitiesRes.data ?? []) as Activity[];
+  const rawSubs = (submissionsRes.data ?? []) as ActivitySubmission[];
+  const banners = (bannersRes.data ?? []) as BannerSlot[];
+  const giftCodes = (giftCodesRes.data ?? []) as GiftCode[];
+  const auditLogs = (logsRes.data ?? []) as AdminLogRow[];
+
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+  const activityMap = new Map(activities.map((a) => [a.id, a]));
+
+  const submissions: AdminSubmissionWithMeta[] = rawSubs.map((sub) => {
+    const member = profileMap.get(sub.user_id);
+    const act = activityMap.get(sub.activity_id);
+    return {
+      ...sub,
+      activity_title: act?.title ?? 'Activity',
+      activity_reward: act?.reward_points ?? 0,
+      member_name: member
+        ? [member.first_name, member.last_name].filter(Boolean).join(' ').trim() || 'Member'
+        : 'Unknown member',
+      member_phone: member?.phone_number ?? null,
+    };
+  });
+
+  const nonArchivedProducts = products.filter((p) => !p.is_archived);
+  const memberOnly = profiles.filter((p) => p.role === 'member');
+
+  const stats: AdminOverviewStats = {
+    totalMembers: memberOnly.length,
+    activeMembers: memberOnly.filter((p) => p.status === 'active').length,
+    suspendedMembers: memberOnly.filter((p) => p.status === 'suspended').length,
+    totalAvailablePoints: memberOnly.reduce((sum, p) => sum + p.available_points, 0),
+    totalLifetimePoints: memberOnly.reduce((sum, p) => sum + p.lifetime_points, 0),
+    totalRedeemedPoints: memberOnly.reduce((sum, p) => sum + p.redeemed_points, 0),
+    totalProducts: nonArchivedProducts.length,
+    lowStockProducts: nonArchivedProducts.filter((p) => {
+      const stock = getEffectiveProductStock(p);
+      return stock > 0 && stock <= LOW_STOCK_THRESHOLD;
+    }).length,
+    outOfStockProducts: nonArchivedProducts.filter((p) => getEffectiveProductStock(p) === 0).length,
+    totalOrders: orders.length,
+    pendingOrders: orders.filter((o) => o.status === 'Pending').length,
+    pendingSubmissions: submissions.filter(
+      (s) => s.status === 'Submitted' || s.status === 'Under Review',
+    ).length,
+    activeGiftCodes: giftCodes.filter((g) => g.is_active).length,
+  };
+
+  return {
+    status: 'success',
+    data: {
+      stats,
+      profiles,
+      ranks,
+      products,
+      orders,
+      activities,
+      submissions,
+      banners,
+      giftCodes,
+      auditLogs,
+      warnings,
+    },
+  };
+}
+
+export async function fetchMemberDetailBundle(userId: string): Promise<
+  ServiceResult<{
+    addresses: ShippingAddress[];
+    ledger: PointsLedgerRow[];
+    orders: OrderWithItems[];
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const [addrRes, ledgerRes, ordersRes] = await Promise.all([
+    supabase
+      .from('shipping_addresses')
+      .select(
+        'id, user_id, label, recipient_name, phone_number, region, province, city, barangay, street_address, postal_code, is_default, created_at, updated_at',
+      )
+      .eq('user_id', userId)
+      .order('is_default', { ascending: false }),
+    supabase
+      .from('points_ledger')
+      .select(
+        'id, user_id, type, amount, prev_balance, new_balance, status, reason, ref_id, admin_id, created_at',
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20),
+  ]);
+
+  let resolvedOrders = (ordersRes.data ?? []) as OrderWithItems[];
+  let ordersError = ordersRes.error;
+  if (
+    ordersError &&
+    (ordersError.code === 'PGRST204' ||
+      ordersError.code === '42703' ||
+      isMissingOrderEstimateColumnError(ordersError))
+  ) {
+    const fallbackOrdersRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    resolvedOrders = (fallbackOrdersRes.data ?? []) as OrderWithItems[];
+    ordersError = fallbackOrdersRes.error;
+  }
+
+  if (addrRes.error || ledgerRes.error || ordersError) {
+    const first = addrRes.error ?? ledgerRes.error ?? ordersError;
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(first ?? {}, 'Could not load member details.'),
+    };
+  }
+
+  return {
+    status: 'success',
+    data: {
+      addresses: (addrRes.data ?? []) as ShippingAddress[],
+      ledger: (ledgerRes.data ?? []) as PointsLedgerRow[],
+      orders: resolvedOrders,
+    },
+  };
+}
+
+export async function adminAdjustMemberPoints(params: {
+  userId: string;
+  amount: number;
+  reason: string;
+  type: PointsLedgerType;
+  refId?: string;
+  affectLifetime: boolean;
+}): Promise<ServiceResult<{ new_balance: number; ledger_id: string }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('admin_adjust_points', {
+    p_user_id: params.userId,
+    p_amount: params.amount,
+    p_reason: params.reason.trim(),
+    p_type: params.type,
+    p_ref_id: params.refId?.trim() || null,
+    p_affect_lifetime: params.affectLifetime,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Points adjustment failed.'),
+    };
+  }
+
+  return { status: 'success', data: data as { new_balance: number; ledger_id: string } };
+}
+
+export async function adminSetMemberStatus(params: {
+  adminId: string;
+  userId: string;
+  status: AccountStatus;
+  reason: string;
+}): Promise<ServiceResult<{ warning: string | null }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('profiles')
+    .update({ status: params.status })
+    .eq('id', params.userId);
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(dbError, 'Could not update member status.'),
+    };
+  }
+
+  const warning = await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: params.status === 'suspended' ? 'suspend_member' : 'reactivate_member',
+    entityType: 'profiles',
+    entityId: params.userId,
+    details: { status: params.status, reason: params.reason },
+  });
+
+  return { status: 'success', data: { warning } };
+}
+
+export async function uploadCompressedMediaImage(
+  folder: 'products' | 'banners',
+  fileName: string,
+  blob: Blob,
+  mimeType: string,
+): Promise<ServiceResult<string>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const path = `${folder}/${fileName}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, blob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    return {
+      status: 'error',
+      data: null,
+      message: uploadError.message.toLowerCase().includes('bucket')
+        ? 'Create a public Supabase Storage bucket named "media" (or paste an HTTPS image URL directly).'
+        : `Upload failed: ${uploadError.message}`,
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return { status: 'success', data: data.publicUrl };
+}
+
+export interface ProductVariantInput {
+  id?: string;
+  label: string;
+  size: string;
+  color: string;
+  sku: string;
+  points_price_override: string;
+  stock: string;
+  is_available: boolean;
+}
+
+export interface ProductImageInput {
+  url: string;
+  is_primary: boolean;
+}
+
+export interface SaveProductInput {
+  adminId: string;
+  id?: string;
+  name: string;
+  description: string;
+  category: ProductCategory;
+  points_price: number;
+  stock: number;
+  is_available: boolean;
+  badge_label: string;
+  sold_display: string;
+  star_rating?: number | null;
+  rating_emoji?: string | null;
+  images: ProductImageInput[];
+  variants: ProductVariantInput[];
+}
+
+export async function adminSaveProduct(
+  input: SaveProductInput,
+): Promise<ServiceResult<{ id: string; warning: string | null }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const normalizedRating = normalizeStarRating(input.star_rating);
+  const normalizedEmoji = normalizedRating !== null ? input.rating_emoji?.trim() || null : null;
+
+  const basePayload = {
+    name: input.name.trim(),
+    description: input.description.trim(),
+    category: input.category,
+    points_price: input.points_price,
+    stock: input.stock,
+    is_available: input.is_available,
+  };
+
+  const metaPayload = {
+    ...basePayload,
+    badge_label: input.badge_label.trim() || null,
+    sold_display: input.sold_display.trim() || null,
+  };
+
+  const fullPayload = {
+    ...metaPayload,
+    star_rating: normalizedRating,
+    rating_emoji: normalizedEmoji,
+  };
+
+  let schemaWarning: string | null = null;
+  let productId = input.id;
+  if (productId) {
+    let { error: upErr } = await supabase
+      .from('products')
+      .update(fullPayload)
+      .eq('id', productId);
+    if (upErr && isMissingProductRatingColumnError(upErr)) {
+      const retryMeta = await supabase.from('products').update(metaPayload).eq('id', productId);
+      upErr = retryMeta.error;
+      schemaWarning =
+        'Product saved without star rating/emoji because public.products is missing star_rating or rating_emoji columns. Run the ALTER TABLE snippet in schema.sql.';
+      if (upErr && isMissingProductMetaColumnError(upErr)) {
+        const retryBase = await supabase.from('products').update(basePayload).eq('id', productId);
+        upErr = retryBase.error;
+        schemaWarning =
+          'Product saved without badge/sold label/rating because public.products is missing optional columns. Run the ALTER TABLE snippet in schema.sql.';
+      }
+    } else if (upErr && isMissingProductMetaColumnError(upErr)) {
+      const retry = await supabase.from('products').update(basePayload).eq('id', productId);
+      upErr = retry.error;
+      schemaWarning =
+        'Product saved without badge/sold label because public.products is missing badge_label or sold_display columns. Run the 2-line SQL snippet in Supabase.';
+    }
+    if (upErr) {
+      return { status: 'error', data: null, message: formatDbError(upErr, 'Failed to update product.') };
+    }
+  } else {
+    const slug = `${input.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')}-${Date.now().toString(36)}`;
+    let { data, error: insErr } = await supabase
+      .from('products')
+      .insert({ ...fullPayload, slug, is_archived: false, created_by: input.adminId })
+      .select('id')
+      .single();
+    if (insErr && isMissingProductRatingColumnError(insErr)) {
+      const retryMeta = await supabase
+        .from('products')
+        .insert({ ...metaPayload, slug, is_archived: false, created_by: input.adminId })
+        .select('id')
+        .single();
+      data = retryMeta.data;
+      insErr = retryMeta.error;
+      schemaWarning =
+        'Product saved without star rating/emoji because public.products is missing star_rating or rating_emoji columns. Run the ALTER TABLE snippet in schema.sql.';
+      if (insErr && isMissingProductMetaColumnError(insErr)) {
+        const retryBase = await supabase
+          .from('products')
+          .insert({ ...basePayload, slug, is_archived: false, created_by: input.adminId })
+          .select('id')
+          .single();
+        data = retryBase.data;
+        insErr = retryBase.error;
+        schemaWarning =
+          'Product saved without badge/sold label/rating because public.products is missing optional columns. Run the ALTER TABLE snippet in schema.sql.';
+      }
+    } else if (insErr && isMissingProductMetaColumnError(insErr)) {
+      const retry = await supabase
+        .from('products')
+        .insert({ ...basePayload, slug, is_archived: false, created_by: input.adminId })
+        .select('id')
+        .single();
+      data = retry.data;
+      insErr = retry.error;
+      schemaWarning =
+        'Product saved without badge/sold label because public.products is missing badge_label or sold_display columns. Run the 2-line SQL snippet in Supabase.';
+    }
+    if (insErr || !data) {
+      return { status: 'error', data: null, message: formatDbError(insErr ?? {}, 'Failed to create product.') };
+    }
+    productId = (data as { id: string }).id;
+  }
+
+  // Sync up to 5 images cleanly with explicit cover (is_primary) and 1-based sort_order (1..5)
+  const cleanImages = input.images
+    .map((img) => ({ url: img.url.trim(), is_primary: Boolean(img.is_primary) }))
+    .filter((img) => img.url.length > 0)
+    .slice(0, MAX_PRODUCT_IMAGES);
+
+  const primaryIndex = Math.max(
+    0,
+    cleanImages.findIndex((img) => img.is_primary),
+  );
+
+  const { error: delImgErr } = await supabase
+    .from('product_images')
+    .delete()
+    .eq('product_id', productId);
+  if (delImgErr) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(delImgErr, 'Could not update product photos.'),
+    };
+  }
+
+  if (cleanImages.length > 0) {
+    const { error: insImgErr } = await supabase.from('product_images').insert(
+      cleanImages.map((img, idx) => ({
+        product_id: productId,
+        image_url: img.url,
+        alt_text: input.name.trim(),
+        is_primary: idx === primaryIndex,
+        sort_order: idx + 1,
+      })),
+    );
+    if (insImgErr) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(insImgErr, 'Could not save product photos.'),
+      };
+    }
+  }
+
+  // Sync variants
+  const cleanVariants = input.variants.filter((v) => v.label.trim());
+  const existingIds = cleanVariants.map((v) => v.id).filter(Boolean) as string[];
+  if (input.id) {
+    const { data: currentVars } = await supabase
+      .from('product_variants')
+      .select('id')
+      .eq('product_id', productId);
+    const toArchive = (currentVars ?? [])
+      .map((r) => (r as { id: string }).id)
+      .filter((id) => !existingIds.includes(id));
+    if (toArchive.length > 0) {
+      await supabase
+        .from('product_variants')
+        .update({ is_archived: true, is_available: false })
+        .in('id', toArchive);
+    }
+  }
+
+  for (const v of cleanVariants) {
+    const overrideRaw = v.points_price_override.trim();
+    const overrideVal = overrideRaw === '' ? null : Math.max(0, Math.round(Number(overrideRaw)));
+    const payload = {
+      product_id: productId,
+      label: v.label.trim(),
+      size: v.size.trim() || null,
+      color: v.color.trim() || null,
+      sku: v.sku.trim() || null,
+      points_price_override: overrideVal,
+      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+      is_available: v.is_available,
+      is_archived: false,
+    };
+    if (v.id) {
+      await supabase.from('product_variants').update(payload).eq('id', v.id);
+    } else {
+      await supabase.from('product_variants').insert(payload);
+    }
+  }
+
+  const auditWarning = await tryWriteAuditLog({
+    adminId: input.adminId,
+    action: input.id ? 'update_product' : 'create_product',
+    entityType: 'products',
+    entityId: productId,
+    details: {
+      name: input.name,
+      category: input.category,
+      points_price: input.points_price,
+      badge_label: input.badge_label.trim() || null,
+      sold_display: input.sold_display.trim() || null,
+      star_rating: normalizedRating,
+      rating_emoji: normalizedEmoji,
+      image_count: cleanImages.length,
+    },
+  });
+
+  const combinedWarning = [schemaWarning, auditWarning].filter(Boolean).join(' ') || null;
+  return { status: 'success', data: { id: productId, warning: combinedWarning } };
+}
+
+export async function adminToggleProductArchive(params: {
+  adminId: string;
+  productId: string;
+  archive: boolean;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('products')
+    .update({ is_archived: params.archive, is_available: !params.archive })
+    .eq('id', params.productId);
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not update product.') };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: params.archive ? 'archive_product' : 'restore_product',
+    entityType: 'products',
+    entityId: params.productId,
+    details: { is_archived: params.archive },
+  });
+
+  return { status: 'success', data: null };
+}
+
+export async function adminUpdateOrderStatus(params: {
+  orderId: string;
+  status: OrderStatus;
+  courier?: string;
+  trackingNumber?: string;
+  estimatedDelivery?: string;
+  note?: string;
+}): Promise<ServiceResult<{ order_number: string; status: OrderStatus; warning?: string | null }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('admin_update_order_status', {
+    p_order_id: params.orderId,
+    p_new_status: params.status,
+    p_courier: params.courier?.trim() || null,
+    p_tracking_number: params.trackingNumber?.trim() || null,
+    p_note: params.note?.trim() || null,
+  });
+
+  if (rpcError) {
+    return { status: 'error', data: null, message: formatDbError(rpcError, 'Order update failed.') };
+  }
+
+  let warning: string | null = null;
+  if (typeof params.estimatedDelivery === 'string') {
+    const cleanEstimate = params.estimatedDelivery.trim() || DEFAULT_ESTIMATED_DELIVERY;
+    const { error: estError } = await supabase
+      .from('orders')
+      .update({ estimated_delivery: cleanEstimate })
+      .eq('id', params.orderId);
+    if (estError) {
+      if (
+        estError.code === 'PGRST204' ||
+        estError.code === '42703' ||
+        isMissingOrderEstimateColumnError(estError)
+      ) {
+        warning =
+          'Order status saved, but public.orders.estimated_delivery is not added in Supabase yet. Run the ALTER TABLE snippet in schema.sql to persist delivery estimates.';
+      } else {
+        warning = `Order status saved, but delivery estimate could not be updated: ${formatDbError(
+          estError,
+          'Update failed',
+        )}`;
+      }
+    }
+  }
+
+  const rpcData = data as { order_number: string; status: OrderStatus };
+  return { status: 'success', data: { ...rpcData, warning } };
+}
+
+export async function adminCancelAndRefundOrder(
+  orderId: string,
+  reason: string,
+): Promise<ServiceResult<{ order_number: string; refunded_points: number }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: rpcError } = await supabase.rpc('cancel_order_and_refund', {
+    p_order_id: orderId,
+    p_reason: reason.trim() || 'Cancelled by Admin',
+  });
+
+  if (rpcError) {
+    return { status: 'error', data: null, message: formatDbError(rpcError, 'Refund failed.') };
+  }
+
+  return { status: 'success', data: data as { order_number: string; refunded_points: number } };
+}
+
+export async function adminSaveActivity(params: {
+  adminId: string;
+  id?: string;
+  title: string;
+  description: string;
+  activity_type: ActivityType;
+  reward_points: number;
+  instructions: string;
+  quiz_questions: QuizQuestion[] | null;
+  is_active: boolean;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const payload = {
+    title: params.title.trim(),
+    description: params.description.trim(),
+    activity_type: params.activity_type,
+    reward_points: params.reward_points,
+    instructions: params.instructions.trim(),
+    quiz_questions: params.activity_type === 'quiz' ? params.quiz_questions : null,
+    is_active: params.is_active,
+  };
+
+  const query = params.id
+    ? supabase.from('activities').update(payload).eq('id', params.id)
+    : supabase.from('activities').insert({ ...payload, is_archived: false, created_by: params.adminId });
+
+  const { error: dbError } = await query;
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not save activity.') };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: params.id ? 'update_activity' : 'create_activity',
+    entityType: 'activities',
+    entityId: params.id ?? null,
+    details: { title: params.title, reward_points: params.reward_points },
+  });
+
+  return { status: 'success', data: null };
+}
+
+export async function adminReviewSubmission(params: {
+  submissionId: string;
+  decision: SubmissionStatus;
+  reviewNote: string;
+  customPoints?: number | null;
+}): Promise<ServiceResult<{ status: string; reward_paid: boolean; reward_points_awarded?: number }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const normalizedCustomPoints =
+    params.decision === 'Approved' && typeof params.customPoints === 'number' && params.customPoints > 0
+      ? Math.round(params.customPoints)
+      : null;
+
+  const { data, error: rpcError } = await supabase.rpc('admin_review_activity_submission', {
+    p_submission_id: params.submissionId,
+    p_decision: params.decision,
+    p_review_note: params.reviewNote.trim() || null,
+    p_custom_points: normalizedCustomPoints,
+  });
+
+  if (rpcError) {
+    return { status: 'error', data: null, message: formatDbError(rpcError, 'Review failed.') };
+  }
+
+  return {
+    status: 'success',
+    data: data as { status: string; reward_paid: boolean; reward_points_awarded?: number },
+  };
+}
+
+export async function adminSaveBannerSlot(params: {
+  adminId: string;
+  slot_number: number;
+  title: string;
+  subtitle: string;
+  image_url: string;
+  target_url: string;
+  is_active: boolean;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('banners')
+    .upsert({
+      slot_number: params.slot_number,
+      title: params.title.trim(),
+      subtitle: params.subtitle.trim(),
+      image_url: params.image_url.trim() || null,
+      target_url: params.target_url.trim() || null,
+      is_active: params.is_active,
+      updated_by: params.adminId,
+    });
+
+  if (dbError) {
+    return { status: 'error', data: null, message: formatDbError(dbError, 'Could not save banner slot.') };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'update_banner',
+    entityType: 'banners',
+    entityId: String(params.slot_number),
+    details: { title: params.title, is_active: params.is_active },
+  });
+
+  return { status: 'success', data: null };
+}
+
+export async function adminSaveMembershipRanks(
+  adminId: string,
+  ranks: MembershipRank[],
+): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  // Strict non-overlapping ascending validation
+  const sorted = [...ranks].sort((a, b) => a.sort_order - b.sort_order);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const r = sorted[i];
+    if (r.min_points < 0) {
+      return { status: 'error', data: null, message: `${r.name}: minimum points cannot be negative.` };
+    }
+    if (r.max_points !== null && r.max_points < r.min_points) {
+      return { status: 'error', data: null, message: `${r.name}: max points must be >= min points.` };
+    }
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      if (prev.max_points === null) {
+        return {
+          status: 'error',
+          data: null,
+          message: `Only the final rank can have an open-ended maximum (fix ${prev.name}).`,
+        };
+      }
+      if (r.min_points <= prev.max_points) {
+        return {
+          status: 'error',
+          data: null,
+          message: `${r.name} overlaps with ${prev.name} (${r.min_points} must be > ${prev.max_points}).`,
+        };
+      }
+    }
+  }
+
+  for (const r of sorted) {
+    const { error: upErr } = await supabase
+      .from('membership_ranks')
+      .update({
+        name: r.name.trim(),
+        min_points: r.min_points,
+        max_points: r.max_points,
+        badge_color: r.badge_color,
+      })
+      .eq('id', r.id);
+    if (upErr) {
+      return { status: 'error', data: null, message: formatDbError(upErr, `Failed updating ${r.name}.`) };
+    }
+  }
+
+  await tryWriteAuditLog({
+    adminId,
+    action: 'update_membership_ranks',
+    entityType: 'membership_ranks',
+    entityId: null,
+    details: { tiers: sorted.map((s) => ({ name: s.name, min: s.min_points, max: s.max_points })) },
+  });
+
+  return { status: 'success', data: null };
+}
+
+export async function adminSendNotifications(params: {
+  adminId: string;
+  recipientIds: string[];
+  title: string;
+  body: string;
+  type?: string;
+}): Promise<ServiceResult<{ count: number }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const uniqueIds = Array.from(new Set(params.recipientIds));
+  if (uniqueIds.length === 0) {
+    return { status: 'error', data: null, message: 'No matching recipients selected.' };
+  }
+
+  const rows = uniqueIds.map((userId) => ({
+    user_id: userId,
+    title: params.title.trim(),
+    body: params.body.trim(),
+    type: params.type ?? 'announcement',
+    is_read: false,
+  }));
+
+  const { error: dbError } = await supabase.from('notifications').insert(rows);
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(dbError, 'Could not send notifications.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'send_announcement',
+    entityType: 'notifications',
+    entityId: null,
+    details: { recipient_count: uniqueIds.length, title: params.title },
+  });
+
+  return { status: 'success', data: { count: uniqueIds.length } };
+}
+
+export async function fetchDailyVerseAdmin(): Promise<ServiceResult<DailyVerse | null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('daily_verse')
+    .select('id, verse_text, reference, reflection, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        dbError.code === 'PGRST205' || dbError.code === '42P01'
+          ? 'Table public.daily_verse does not exist yet. Run the tiny daily_verse SQL snippet in Supabase.'
+          : formatDbError(dbError, 'Could not load Daily Verse.'),
+    };
+  }
+
+  return { status: 'success', data: (data ?? null) as DailyVerse | null };
+}
+
+export async function adminSaveDailyVerse(params: {
+  adminId: string;
+  verse_text: string;
+  reference: string;
+  reflection: string;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase.from('daily_verse').upsert({
+    id: 1,
+    verse_text: params.verse_text.trim(),
+    reference: params.reference.trim(),
+    reflection: params.reflection.trim(),
+    updated_by: params.adminId,
+    updated_at: new Date().toISOString(),
+  });
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(dbError, 'Could not save Daily Verse.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'update_daily_verse',
+    entityType: 'daily_verse',
+    entityId: '1',
+    details: { reference: params.reference.trim(), has_text: Boolean(params.verse_text.trim()) },
+  });
+
+  return { status: 'success', data: null };
+}
+
+function normalizeGiftCodeInput(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+function formatGiftCodeError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): string {
+  if (error.code === '23505') {
+    return 'That gift code already exists. Please choose a different code.';
+  }
+  if (error.code === 'PGRST205' || error.code === '42P01') {
+    return 'Table public.gift_codes is not created yet. Run the Gift Codes SQL migration in Supabase SQL Editor.';
+  }
+  return formatDbError(error, fallback);
+}
+
+export async function adminCreateGiftCode(params: {
+  adminId: string;
+  code: string;
+  points_reward: number;
+  max_claims: number;
+  is_active: boolean;
+  currentActiveCount: number;
+}): Promise<ServiceResult<GiftCode>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const code = normalizeGiftCodeInput(params.code);
+  if (code.length < 3 || code.length > 32) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Gift code must be between 3 and 32 characters.',
+    };
+  }
+  if (!/^[A-Z0-9_-]+$/.test(code)) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Use only letters, numbers, hyphens (-), or underscores (_).',
+    };
+  }
+  if (!Number.isInteger(params.points_reward) || params.points_reward <= 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Points reward must be a whole number greater than 0.',
+    };
+  }
+  if (!Number.isInteger(params.max_claims) || params.max_claims <= 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Max claims must be a whole number greater than 0.',
+    };
+  }
+  if (params.is_active && params.currentActiveCount >= MAX_ACTIVE_GIFT_CODES) {
+    return {
+      status: 'error',
+      data: null,
+      message: `Maximum of ${MAX_ACTIVE_GIFT_CODES} active gift codes reached. Pause or delete an active code first.`,
+    };
+  }
+
+  const { data, error: dbError } = await supabase
+    .from('gift_codes')
+    .insert({
+      code,
+      points_reward: params.points_reward,
+      max_claims: params.max_claims,
+      claimed_count: 0,
+      is_active: params.is_active,
+      created_by: params.adminId,
+    })
+    .select(
+      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+    )
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatGiftCodeError(dbError, 'Could not create gift code.'),
+    };
+  }
+
+  const created = data as GiftCode;
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'create_gift_code',
+    entityType: 'gift_codes',
+    entityId: created.id,
+    details: {
+      code: created.code,
+      points_reward: created.points_reward,
+      max_claims: created.max_claims,
+      is_active: created.is_active,
+    },
+  });
+
+  return { status: 'success', data: created };
+}
+
+export async function adminUpdateGiftCode(params: {
+  adminId: string;
+  id: string;
+  code: string;
+  points_reward: number;
+  max_claims: number;
+  claimed_count: number;
+  is_active: boolean;
+  was_active: boolean;
+  currentActiveCount: number;
+}): Promise<ServiceResult<GiftCode>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const code = normalizeGiftCodeInput(params.code);
+  if (code.length < 3 || code.length > 32) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Gift code must be between 3 and 32 characters.',
+    };
+  }
+  if (!/^[A-Z0-9_-]+$/.test(code)) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Use only letters, numbers, hyphens (-), or underscores (_).',
+    };
+  }
+  if (!Number.isInteger(params.points_reward) || params.points_reward <= 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Points reward must be a whole number greater than 0.',
+    };
+  }
+  if (!Number.isInteger(params.max_claims) || params.max_claims <= 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Max claims must be a whole number greater than 0.',
+    };
+  }
+  if (params.max_claims < params.claimed_count) {
+    return {
+      status: 'error',
+      data: null,
+      message: `Max claims cannot be lower than the current ${params.claimed_count} claimed.`,
+    };
+  }
+  if (params.is_active && !params.was_active && params.currentActiveCount >= MAX_ACTIVE_GIFT_CODES) {
+    return {
+      status: 'error',
+      data: null,
+      message: `Maximum of ${MAX_ACTIVE_GIFT_CODES} active gift codes reached. Pause or delete an active code first.`,
+    };
+  }
+
+  const { data, error: dbError } = await supabase
+    .from('gift_codes')
+    .update({
+      code,
+      points_reward: params.points_reward,
+      max_claims: params.max_claims,
+      is_active: params.is_active,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.id)
+    .select(
+      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+    )
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatGiftCodeError(dbError, 'Could not update gift code.'),
+    };
+  }
+
+  const updated = data as GiftCode;
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'update_gift_code',
+    entityType: 'gift_codes',
+    entityId: updated.id,
+    details: {
+      code: updated.code,
+      points_reward: updated.points_reward,
+      max_claims: updated.max_claims,
+      is_active: updated.is_active,
+    },
+  });
+
+  return { status: 'success', data: updated };
+}
+
+export async function adminToggleGiftCodeActive(params: {
+  adminId: string;
+  giftCode: GiftCode;
+  nextActive: boolean;
+  currentActiveCount: number;
+}): Promise<ServiceResult<GiftCode>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  if (params.nextActive && !params.giftCode.is_active && params.currentActiveCount >= MAX_ACTIVE_GIFT_CODES) {
+    return {
+      status: 'error',
+      data: null,
+      message: `Maximum of ${MAX_ACTIVE_GIFT_CODES} active gift codes reached. Pause or delete an active code first.`,
+    };
+  }
+
+  const { data, error: dbError } = await supabase
+    .from('gift_codes')
+    .update({
+      is_active: params.nextActive,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.giftCode.id)
+    .select(
+      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+    )
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatGiftCodeError(dbError, 'Could not update gift code status.'),
+    };
+  }
+
+  const updated = data as GiftCode;
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: params.nextActive ? 'activate_gift_code' : 'pause_gift_code',
+    entityType: 'gift_codes',
+    entityId: updated.id,
+    details: { code: updated.code, is_active: updated.is_active },
+  });
+
+  return { status: 'success', data: updated };
+}
+
+export async function adminDeleteGiftCode(params: {
+  adminId: string;
+  id: string;
+  code: string;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase.from('gift_codes').delete().eq('id', params.id);
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatGiftCodeError(dbError, 'Could not delete gift code.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'delete_gift_code',
+    entityType: 'gift_codes',
+    entityId: params.id,
+    details: { code: params.code },
+  });
+
+  return { status: 'success', data: null };
+}
