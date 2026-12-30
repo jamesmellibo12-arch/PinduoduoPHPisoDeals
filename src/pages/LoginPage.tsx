@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowRight, Download, Eye, EyeOff } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
 import { StatusNotice } from '../components/StatusNotice';
 import {
@@ -17,6 +17,20 @@ interface LoginPageProps {
 }
 
 const FORGOT_PASSWORD_MESSAGE = 'Nakalimot ko sa akong password sa akong mobile number.';
+const ANDROID_APK_URL =
+  'https://github.com/jamesmellibo12-arch/PinduoduoPHPisoDeals/releases/download/v1.0.0/com.app.apinduoduopisodeals-1.0.0-1.apk';
+
+function isStandaloneDisplayMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const mediaStandalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone =
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const androidAppReferrer =
+    typeof document !== 'undefined' && document.referrer.startsWith('android-app://');
+  return Boolean(mediaStandalone || iosStandalone || androidAppReferrer);
+}
 
 export function LoginPage({ onNavigate, onAuthSuccess, externalMessage }: LoginPageProps) {
   const [identifier, setIdentifier] = useState('');
@@ -25,6 +39,19 @@ export function LoginPage({ onNavigate, onAuthSuccess, externalMessage }: LoginP
   const [chatTrigger, setChatTrigger] = useState<CustomerServiceTrigger | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => isStandaloneDisplayMode());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const handleChange = () => setIsStandalone(isStandaloneDisplayMode());
+    handleChange();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    return undefined;
+  }, []);
 
   const supabaseConfig = getSupabaseConfig();
 
@@ -74,6 +101,24 @@ export function LoginPage({ onNavigate, onAuthSuccess, externalMessage }: LoginP
         onNavigate={onNavigate}
         title="Sign in to your account"
         subtitle="Welcome back! Sign in with your registered mobile number to check in daily and redeem rewards."
+        afterCard={
+          !isStandalone ? (
+            <div className="flex flex-col items-center gap-1.5 px-1">
+              <a
+                href={ANDROID_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="press-tactile flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#E6C782] bg-[#5E0613]/75 px-4 text-[13px] font-semibold text-[#FFF5E4] shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5)] backdrop-blur-sm transition-colors hover:bg-[#7A0918]/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B]"
+              >
+                <Download className="h-4 w-4 shrink-0 text-[#FFE59B]" aria-hidden="true" />
+                <span>Download Android App (.apk)</span>
+              </a>
+              <p className="text-center text-[11px] text-[#FFF5E4]/80">
+                Android only • Live auto-updating app
+              </p>
+            </div>
+          ) : null
+        }
       >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {!supabaseConfig.isConfigured ? (

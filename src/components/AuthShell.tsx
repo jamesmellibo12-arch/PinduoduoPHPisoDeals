@@ -12,6 +12,7 @@ interface AuthShellProps {
   subtitle: string;
   onBack?: () => void;
   backLabel?: string;
+  afterCard?: ReactNode;
   children: ReactNode;
 }
 
@@ -38,6 +39,7 @@ export function AuthShell({
   subtitle,
   onBack,
   backLabel = 'Back',
+  afterCard,
   children,
 }: AuthShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -134,7 +136,7 @@ export function AuthShell({
       ) : null}
 
       {/* Strictly mobile-only vertical auth layout */}
-      <main className="relative z-10 flex w-full flex-1 flex-col items-center justify-center px-4 py-6">
+      <main className={`relative z-10 flex w-full flex-1 flex-col items-center justify-center px-4 pt-6 ${afterCard ? 'pb-20' : 'pb-6'}`}>
         <div className="mb-5 flex flex-col items-center animate-fade-up">
           <div className="relative">
             <div
@@ -184,6 +186,8 @@ export function AuthShell({
             </footer>
           </section>
         </div>
+
+        {afterCard ? <div className="mt-4 w-full animate-fade-up">{afterCard}</div> : null}
       </main>
     </div>
   );
