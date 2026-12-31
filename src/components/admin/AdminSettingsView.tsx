@@ -406,7 +406,7 @@ export function AdminAnnouncementsView({
         ) : null}
 
         {audience === 'selected' ? (
-          <div className="max-h-44 overflow-y-auto rounded-xl border border-[#DDD6D2] divide-y divide-[#F0EBE8]">
+          <div className="max-h-44 overflow-y-auto overscroll-y-contain rounded-xl border border-[#DDD6D2] divide-y divide-[#F0EBE8]">
             {memberProfiles.length === 0 ? (
               <p className="p-3 text-[12px] text-[#827874]">No active members loaded.</p>
             ) : (

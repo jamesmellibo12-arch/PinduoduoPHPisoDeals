@@ -160,7 +160,7 @@ export function AvatarPickerModal({
 
       <div className="h-[2px] w-full shrink-0 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
 
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-5 p-5 pb-[max(24px,env(safe-area-inset-bottom))]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain space-y-5 p-5 pb-[max(24px,env(safe-area-inset-bottom))]">
           {error ? <StatusNotice tone="warning" message={error} /> : null}
 
           {/* 8 Cartoon Avatars Grid */}

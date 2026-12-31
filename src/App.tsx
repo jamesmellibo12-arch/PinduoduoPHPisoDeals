@@ -84,7 +84,7 @@ export default function App() {
     }
   }, []);
 
-  // Unlock Web Audio API on first user tap (no looping music)
+  // Unlock Web Audio API & start gentle ambient soundtrack on first user tap
   useEffect(() => {
     return initSoundUnlockListeners();
   }, []);
@@ -235,8 +235,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center">
-      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-hidden shadow-2xl app-canvas-texture flex flex-col">
+    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center overscroll-y-contain">
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-hidden overscroll-y-contain shadow-2xl app-canvas-texture flex flex-col">
         <PwaUpdateBanner />
         {renderMainContent()}
         <PopupAnnouncementModal ready={!showSplash && !booting} />

@@ -335,6 +335,7 @@ export interface LeaderboardEntry {
   lifetime_points: number;
   avatar_url?: string | null;
   avatar_preset?: string | null;
+  phone_number?: string | null;
   updated_at?: string | null;
 }
 
@@ -374,6 +375,7 @@ export interface FreedomChatMessage {
   avatar_updated_at?: string | null;
   rank_name: string;
   badge_color: string;
+  phone_number?: string | null;
 }
 
 export interface PublicMemberCard {
@@ -390,6 +392,7 @@ export interface PublicMemberCard {
   favorite_verse: string | null;
   updated_at?: string | null;
   is_admin?: boolean;
+  phone_number?: string | null;
 }
 
 export const MAX_ACTIVE_GIFT_CODES = 6;

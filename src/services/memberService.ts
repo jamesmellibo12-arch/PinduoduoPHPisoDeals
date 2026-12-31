@@ -161,6 +161,10 @@ function normalizeLeaderboardEntry(
       typeof raw.avatar_preset === 'string' && raw.avatar_preset.trim()
         ? raw.avatar_preset.trim()
         : null,
+    phone_number:
+      typeof raw.phone_number === 'string' && raw.phone_number.trim()
+        ? raw.phone_number.trim()
+        : null,
     updated_at: typeof raw.updated_at === 'string' && raw.updated_at.trim() ? raw.updated_at.trim() : null,
   };
 }

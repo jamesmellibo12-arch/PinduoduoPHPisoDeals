@@ -102,7 +102,7 @@ export function SearchableSelect({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F4F0ED] pb-[env(safe-area-inset-bottom)]">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain divide-y divide-[#F4F0ED] pb-[env(safe-area-inset-bottom)]">
               {filtered.length === 0 ? (
                 <p className="px-4 py-8 text-center text-[13px] text-[#827874]">
                   No matching {label.toLowerCase()} found.

@@ -244,7 +244,7 @@ export function ActivitiesView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
               {selectedActivity.instructions ? (
                 <p className="rounded-xl border border-[#E8DAC0] bg-[#FFF9EE] p-3.5 text-[13px] text-[#4C3E26] leading-relaxed">
                   {selectedActivity.instructions}

@@ -12,8 +12,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
+import { LeadershipBadge } from './LeadershipBadge';
 import { MemberCardModal } from './MemberCardModal';
 import { StatusNotice } from './StatusNotice';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../config/leadership';
 import { playChatReceiveSound, playChatSendSound } from '../lib/soundEffects';
 import {
   deleteFreedomMessage,
@@ -334,7 +339,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       {/* Scrollable Chat Thread */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto px-3.5 py-4 space-y-3.5"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 py-4 space-y-3.5"
         style={{
           background:
             'radial-gradient(circle at top right, rgba(245,212,135,0.14) 0%, transparent 46%), linear-gradient(180deg, #FFFBF6 0%, #F7F1E9 100%)',
@@ -369,6 +374,15 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
             const isMine = msg.user_id === currentUser.id;
             const isAdminMsg = msg.is_admin_badge;
             const isBusy = actionBusyId === msg.id;
+            const effectivePhone = isMine ? currentUser.phone_number : msg.phone_number;
+            const senderDisplayName = resolveDisplayNameWithLeadership({
+              phoneNumber: effectivePhone,
+              rawName: msg.full_name,
+            });
+            const senderLeadership = resolveLeadershipInfo({
+              phoneNumber: effectivePhone,
+              fullName: senderDisplayName,
+            });
 
             return (
               <div
@@ -379,12 +393,12 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                 {!isMine ? (
                   <button
                     type="button"
-                    onClick={() => openMemberCard(msg.user_id, msg.full_name)}
+                    onClick={() => openMemberCard(msg.user_id, senderDisplayName)}
                     className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8142C] cursor-pointer transition-transform hover:scale-105"
-                    aria-label={`View ${msg.full_name}'s profile`}
+                    aria-label={`View ${senderDisplayName}'s profile`}
                   >
                     <AvatarDisplay
-                      name={msg.full_name}
+                      name={senderDisplayName}
                       avatarUrl={msg.avatar_url}
                       avatarPreset={msg.avatar_preset}
                       avatarVersion={msg.avatar_updated_at}
@@ -404,7 +418,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                     isMine ? 'items-end' : 'items-start'
                   }`}
                 >
-                  {/* Sender Header: Full Name + Rank Badge Pill + ADMIN badge */}
+                  {/* Sender Header: Full Name + Leadership Badge + Rank Badge Pill + ADMIN badge */}
                   <div
                     className={`mb-1 flex flex-wrap items-center gap-1.5 px-1 ${
                       isMine ? 'justify-end' : 'justify-start'
@@ -412,11 +426,15 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                   >
                     <button
                       type="button"
-                      onClick={() => openMemberCard(msg.user_id, msg.full_name)}
+                      onClick={() => openMemberCard(msg.user_id, senderDisplayName)}
                       className="text-[12px] font-bold text-[#1A1615] hover:text-[#B8142C] hover:underline cursor-pointer"
                     >
-                      {msg.full_name}
+                      {senderDisplayName}
                     </button>
+
+                    {senderLeadership ? (
+                      <LeadershipBadge info={senderLeadership} size="xs" />
+                    ) : null}
 
                     {isAdminMsg ? (
                       <span className="inline-flex items-center gap-0.5 rounded-full border border-[#D4AF37] bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#FFE59B] shadow-sm">

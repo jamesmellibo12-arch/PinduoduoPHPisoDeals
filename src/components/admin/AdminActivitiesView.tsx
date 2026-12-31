@@ -448,7 +448,7 @@ export function AdminActivitiesView({
             </h3>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3.5">
 
             <input
               type="text"

@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import { Award, ChevronRight, Trophy } from 'lucide-react';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { EmptyState } from '../EmptyState';
+import { LeadershipBadge } from '../LeadershipBadge';
 import { MemberCardModal } from '../MemberCardModal';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../../config/leadership';
 import {
   type LeaderboardEntry,
   type MembershipRank,
@@ -286,6 +291,14 @@ export function PointsAndRanksView({
             ) : (
               leaderboard.map((entry) => {
                 const isClickable = Boolean(entry.user_id);
+                const entryDisplayName = resolveDisplayNameWithLeadership({
+                  phoneNumber: entry.phone_number,
+                  rawName: entry.display_name,
+                });
+                const entryLeadership = resolveLeadershipInfo({
+                  phoneNumber: entry.phone_number,
+                  fullName: entryDisplayName,
+                });
                 const content = (
                   <>
                     <div className="flex items-center gap-3 min-w-0">
@@ -301,7 +314,7 @@ export function PointsAndRanksView({
                         {entry.rank_position}
                       </span>
                       <AvatarDisplay
-                        name={entry.display_name}
+                        name={entryDisplayName}
                         avatarUrl={entry.avatar_url}
                         avatarPreset={entry.avatar_preset}
                         avatarVersion={entry.updated_at}
@@ -313,14 +326,19 @@ export function PointsAndRanksView({
                       />
                       <div className="min-w-0 text-left">
                         <p className="font-display text-[14px] font-bold text-[#1A1615] truncate">
-                          {entry.display_name}
+                          {entryDisplayName}
                         </p>
-                        <span
-                          className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
-                          style={{ backgroundColor: entry.badge_color || '#B07D56' }}
-                        >
-                          {entry.rank_name}
-                        </span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <span
+                            className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
+                            style={{ backgroundColor: entry.badge_color || '#B07D56' }}
+                          >
+                            {entry.rank_name}
+                          </span>
+                          {entryLeadership ? (
+                            <LeadershipBadge info={entryLeadership} size="xs" />
+                          ) : null}
+                        </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

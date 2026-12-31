@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Award, BookHeart, Crown, ShieldCheck, Trophy } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
+import { LeadershipBadge } from './LeadershipBadge';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../config/leadership';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import {
   fetchPublicMemberCard,
@@ -132,7 +137,7 @@ export function MemberCardModal({
       </div>
 
       {/* Scrollable Profile Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
         <div
           className="relative h-20 w-full"
           style={{
@@ -189,11 +194,24 @@ export function MemberCardModal({
               </button>
             </div>
           ) : card ? (
+            (() => {
+              const cardLeadership = resolveLeadershipInfo({
+                phoneNumber: card.phone_number,
+                fullName: card.full_name,
+              });
+              const cardDisplayName = resolveDisplayNameWithLeadership({
+                phoneNumber: card.phone_number,
+                rawName: card.full_name,
+              });
+              return (
             <div className="mt-3 text-center">
-              <div className="flex items-center justify-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 <h3 className="font-display text-[20px] font-bold text-[#1A1615] leading-snug">
-                  {card.full_name}
+                  {cardDisplayName}
                 </h3>
+                {cardLeadership ? (
+                  <LeadershipBadge info={cardLeadership} size="sm" />
+                ) : null}
                 {card.is_admin ? (
                   <span className="inline-flex items-center gap-0.5 rounded-full border border-[#D4AF37] bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFE59B]">
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
@@ -274,6 +292,8 @@ export function MemberCardModal({
                 Done
               </button>
             </div>
+              );
+            })()
           ) : null}
         </div>
       </div>

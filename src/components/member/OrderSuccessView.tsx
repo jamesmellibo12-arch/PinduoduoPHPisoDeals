@@ -31,7 +31,7 @@ export function OrderSuccessView({
 
   return (
     <div
-      className="fixed inset-y-0 left-1/2 z-50 flex w-full max-w-[430px] -translate-x-1/2 flex-col overflow-y-auto bg-[#FFF9F2] shadow-2xl"
+      className="fixed inset-y-0 left-1/2 z-50 flex w-full max-w-[430px] -translate-x-1/2 flex-col overflow-y-auto overscroll-y-contain bg-[#FFF9F2] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-labelledby="order-success-title"

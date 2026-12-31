@@ -19,6 +19,7 @@ import {
 import { AvatarDisplay } from '../components/AvatarDisplay';
 import { BrandLogo } from '../components/BrandLogo';
 import { FreedomChatView } from '../components/FreedomChatView';
+import { LeadershipBadge } from '../components/LeadershipBadge';
 import { MemberCardModal } from '../components/MemberCardModal';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { StatusNotice } from '../components/StatusNotice';
@@ -35,6 +36,10 @@ import { OrdersView } from '../components/member/OrdersView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
 import { BRAND_CONFIG } from '../config/brand';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../config/leadership';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import { playCheckInSound, playNotificationSound } from '../lib/soundEffects';
 import { getSupabaseClient } from '../lib/supabase/client';
@@ -189,6 +194,7 @@ export function MemberDashboard({
     openNonce: number;
   } | null>(null);
   const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
   const [acknowledgingAward, setAcknowledgingAward] = useState(false);
@@ -509,8 +515,15 @@ export function MemberDashboard({
       .sort((a, b) => b.min_points - a.min_points)
       .find((r) => profile.lifetime_points >= r.min_points) ?? null;
 
-  const displayName =
-    [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim() || 'Member';
+  const rawDisplayName = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+  const displayName = resolveDisplayNameWithLeadership({
+    phoneNumber: profile.phone_number,
+    rawName: rawDisplayName,
+  });
+  const myLeadership = resolveLeadershipInfo({
+    phoneNumber: profile.phone_number,
+    fullName: rawDisplayName,
+  });
 
   const currentTitle =
     DESKTOP_NAV.find((i) => i.id === activeTab)?.label ?? 'Home';
@@ -645,9 +658,12 @@ export function MemberDashboard({
                     <p className="text-[11px] font-semibold tracking-[0.12em] text-[#F2D58A]">
                       {currentRank ? `${currentRank.name} Member` : BRAND_CONFIG.tagline}
                     </p>
-                    <h2 className="mt-1 font-display text-[19px] font-bold">
-                      Hello, {displayName}
-                    </h2>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-[19px] font-bold">
+                        Hello, {displayName}
+                      </h2>
+                      {myLeadership ? <LeadershipBadge info={myLeadership} size="xs" /> : null}
+                    </div>
                     <div className="mt-2 flex items-baseline gap-2">
                       <span className="font-display text-[36px] font-bold leading-none tabular-nums text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.25)]">
                         {profile.available_points.toLocaleString()}
@@ -811,6 +827,14 @@ export function MemberDashboard({
                   <div className="divide-y divide-[#F0EBE8]">
                     {leaderboard.map((entry) => {
                       const isClickable = Boolean(entry.user_id);
+                      const entryDisplayName = resolveDisplayNameWithLeadership({
+                        phoneNumber: entry.phone_number,
+                        rawName: entry.display_name,
+                      });
+                      const entryLeadership = resolveLeadershipInfo({
+                        phoneNumber: entry.phone_number,
+                        fullName: entryDisplayName,
+                      });
                       const rowBody = (
                         <>
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -824,7 +848,7 @@ export function MemberDashboard({
                               {entry.rank_position}
                             </span>
                             <AvatarDisplay
-                              name={entry.display_name}
+                              name={entryDisplayName}
                               avatarUrl={entry.avatar_url}
                               avatarPreset={entry.avatar_preset}
                               avatarVersion={entry.updated_at}
@@ -838,7 +862,7 @@ export function MemberDashboard({
                             />
                             <div className="min-w-0 flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-[#1A1615] truncate">
-                                {entry.display_name}
+                                {entryDisplayName}
                               </span>
                               <span
                                 className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
@@ -846,6 +870,9 @@ export function MemberDashboard({
                               >
                                 {entry.rank_name}
                               </span>
+                              {entryLeadership ? (
+                                <LeadershipBadge info={entryLeadership} size="xs" />
+                              ) : null}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -958,15 +985,17 @@ export function MemberDashboard({
               }}
               onAddressesChanged={loadMemberData}
               onLogout={onLogout}
+              onAddressFormOpenChange={setAddressFormOpen}
             />
           ) : null}
         </main>
       </div>
 
-      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden during full-screen chats, modals, or checkout */}
+      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden during full-screen chats, modals, address form, or checkout */}
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        addressFormOpen ||
         notificationsOpen ||
         Boolean(selectedMemberCard) ||
         csOpen
@@ -1006,6 +1035,10 @@ export function MemberDashboard({
         onClose={() => setNotificationsOpen(false)}
         onMarkRead={handleMarkNotificationRead}
         onMarkAllRead={handleMarkAllRead}
+        onNavigateTarget={(target) => {
+          setNotificationsOpen(false);
+          setActiveTab(target);
+        }}
       />
 
       <MemberCardModal
@@ -1027,6 +1060,7 @@ export function MemberDashboard({
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        addressFormOpen ||
         notificationsOpen ||
         Boolean(selectedMemberCard)
       ) ? (

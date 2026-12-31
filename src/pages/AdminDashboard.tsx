@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AvatarDisplay } from '../components/AvatarDisplay';
 import { FreedomChatView } from '../components/FreedomChatView';
+import { LeadershipBadge } from '../components/LeadershipBadge';
 import { ProfileIdentityEditor } from '../components/ProfileIdentityEditor';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { StatusNotice } from '../components/StatusNotice';
@@ -43,6 +44,10 @@ import {
   AdminRanksView,
 } from '../components/admin/AdminSettingsView';
 import { BRAND_CONFIG } from '../config/brand';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../config/leadership';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import {
   checkSupabaseConnection,
@@ -231,7 +236,15 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
   };
 
   const currentNav = ADMIN_NAV_ITEMS.find((i) => i.id === section) ?? ADMIN_NAV_ITEMS[0];
-  const adminName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Admin';
+  const rawAdminName = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+  const adminName = resolveDisplayNameWithLeadership({
+    phoneNumber: profile.phone_number,
+    rawName: rawAdminName || 'Admin',
+  });
+  const adminLeadership = resolveLeadershipInfo({
+    phoneNumber: profile.phone_number,
+    fullName: rawAdminName,
+  });
 
   return (
     <div className="min-h-dvh w-full overflow-x-hidden app-canvas-texture text-[#1A1615] flex flex-col">
@@ -256,7 +269,7 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               Admin Menu
             </span>
           </div>
-          <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-0.5">
+          <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3 py-3 space-y-0.5">
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = section === item.id;
@@ -290,7 +303,13 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               />
               <div className="min-w-0">
                 <p className="font-semibold text-white truncate">{adminName}</p>
-                <p className="text-[11px] text-[#C59B47]">Verified Admin</p>
+                {adminLeadership ? (
+                  <div className="mt-1">
+                    <LeadershipBadge info={adminLeadership} size="xs" />
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#C59B47]">Verified Admin</p>
+                )}
               </div>
             </div>
             <button

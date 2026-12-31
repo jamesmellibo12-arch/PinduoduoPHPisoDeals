@@ -216,9 +216,65 @@ function buildPasswordRecoveryReply(
   };
 }
 
+function isLeadershipQuery(query: string): boolean {
+  const q = query.toLowerCase();
+  return (
+    q.includes('owner') ||
+    q.includes('owns') ||
+    q.includes('ceo') ||
+    q.includes('founder') ||
+    q.includes('director') ||
+    q.includes('managing') ||
+    q.includes('boss') ||
+    q.includes('tag-iya') ||
+    q.includes('tagiya') ||
+    q.includes('may-ari') ||
+    q.includes('mayari') ||
+    q.includes('nagdagan') ||
+    q.includes('nagpadagan') ||
+    q.includes('namamahala') ||
+    q.includes('hwang') ||
+    q.includes('ji-hoon') ||
+    q.includes('jihoon') ||
+    q.includes('mellibo') ||
+    q.includes('james') ||
+    q.includes('who runs') ||
+    q.includes('kinsa nag') ||
+    q.includes('sino ang') ||
+    q.includes('who is behind')
+  );
+}
+
+function buildLeadershipReply(
+  lang: ReplyLanguage,
+  displayName?: string,
+): { text: string; showMessengerCta?: boolean } {
+  const greetingName = displayName ? `, ${displayName}` : '';
+
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${greetingName}! Panalanginan ka sa Ginoo! 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies gipangulohan sa atoang opisyal nga mga lider:\n• Hwang Ji-hoon (09618768471) — Founder & CEO\n• James Mellibo (09916127800) — Founder & Managing Director\n\nSila ang nagdumala ug nag-atiman sa atoang komunidad aron magpadayon ang tinuod nga Piso Deals, Freebies, ug rewards para sa tanan. God bless!`,
+    };
+  }
+
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${greetingName}! God bless you! 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies ay pinamumunuan ng aming opisyal na mga lider:\n• Hwang Ji-hoon (09618768471) — Founder & CEO\n• James Mellibo (09916127800) — Founder & Managing Director\n\nSila ang nangangalaga at nagpapatakbo ng ating komunidad para patuloy na makapaghatid ng Piso Deals, Freebies, at rewards para sa lahat. God bless!`,
+    };
+  }
+
+  return {
+    text: `God bless you${greetingName}! 🙏\n\nPINDUODUO PH – Piso Deals & Freebies is led by our official founders:\n• Hwang Ji-hoon (09618768471) — Founder & CEO\n• James Mellibo (09916127800) — Founder & Managing Director\n\nThey manage and care for our community to keep bringing genuine Piso Deals, Freebies, and rewards to every member.`,
+  };
+}
+
 function buildGuestReply(query: string): { text: string; showMessengerCta?: boolean } {
   const q = query.toLowerCase();
   const lang = detectLanguage(query);
+
+  if (isLeadershipQuery(q)) {
+    return buildLeadershipReply(lang);
+  }
 
   if (isPasswordRecoveryQuery(q) || q.includes('reset') || q.includes('account')) {
     return buildPasswordRecoveryReply(lang);
@@ -282,6 +338,11 @@ function buildVerifiedReply(
   const sortedRanks = [...ctx.ranks].sort((a, b) => a.min_points - b.min_points);
   const nextRank =
     sortedRanks.find((r) => r.min_points > ctx.profile.lifetime_points) ?? null;
+
+  // Leadership / Owners / Founders
+  if (isLeadershipQuery(q)) {
+    return buildLeadershipReply(lang, displayName);
+  }
 
   // Daily Check-In
   if (
@@ -904,7 +965,7 @@ export function CustomerServiceWidget({
           </div>
 
           {/* Scrollable Messages Area */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
             {messages.map((msg) => (
               <div
                 key={msg.id}

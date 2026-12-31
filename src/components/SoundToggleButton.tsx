@@ -30,9 +30,9 @@ export function SoundToggleButton({ tone = 'dark' }: SoundToggleButtonProps) {
     <button
       type="button"
       onClick={handleToggle}
-      aria-label={enabled ? 'Mute sound effects' : 'Enable sound effects'}
+      aria-label={enabled ? 'Mute music and sound effects' : 'Enable music and sound effects'}
       aria-pressed={enabled}
-      title={enabled ? 'Sound effects: On' : 'Sound effects: Off'}
+      title={enabled ? 'Sound & Music: On' : 'Sound & Music: Off'}
       className={`press-tactile flex h-10 w-10 items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
         tone === 'light'
           ? 'text-white/85 hover:bg-white/15 hover:text-white'

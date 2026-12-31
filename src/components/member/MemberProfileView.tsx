@@ -3,9 +3,14 @@ import { ArrowLeft, CheckCircle2, LogOut, MapPin, Pencil, Plus, Trash2 } from 'l
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AvatarPickerModal } from '../AvatarPickerModal';
 import { EmptyState } from '../EmptyState';
+import { LeadershipBadge } from '../LeadershipBadge';
 import { ProfileIdentityEditor } from '../ProfileIdentityEditor';
 import { StatusNotice } from '../StatusNotice';
 import { SearchableSelect } from './SearchableSelect';
+import {
+  resolveDisplayNameWithLeadership,
+  resolveLeadershipInfo,
+} from '../../config/leadership';
 import { formatPhoneDisplay } from '../../config/phoneAuth';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import {
@@ -28,6 +33,7 @@ interface MemberProfileViewProps {
   onProfileUpdated: (profile: UserProfile) => void;
   onAddressesChanged: () => Promise<void>;
   onLogout: () => Promise<void>;
+  onAddressFormOpenChange?: (open: boolean) => void;
 }
 
 const EMPTY_ADDRESS = {
@@ -51,6 +57,7 @@ export function MemberProfileView({
   onProfileUpdated,
   onAddressesChanged,
   onLogout,
+  onAddressFormOpenChange,
 }: MemberProfileViewProps) {
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [addressForm, setAddressForm] = useState(EMPTY_ADDRESS);
@@ -61,6 +68,26 @@ export function MemberProfileView({
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
 
   useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false));
+
+  useEffect(() => {
+    onAddressFormOpenChange?.(addressFormOpen);
+  }, [addressFormOpen, onAddressFormOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onAddressFormOpenChange?.(false);
+    };
+  }, [onAddressFormOpenChange]);
+
+  const rawProfileName = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+  const profileDisplayName = resolveDisplayNameWithLeadership({
+    phoneNumber: profile.phone_number,
+    rawName: rawProfileName,
+  });
+  const profileLeadership = resolveLeadershipInfo({
+    phoneNumber: profile.phone_number,
+    fullName: rawProfileName,
+  });
 
   const onProfileSyncedRef = useRef(onProfileSynced);
   useEffect(() => {
@@ -170,7 +197,7 @@ export function MemberProfileView({
             className="group relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8142C] cursor-pointer"
           >
             <AvatarDisplay
-              name={[profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Member'}
+              name={profileDisplayName}
               avatarUrl={profile.avatar_url}
               avatarPreset={profile.avatar_preset}
               avatarVersion={profile.updated_at}
@@ -189,9 +216,12 @@ export function MemberProfileView({
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
               Verified Member Account
             </p>
-            <p className="font-display text-[17px] font-bold text-[#1A1615] truncate">
-              {[profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Member'}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-display text-[17px] font-bold text-[#1A1615] truncate">
+                {profileDisplayName}
+              </p>
+              {profileLeadership ? <LeadershipBadge info={profileLeadership} size="xs" /> : null}
+            </div>
             <button
               type="button"
               onClick={() => setAvatarModalOpen(true)}
@@ -328,7 +358,7 @@ export function MemberProfileView({
       {addressFormOpen ? (
         <form
           onSubmit={handleSaveAddress}
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -356,7 +386,7 @@ export function MemberProfileView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-28 space-y-3.5">
 
             <div className="grid grid-cols-1 gap-3">
               <input
@@ -465,23 +495,16 @@ export function MemberProfileView({
             </label>
 
             {addressError ? <StatusNotice tone="warning" message={addressError} /> : null}
+          </div>
 
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setAddressFormOpen(false)}
-                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingAddress}
-                className="min-h-[44px] flex-1 rounded-xl bg-[#B8142C] text-[13px] font-semibold text-white hover:bg-[#990F23] disabled:opacity-60 cursor-pointer"
-              >
-                {savingAddress ? 'Saving…' : 'Save Address'}
-              </button>
-            </div>
+          <div className="shrink-0 border-t border-[#E9DFD5] bg-white/95 backdrop-blur-sm px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-6px_18px_-12px_rgba(90,20,28,0.18)]">
+            <button
+              type="submit"
+              disabled={savingAddress}
+              className="press-tactile min-h-[46px] w-full rounded-xl bg-gradient-to-r from-[#B8142C] to-[#8E0E22] px-4 text-[14px] font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-60 transition-all cursor-pointer"
+            >
+              {savingAddress ? 'Saving…' : 'Save Shipping Address'}
+            </button>
           </div>
         </form>
       ) : null}

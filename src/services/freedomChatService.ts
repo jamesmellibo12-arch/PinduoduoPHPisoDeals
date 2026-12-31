@@ -1,3 +1,4 @@
+import { resolveDisplayNameWithLeadership } from '../config/leadership';
 import { getSupabaseClient } from '../lib/supabase/client';
 import {
   type FreedomChatMessage,
@@ -41,6 +42,11 @@ function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
     (typeof raw.content === 'string' && raw.content) ||
     '';
 
+  const phoneNumber =
+    typeof raw.phone_number === 'string' && raw.phone_number.trim()
+      ? raw.phone_number.trim()
+      : null;
+
   return {
     id: String(raw.id ?? ''),
     user_id: String(raw.user_id ?? raw.sender_id ?? ''),
@@ -48,7 +54,10 @@ function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
     is_admin_badge: Boolean(raw.is_admin_badge),
     is_pinned: Boolean(raw.is_pinned),
     created_at: String(raw.created_at ?? new Date().toISOString()),
-    full_name: fullNameCandidate,
+    full_name: resolveDisplayNameWithLeadership({
+      phoneNumber,
+      rawName: fullNameCandidate,
+    }),
     avatar_url: typeof raw.avatar_url === 'string' && raw.avatar_url.trim() ? raw.avatar_url.trim() : null,
     avatar_preset:
       typeof raw.avatar_preset === 'string' && raw.avatar_preset.trim()
@@ -68,6 +77,7 @@ function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
       typeof raw.badge_color === 'string' && raw.badge_color.trim()
         ? raw.badge_color.trim()
         : '#B07D56',
+    phone_number: phoneNumber,
   };
 }
 
@@ -86,9 +96,17 @@ function normalizeMemberCard(raw: Record<string, unknown>, fallbackUserId: strin
         ? Number(rankValue)
         : null;
 
+  const phoneNumber =
+    typeof raw.phone_number === 'string' && raw.phone_number.trim()
+      ? raw.phone_number.trim()
+      : null;
+
   return {
     user_id: String(raw.user_id ?? raw.id ?? fallbackUserId),
-    full_name: fullName,
+    full_name: resolveDisplayNameWithLeadership({
+      phoneNumber,
+      rawName: fullName,
+    }),
     avatar_url: typeof raw.avatar_url === 'string' && raw.avatar_url.trim() ? raw.avatar_url.trim() : null,
     avatar_preset:
       typeof raw.avatar_preset === 'string' && raw.avatar_preset.trim()
@@ -113,6 +131,7 @@ function normalizeMemberCard(raw: Record<string, unknown>, fallbackUserId: strin
         ? raw.updated_at.trim()
         : null,
     is_admin: raw.role === 'admin' || Boolean(raw.is_admin),
+    phone_number: phoneNumber,
   };
 }
 

@@ -450,7 +450,7 @@ export function OrdersView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 space-y-4">
             <p className="text-[14px] text-[#5E5552] leading-relaxed">
               Your stock reservation will be released and{' '}
               <strong className="font-semibold text-[#1A1615] tabular-nums">
