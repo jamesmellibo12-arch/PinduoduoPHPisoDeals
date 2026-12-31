@@ -652,6 +652,9 @@ export function VideoFeedView({
         const arranged = arrangePostsWithPinnedNewest(postsRes.data ?? [], false);
         setPosts(arranged.ordered);
         setShuffledAt(arranged.shuffledAt);
+        if (settingsRes.status === 'error' && settingsRes.message) {
+          setFeedback({ tone: 'warning', message: settingsRes.message });
+        }
       } else if (postsRes.message) {
         setFeedback({ tone: 'warning', message: postsRes.message });
       }

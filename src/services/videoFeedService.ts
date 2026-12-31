@@ -34,16 +34,26 @@ function requireClient() {
   return { supabase, error: null };
 }
 
-function isMissingSchemaError(err: { code?: string; message?: string } | null | undefined): boolean {
+function isMissingTableError(err: { code?: string | null } | null | undefined): boolean {
   if (!err) return false;
-  return (
-    err.code === 'PGRST205' ||
-    err.code === '42P01' ||
-    err.code === '42703' ||
-    err.code === '42883' ||
-    err.code === 'PGRST202' ||
-    /does not exist|could not find the function|schema cache/i.test(err.message ?? '')
-  );
+  return err.code === '42P01' || err.code === 'PGRST205';
+}
+
+function formatSupabaseError(
+  err:
+    | { code?: string | null; statusCode?: string | number | null; message?: string | null }
+    | null
+    | undefined,
+  fallback: string,
+): string {
+  const message = err?.message?.trim() || fallback;
+  const rawCode =
+    typeof err?.code === 'string' && err.code.trim()
+      ? err.code.trim()
+      : err?.statusCode !== undefined && err?.statusCode !== null
+        ? String(err.statusCode).trim()
+        : '';
+  return rawCode ? `${rawCode}: ${message}` : message;
 }
 
 /**
@@ -57,7 +67,7 @@ export async function checkServerIsFeedPublisher(): Promise<boolean | null> {
   try {
     const { data, error } = await supabase.rpc('is_feed_publisher');
     if (error) {
-      return isMissingSchemaError(error) ? null : null;
+      return null;
     }
     return Boolean(data);
   } catch {
@@ -72,18 +82,17 @@ export async function fetchVideoFeedSettings(): Promise<ServiceResult<VideoFeedS
   try {
     const { data, error } = await supabase
       .from('video_feed_settings')
-      .select('id, watch_reward_points, watch_seconds_required, updated_at')
+      .select('id, watch_reward_points, watch_seconds_required')
       .eq('id', 1)
       .maybeSingle();
 
     if (error) {
-      if (isMissingSchemaError(error) || error.code === '42501') {
-        return { status: 'success', data: { ...DEFAULT_VIDEO_FEED_SETTINGS } };
-      }
       return {
         status: 'error',
         data: { ...DEFAULT_VIDEO_FEED_SETTINGS },
-        message: error.message || 'Could not load video watch reward settings.',
+        message: isMissingTableError(error)
+          ? 'Table public.video_feed_settings is not created yet in Supabase.'
+          : formatSupabaseError(error, 'Could not load video watch reward settings.'),
       };
     }
 
@@ -103,11 +112,14 @@ export async function fetchVideoFeedSettings(): Promise<ServiceResult<VideoFeedS
         id: Number(row.id ?? 1),
         watch_reward_points: Number.isFinite(pts) ? pts : DEFAULT_WATCH_REWARD_POINTS,
         watch_seconds_required: Number.isFinite(secs) ? secs : DEFAULT_WATCH_SECONDS_REQUIRED,
-        updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
       },
     };
-  } catch {
-    return { status: 'success', data: { ...DEFAULT_VIDEO_FEED_SETTINGS } };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: { ...DEFAULT_VIDEO_FEED_SETTINGS },
+      message: err instanceof Error ? err.message : 'Could not load video watch reward settings.',
+    };
   }
 }
 
@@ -130,23 +142,21 @@ export async function saveVideoFeedSettings(params: {
       id: 1,
       watch_reward_points: safePoints,
       watch_seconds_required: safeSeconds,
-      updated_by: params.userId,
-      updated_at: new Date().toISOString(),
     };
 
     const { data, error: dbError } = await supabase
       .from('video_feed_settings')
       .upsert(payload)
-      .select('id, watch_reward_points, watch_seconds_required, updated_at')
+      .select('id, watch_reward_points, watch_seconds_required')
       .single();
 
     if (dbError) {
       return {
         status: 'error',
         data: null,
-        message: isMissingSchemaError(dbError)
+        message: isMissingTableError(dbError)
           ? 'Table public.video_feed_settings is not created yet in Supabase.'
-          : dbError.message || 'Could not save video watch reward settings.',
+          : formatSupabaseError(dbError, 'Could not save video watch reward settings.'),
       };
     }
 
@@ -157,7 +167,6 @@ export async function saveVideoFeedSettings(params: {
         id: Number(row.id ?? 1),
         watch_reward_points: Number(row.watch_reward_points ?? safePoints),
         watch_seconds_required: Number(row.watch_seconds_required ?? safeSeconds),
-        updated_at: typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
       },
     };
   } catch (err) {
@@ -176,20 +185,17 @@ export async function fetchVideoFeedPosts(): Promise<ServiceResult<VideoFeedPost
   try {
     const { data, error: dbError } = await supabase
       .from('video_feed_posts')
-      .select(
-        'id, author_id, author_name, author_phone, post_type, caption, video_url, photo_urls, created_at',
-      )
+      .select('id, author_id, caption, post_type, media_urls, created_at')
       .order('created_at', { ascending: false })
       .limit(100);
 
     if (dbError) {
-      if (isMissingSchemaError(dbError) || dbError.code === '42501') {
-        return { status: 'success', data: [] };
-      }
       return {
         status: 'error',
         data: [],
-        message: dbError.message || 'Could not load video feed.',
+        message: isMissingTableError(dbError)
+          ? 'Table public.video_feed_posts is not created yet in Supabase.'
+          : formatSupabaseError(dbError, 'Could not load video feed.'),
       };
     }
 
@@ -198,18 +204,30 @@ export async function fetchVideoFeedPosts(): Promise<ServiceResult<VideoFeedPost
       new Set(rowsRaw.map((r) => String(r.author_id ?? '')).filter(Boolean)),
     );
 
-    const avatarMap = new Map<
+    const profileMap = new Map<
       string,
-      { avatar_url: string | null; avatar_preset: string | null; updated_at: string | null }
+      {
+        name: string;
+        phone_number: string | null;
+        avatar_url: string | null;
+        avatar_preset: string | null;
+        updated_at: string | null;
+      }
     >();
     if (authorIds.length > 0) {
       try {
         const { data: profData } = await supabase
           .from('profiles')
-          .select('id, avatar_url, avatar_preset, updated_at')
+          .select('id, first_name, last_name, phone_number, avatar_url, avatar_preset, updated_at')
           .in('id', authorIds);
         ((profData ?? []) as Record<string, unknown>[]).forEach((p) => {
-          avatarMap.set(String(p.id), {
+          const fullName = [p.first_name, p.last_name]
+            .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+            .join(' ')
+            .trim();
+          profileMap.set(String(p.id), {
+            name: fullName || 'Founder',
+            phone_number: typeof p.phone_number === 'string' ? p.phone_number : null,
             avatar_url: typeof p.avatar_url === 'string' ? p.avatar_url : null,
             avatar_preset: typeof p.avatar_preset === 'string' ? p.avatar_preset : null,
             updated_at: typeof p.updated_at === 'string' ? p.updated_at : null,
@@ -222,30 +240,28 @@ export async function fetchVideoFeedPosts(): Promise<ServiceResult<VideoFeedPost
 
     const posts: VideoFeedPost[] = rowsRaw.map((r) => {
       const authorId = String(r.author_id ?? '');
-      const prof = avatarMap.get(authorId);
+      const prof = profileMap.get(authorId);
       const rawType = String(r.post_type ?? '').toLowerCase();
-      const rawVideo = sanitizeExternalUrl(typeof r.video_url === 'string' ? r.video_url : null);
-      const rawPhotos = Array.isArray(r.photo_urls)
-        ? r.photo_urls
+      const rawMediaList = Array.isArray(r.media_urls)
+        ? r.media_urls
             .map((u) => sanitizeExternalUrl(typeof u === 'string' ? u : null))
             .filter((u): u is string => Boolean(u))
-            .slice(0, MAX_FEED_PHOTOS)
         : [];
       const postType: VideoFeedPostType =
-        rawType === 'photos' || (!rawVideo && rawPhotos.length > 0) ? 'photos' : 'video';
+        rawType === 'photos' || rawType === 'photo' ? 'photos' : 'video';
 
       return {
         id: String(r.id),
         author_id: authorId,
-        author_name: typeof r.author_name === 'string' ? r.author_name : 'Founder',
-        author_phone: typeof r.author_phone === 'string' ? r.author_phone : null,
+        author_name: prof?.name ?? 'Founder',
+        author_phone: prof?.phone_number ?? null,
         author_avatar_url: prof?.avatar_url ?? null,
         author_avatar_preset: prof?.avatar_preset ?? null,
         author_updated_at: prof?.updated_at ?? null,
         post_type: postType,
         caption: typeof r.caption === 'string' ? r.caption : '',
-        video_url: postType === 'video' ? rawVideo : null,
-        photo_urls: postType === 'photos' ? rawPhotos : [],
+        video_url: postType === 'video' ? (rawMediaList[0] ?? null) : null,
+        photo_urls: postType === 'photos' ? rawMediaList.slice(0, MAX_FEED_PHOTOS) : [],
         created_at: String(r.created_at),
       };
     });
@@ -317,9 +333,10 @@ export async function uploadFeedPhoto(
     return {
       status: 'error',
       data: null,
-      message: uploadError.message.toLowerCase().includes('bucket')
-        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
-        : `Photo upload failed: ${uploadError.message}`,
+      message: formatSupabaseError(
+        uploadError as { code?: string; statusCode?: string | number; message?: string },
+        'Photo upload failed.',
+      ),
     };
   }
 
@@ -364,9 +381,10 @@ export async function uploadFeedVideo(
     return {
       status: 'error',
       data: null,
-      message: uploadError.message.toLowerCase().includes('bucket')
-        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
-        : `Video upload failed: ${uploadError.message}`,
+      message: formatSupabaseError(
+        uploadError as { code?: string; statusCode?: string | number; message?: string },
+        'Video upload failed.',
+      ),
     };
   }
 
@@ -420,44 +438,49 @@ export async function createVideoFeedPost(params: {
   }
 
   try {
+    const mediaUrls =
+      params.postType === 'video' ? (safeVideoUrl ? [safeVideoUrl] : []) : safePhotoUrls;
+
     const { data, error: dbError } = await supabase
       .from('video_feed_posts')
       .insert({
         author_id: params.authorId,
-        author_name: params.authorName.trim() || 'Founder',
-        author_phone: params.authorPhone ?? null,
-        post_type: params.postType,
         caption: cleanCaption,
-        video_url: safeVideoUrl,
-        photo_urls: safePhotoUrls,
+        post_type: params.postType,
+        media_urls: mediaUrls,
       })
-      .select(
-        'id, author_id, author_name, author_phone, post_type, caption, video_url, photo_urls, created_at',
-      )
+      .select('id, author_id, caption, post_type, media_urls, created_at')
       .single();
 
     if (dbError) {
       return {
         status: 'error',
         data: null,
-        message: isMissingSchemaError(dbError)
+        message: isMissingTableError(dbError)
           ? 'Table public.video_feed_posts is not created yet in Supabase.'
-          : dbError.message || 'Could not publish post.',
+          : formatSupabaseError(dbError, 'Could not publish post.'),
       };
     }
 
     const row = data as Record<string, unknown>;
+    const returnedMedia = Array.isArray(row.media_urls)
+      ? row.media_urls
+          .map((u) => sanitizeExternalUrl(typeof u === 'string' ? u : null))
+          .filter((u): u is string => Boolean(u))
+      : mediaUrls;
+
     return {
       status: 'success',
       data: {
         id: String(row.id),
         author_id: String(row.author_id),
-        author_name: String(row.author_name ?? params.authorName),
-        author_phone: typeof row.author_phone === 'string' ? row.author_phone : params.authorPhone,
+        author_name: params.authorName.trim() || 'Founder',
+        author_phone: params.authorPhone ?? null,
         post_type: params.postType,
         caption: typeof row.caption === 'string' ? row.caption : cleanCaption,
-        video_url: safeVideoUrl,
-        photo_urls: safePhotoUrls,
+        video_url: params.postType === 'video' ? (returnedMedia[0] ?? safeVideoUrl) : null,
+        photo_urls:
+          params.postType === 'photos' ? returnedMedia.slice(0, MAX_FEED_PHOTOS) : [],
         created_at: String(row.created_at),
       },
     };
@@ -484,7 +507,9 @@ export async function deleteVideoFeedPost(postId: string): Promise<ServiceResult
       return {
         status: 'error',
         data: null,
-        message: dbError.message || 'Could not delete post.',
+        message: isMissingTableError(dbError)
+          ? 'Table public.video_feed_posts is not created yet in Supabase.'
+          : formatSupabaseError(dbError, 'Could not delete post.'),
       };
     }
     return { status: 'success', data: null };
@@ -512,7 +537,7 @@ export async function claimVideoWatchReward(
       return {
         status: 'error',
         data: null,
-        message: rpcError.message || 'Could not claim video watch reward.',
+        message: formatSupabaseError(rpcError, 'Could not claim video watch reward.'),
       };
     }
 
