@@ -17,6 +17,8 @@ import {
   type PointsLedgerType,
   type PopupAnnouncement,
   type ProductCategory,
+  type ProductReview,
+  type ProductReviewStatus,
   DEFAULT_ESTIMATED_DELIVERY,
   MAX_ACTIVE_GIFT_CODES,
   MAX_PRODUCT_IMAGES,
@@ -24,6 +26,7 @@ import {
   type QuizQuestion,
   type ServiceResult,
   type ShippingAddress,
+  type StoreMaintenanceSettings,
   type SubmissionStatus,
   type TrackingCheckpoint,
   type UserProfile,
@@ -243,7 +246,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     supabase
       .from('gift_codes')
       .select(
-        'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+        'id, code, points_reward, max_claims, claimed_count, is_active, expires_at, created_by, created_at, updated_at',
       )
       .order('created_at', { ascending: false }),
     supabase
@@ -404,11 +407,27 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
   if (activitiesRes.error) warnings.push(`Activities: ${formatDbError(activitiesRes.error, 'Load failed')}`);
   if (submissionsRes.error) warnings.push(`Submissions: ${formatDbError(submissionsRes.error, 'Load failed')}`);
   if (bannersRes.error) warnings.push(`Banners: ${formatDbError(bannersRes.error, 'Load failed')}`);
+  let resolvedGiftCodes = (giftCodesRes.data ?? []) as GiftCode[];
   if (giftCodesRes.error) {
     if (giftCodesRes.error.code === 'PGRST205' || giftCodesRes.error.code === '42P01') {
       warnings.push(
         'Table public.gift_codes is not created yet. Run the Gift Codes SQL migration in src/lib/supabase/schema.sql.',
       );
+    } else if (
+      giftCodesRes.error.code === '42703' ||
+      /expires_at/i.test(giftCodesRes.error.message ?? '')
+    ) {
+      const legacyGiftRes = await supabase
+        .from('gift_codes')
+        .select(
+          'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+        )
+        .order('created_at', { ascending: false });
+      if (!legacyGiftRes.error) {
+        resolvedGiftCodes = (legacyGiftRes.data ?? []) as GiftCode[];
+      } else {
+        warnings.push(`Gift Codes: ${formatDbError(legacyGiftRes.error, 'Load failed')}`);
+      }
     } else {
       warnings.push(`Gift Codes: ${formatDbError(giftCodesRes.error, 'Load failed')}`);
     }
@@ -422,7 +441,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
   const activities = (activitiesRes.data ?? []) as Activity[];
   const rawSubs = (submissionsRes.data ?? []) as ActivitySubmission[];
   const banners = (bannersRes.data ?? []) as BannerSlot[];
-  const giftCodes = (giftCodesRes.data ?? []) as GiftCode[];
+  const giftCodes = resolvedGiftCodes;
   const auditLogs = (logsRes.data ?? []) as AdminLogRow[];
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
@@ -1418,6 +1437,7 @@ export async function adminCreateGiftCode(params: {
   points_reward: number;
   max_claims: number;
   is_active: boolean;
+  expires_at?: string | null;
   currentActiveCount: number;
 }): Promise<ServiceResult<GiftCode>> {
   const { supabase, error } = requireClient();
@@ -1460,20 +1480,34 @@ export async function adminCreateGiftCode(params: {
     };
   }
 
-  const { data, error: dbError } = await supabase
+  const basePayload = {
+    code,
+    points_reward: params.points_reward,
+    max_claims: params.max_claims,
+    claimed_count: 0,
+    is_active: params.is_active,
+    created_by: params.adminId,
+  };
+
+  let { data, error: dbError } = await supabase
     .from('gift_codes')
-    .insert({
-      code,
-      points_reward: params.points_reward,
-      max_claims: params.max_claims,
-      claimed_count: 0,
-      is_active: params.is_active,
-      created_by: params.adminId,
-    })
+    .insert({ ...basePayload, expires_at: params.expires_at ?? null })
     .select(
-      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      'id, code, points_reward, max_claims, claimed_count, is_active, expires_at, created_by, created_at, updated_at',
     )
     .single();
+
+  if (dbError && (dbError.code === '42703' || /expires_at/i.test(dbError.message ?? ''))) {
+    const retry = await supabase
+      .from('gift_codes')
+      .insert(basePayload)
+      .select(
+        'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      )
+      .single();
+    data = retry.data ? { ...retry.data, expires_at: null } : null;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -1494,6 +1528,7 @@ export async function adminCreateGiftCode(params: {
       points_reward: created.points_reward,
       max_claims: created.max_claims,
       is_active: created.is_active,
+      expires_at: created.expires_at ?? null,
     },
   });
 
@@ -1509,6 +1544,7 @@ export async function adminUpdateGiftCode(params: {
   claimed_count: number;
   is_active: boolean;
   was_active: boolean;
+  expires_at?: string | null;
   currentActiveCount: number;
 }): Promise<ServiceResult<GiftCode>> {
   const { supabase, error } = requireClient();
@@ -1558,20 +1594,35 @@ export async function adminUpdateGiftCode(params: {
     };
   }
 
-  const { data, error: dbError } = await supabase
+  const basePayload = {
+    code,
+    points_reward: params.points_reward,
+    max_claims: params.max_claims,
+    is_active: params.is_active,
+    updated_at: new Date().toISOString(),
+  };
+
+  let { data, error: dbError } = await supabase
     .from('gift_codes')
-    .update({
-      code,
-      points_reward: params.points_reward,
-      max_claims: params.max_claims,
-      is_active: params.is_active,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...basePayload, expires_at: params.expires_at ?? null })
     .eq('id', params.id)
     .select(
-      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      'id, code, points_reward, max_claims, claimed_count, is_active, expires_at, created_by, created_at, updated_at',
     )
     .single();
+
+  if (dbError && (dbError.code === '42703' || /expires_at/i.test(dbError.message ?? ''))) {
+    const retry = await supabase
+      .from('gift_codes')
+      .update(basePayload)
+      .eq('id', params.id)
+      .select(
+        'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      )
+      .single();
+    data = retry.data ? { ...retry.data, expires_at: null } : null;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -1592,6 +1643,7 @@ export async function adminUpdateGiftCode(params: {
       points_reward: updated.points_reward,
       max_claims: updated.max_claims,
       is_active: updated.is_active,
+      expires_at: updated.expires_at ?? null,
     },
   });
 
@@ -1615,7 +1667,7 @@ export async function adminToggleGiftCodeActive(params: {
     };
   }
 
-  const { data, error: dbError } = await supabase
+  let { data, error: dbError } = await supabase
     .from('gift_codes')
     .update({
       is_active: params.nextActive,
@@ -1623,9 +1675,25 @@ export async function adminToggleGiftCodeActive(params: {
     })
     .eq('id', params.giftCode.id)
     .select(
-      'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      'id, code, points_reward, max_claims, claimed_count, is_active, expires_at, created_by, created_at, updated_at',
     )
     .single();
+
+  if (dbError && (dbError.code === '42703' || /expires_at/i.test(dbError.message ?? ''))) {
+    const retry = await supabase
+      .from('gift_codes')
+      .update({
+        is_active: params.nextActive,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', params.giftCode.id)
+      .select(
+        'id, code, points_reward, max_claims, claimed_count, is_active, created_by, created_at, updated_at',
+      )
+      .single();
+    data = retry.data ? { ...retry.data, expires_at: null } : null;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -1891,6 +1959,53 @@ export async function fetchAdminReferralInvites(
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: [], message: error };
 
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+
+  try {
+    const rpcRes = await supabase.rpc('admin_list_referral_invites_with_flags');
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      const flaggedRows: AdminReferralInviteRow[] = rpcRes.data.map((raw) => {
+        const r = raw as Record<string, unknown>;
+        const referrer = byId.get(String(r.referrer_id ?? ''));
+        const invited = byId.get(String(r.invited_user_id ?? ''));
+        return {
+          id: String(r.id),
+          referrer_id: String(r.referrer_id ?? ''),
+          invited_user_id: String(r.invited_user_id ?? ''),
+          referral_code: String(r.referral_code ?? ''),
+          status: (r.status as AdminReferralInviteRow['status']) ?? 'Under Review',
+          bonus_points_awarded: Number(r.bonus_points_awarded ?? 0) || 0,
+          review_note: typeof r.review_note === 'string' ? r.review_note : null,
+          created_at: String(r.created_at),
+          reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+          referrer_name:
+            typeof r.referrer_name === 'string' && r.referrer_name.trim()
+              ? r.referrer_name.trim()
+              : [referrer?.first_name, referrer?.last_name].filter(Boolean).join(' ').trim() ||
+                'Member',
+          referrer_phone:
+            typeof r.referrer_phone === 'string' ? r.referrer_phone : (referrer?.phone_number ?? null),
+          invited_name:
+            typeof r.invited_name === 'string' && r.invited_name.trim()
+              ? r.invited_name.trim()
+              : [invited?.first_name, invited?.last_name].filter(Boolean).join(' ').trim() ||
+                'New Member',
+          invited_phone:
+            typeof r.invited_phone === 'string' ? r.invited_phone : (invited?.phone_number ?? null),
+          same_device_flag: Boolean(r.same_device_flag),
+          no_activity_flag: Boolean(r.no_activity_flag),
+          invited_device_id:
+            typeof r.invited_device_id === 'string' ? r.invited_device_id : null,
+          referrer_device_id:
+            typeof r.referrer_device_id === 'string' ? r.referrer_device_id : null,
+        };
+      });
+      return { status: 'success', data: flaggedRows };
+    }
+  } catch {
+    // Fall back to direct referral_invites table query below
+  }
+
   const { data, error: dbError } = await supabase
     .from('referral_invites')
     .select(
@@ -1910,11 +2025,14 @@ export async function fetchAdminReferralInvites(
     };
   }
 
-  const byId = new Map(profiles.map((p) => [p.id, p]));
   const rows: AdminReferralInviteRow[] = (data ?? []).map((raw) => {
     const r = raw as Record<string, unknown>;
     const referrer = byId.get(String(r.referrer_id ?? ''));
     const invited = byId.get(String(r.invited_user_id ?? ''));
+    const refDev = referrer?.last_device_id?.trim() || null;
+    const invDev = invited?.last_device_id?.trim() || null;
+    const sameDevice = Boolean(refDev && invDev && refDev === invDev);
+    const noActivity = Boolean(invited && Number(invited.lifetime_points ?? 0) <= 0);
     return {
       id: String(r.id),
       referrer_id: String(r.referrer_id),
@@ -1931,6 +2049,10 @@ export async function fetchAdminReferralInvites(
       invited_name:
         [invited?.first_name, invited?.last_name].filter(Boolean).join(' ').trim() || 'New Member',
       invited_phone: invited?.phone_number ?? null,
+      same_device_flag: sameDevice,
+      no_activity_flag: noActivity,
+      invited_device_id: invDev,
+      referrer_device_id: refDev,
     };
   });
 
@@ -2067,4 +2189,236 @@ export async function adminSaveWelcomeVoucherSettings(params: {
   }
 }
 
+export async function fetchStoreMaintenanceAdmin(): Promise<
+  ServiceResult<StoreMaintenanceSettings | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
 
+  try {
+    const { data, error: dbError } = await supabase
+      .from('store_maintenance_settings')
+      .select('id, is_paused, title, message, updated_at')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          dbError.code === 'PGRST205' || dbError.code === '42P01'
+            ? 'Table public.store_maintenance_settings does not exist yet in Supabase.'
+            : formatDbError(dbError, 'Could not load maintenance settings.'),
+      };
+    }
+
+    return { status: 'success', data: (data ?? null) as StoreMaintenanceSettings | null };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not load maintenance settings.',
+    };
+  }
+}
+
+export async function adminSaveStoreMaintenance(params: {
+  adminId: string;
+  is_paused: boolean;
+  title: string;
+  message: string;
+}): Promise<ServiceResult<StoreMaintenanceSettings>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const cleanTitle = params.title.trim() || 'Store Temporarily Paused';
+  const cleanMessage =
+    params.message.trim() ||
+    'We are currently restocking and preparing fresh rewards. Please check back shortly!';
+
+  try {
+    const payload = {
+      id: 1,
+      is_paused: params.is_paused,
+      title: cleanTitle,
+      message: cleanMessage,
+      updated_by: params.adminId,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { data, error: dbError } = await supabase
+      .from('store_maintenance_settings')
+      .upsert(payload)
+      .select('id, is_paused, title, message, updated_at')
+      .single();
+
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          dbError.code === 'PGRST205' || dbError.code === '42P01'
+            ? 'Table public.store_maintenance_settings does not exist yet in Supabase.'
+            : formatDbError(dbError, 'Could not save maintenance settings.'),
+      };
+    }
+
+    await tryWriteAuditLog({
+      adminId: params.adminId,
+      action: params.is_paused ? 'pause_store' : 'resume_store',
+      entityType: 'store_maintenance_settings',
+      entityId: '1',
+      details: { is_paused: payload.is_paused, title: payload.title },
+    });
+
+    return { status: 'success', data: data as StoreMaintenanceSettings };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not save maintenance settings.',
+    };
+  }
+}
+
+export async function fetchAdminProductReviews(
+  profiles: UserProfile[] = [],
+  products: ProductWithDetails[] = [],
+): Promise<ServiceResult<ProductReview[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const profileById = new Map(profiles.map((p) => [p.id, p]));
+  const productById = new Map(products.map((p) => [p.id, p]));
+
+  try {
+    let { data, error: dbError } = await supabase
+      .from('product_reviews')
+      .select(
+        'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, reviewer_name, created_at, reviewed_at',
+      )
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (dbError && (dbError.code === '42703' || /reviewer_name/i.test(dbError.message ?? ''))) {
+      const retry = await supabase
+        .from('product_reviews')
+        .select(
+          'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at',
+        )
+        .order('created_at', { ascending: false })
+        .limit(200);
+      data = retry.data as typeof data;
+      dbError = retry.error;
+    }
+
+    if (dbError) {
+      if (dbError.code === 'PGRST205' || dbError.code === '42P01') {
+        return {
+          status: 'error',
+          data: [],
+          message: 'Table public.product_reviews does not exist yet in Supabase.',
+        };
+      }
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(dbError, 'Could not load buyer reviews.'),
+      };
+    }
+
+    const rows: ProductReview[] = ((data ?? []) as Record<string, unknown>[]).map((r) => {
+      const userId = String(r.user_id ?? '');
+      const productId = String(r.product_id ?? '');
+      const profile = profileById.get(userId);
+      const product = productById.get(productId);
+      const fallbackName =
+        [profile?.first_name, profile?.last_name].filter(Boolean).join(' ').trim() ||
+        'Verified Buyer';
+      return {
+        id: String(r.id),
+        order_id: typeof r.order_id === 'string' ? r.order_id : null,
+        product_id: productId,
+        user_id: userId,
+        rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
+        comment: typeof r.comment === 'string' ? r.comment : '',
+        media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
+        media_type: r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
+        status: (r.status as ProductReviewStatus) ?? 'Pending',
+        reviewer_name:
+          typeof r.reviewer_name === 'string' && r.reviewer_name.trim()
+            ? r.reviewer_name.trim()
+            : fallbackName,
+        product_name: product?.name ?? 'Reward Item',
+        created_at: String(r.created_at),
+        reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+      };
+    });
+
+    return { status: 'success', data: rows };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load buyer reviews.',
+    };
+  }
+}
+
+export async function adminModerateProductReview(params: {
+  adminId: string;
+  reviewId: string;
+  decision: 'Approved' | 'Rejected';
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const { error: dbError } = await supabase
+      .from('product_reviews')
+      .update({
+        status: params.decision,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: params.adminId,
+      })
+      .eq('id', params.reviewId);
+
+    if (dbError) {
+      const retry =
+        dbError.code === '42703' || /reviewed_by/i.test(dbError.message ?? '')
+          ? await supabase
+              .from('product_reviews')
+              .update({
+                status: params.decision,
+                reviewed_at: new Date().toISOString(),
+              })
+              .eq('id', params.reviewId)
+          : { error: dbError };
+
+      if (retry.error) {
+        return {
+          status: 'error',
+          data: null,
+          message: formatDbError(retry.error, 'Could not update buyer review status.'),
+        };
+      }
+    }
+
+    await tryWriteAuditLog({
+      adminId: params.adminId,
+      action: params.decision === 'Approved' ? 'approve_review' : 'reject_review',
+      entityType: 'product_reviews',
+      entityId: params.reviewId,
+      details: { status: params.decision },
+    });
+
+    return { status: 'success', data: null };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not update buyer review status.',
+    };
+  }
+}

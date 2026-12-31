@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Clock,
   MapPin,
   Package,
   ShoppingBag,
+  Star,
   Truck,
+  Video,
+  X,
   XCircle,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
@@ -15,13 +19,19 @@ import { EmptyState } from '../EmptyState';
 import { JntExpressBadge } from '../JntExpressBadge';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
-import { cancelMyOrder } from '../../services/memberService';
+import {
+  cancelMyOrder,
+  confirmOrderReceivedAndReview,
+  uploadReviewMedia,
+} from '../../services/memberService';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import {
   DEFAULT_COURIER,
   DEFAULT_ESTIMATED_DELIVERY,
   type OrderStatus,
   type OrderWithItems,
+  type ProductReviewMediaType,
   type ProductWithDetails,
   type TrackingCheckpoint,
 } from '../../types/domain';
@@ -29,6 +39,7 @@ import {
 type OrderTabKey = 'processing' | 'shipped' | 'delivered' | 'cancelled';
 
 interface OrdersViewProps {
+  userId?: string;
   orders: OrderWithItems[];
   products?: ProductWithDetails[];
   loading: boolean;
@@ -137,6 +148,7 @@ function resolveTrackingCheckpoints(order: OrderWithItems): TrackingCheckpoint[]
 }
 
 export function OrdersView({
+  userId,
   orders,
   products = [],
   loading,
@@ -149,6 +161,15 @@ export function OrdersView({
   const [cancelTarget, setCancelTarget] = useState<OrderWithItems | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<OrderWithItems | null>(null);
+  const [reviewRating, setReviewRating] = useState<number>(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewMediaUrl, setReviewMediaUrl] = useState('');
+  const [reviewMediaType, setReviewMediaType] = useState<ProductReviewMediaType>('photo');
+  const [reviewUploadSummary, setReviewUploadSummary] = useState<string | null>(null);
+  const [uploadingReviewMedia, setUploadingReviewMedia] = useState(false);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
@@ -172,14 +193,89 @@ export function OrdersView({
   );
 
   useEffect(() => {
-    onOverlayChange?.(Boolean(trackingOrder) || Boolean(cancelTarget));
+    onOverlayChange?.(Boolean(trackingOrder) || Boolean(cancelTarget) || Boolean(reviewTarget));
     return () => {
       onOverlayChange?.(false);
     };
-  }, [cancelTarget, onOverlayChange, trackingOrder]);
+  }, [cancelTarget, onOverlayChange, reviewTarget, trackingOrder]);
 
   useBackNavigation(Boolean(cancelTarget) && !cancelling, () => setCancelTarget(null));
-  useBackNavigation(Boolean(trackingOrder) && !cancelTarget, () => setTrackingOrderId(null));
+  useBackNavigation(Boolean(reviewTarget) && !submittingReview, () => setReviewTarget(null));
+  useBackNavigation(
+    Boolean(trackingOrder) && !cancelTarget && !reviewTarget,
+    () => setTrackingOrderId(null),
+  );
+
+  const openReviewSheet = (order: OrderWithItems) => {
+    setReviewTarget(order);
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewMediaUrl('');
+    setReviewMediaType('photo');
+    setReviewUploadSummary(null);
+    setReviewError(null);
+  };
+
+  const handleReviewFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    if (!userId) {
+      setReviewError('Please sign in again before uploading media.');
+      return;
+    }
+    setUploadingReviewMedia(true);
+    setReviewError(null);
+    setReviewUploadSummary(null);
+    try {
+      const res = await uploadReviewMedia(userId, file);
+      if (res.status !== 'success' || !res.data) {
+        setReviewError(res.message ?? 'Could not upload photo or video.');
+        return;
+      }
+      setReviewMediaUrl(res.data.url);
+      setReviewMediaType(res.data.mediaType);
+      setReviewUploadSummary(res.data.summary);
+    } finally {
+      setUploadingReviewMedia(false);
+    }
+  };
+
+  const handleSubmitOrderReceived = async (includeReview: boolean) => {
+    if (!reviewTarget || submittingReview) return;
+    setReviewError(null);
+
+    const rawUrl = reviewMediaUrl.trim();
+    if (includeReview && rawUrl && !sanitizeExternalUrl(rawUrl)) {
+      setReviewError('Media URL must start with http:// or https://.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    try {
+      const res = await confirmOrderReceivedAndReview({
+        orderId: reviewTarget.id,
+        rating: includeReview ? reviewRating : null,
+        comment: includeReview ? reviewComment.trim() || null : null,
+        mediaUrl: includeReview && rawUrl ? rawUrl : null,
+        mediaType: includeReview && rawUrl ? reviewMediaType : null,
+      });
+      if (res.status !== 'success') {
+        setReviewError(res.message ?? 'Could not confirm order receipt.');
+        return;
+      }
+      const orderNum = reviewTarget.order_number;
+      setReviewTarget(null);
+      setTrackingOrderId(null);
+      setFeedback({
+        tone: 'neutral',
+        message: includeReview
+          ? `Order ${orderNum} marked received! Thank you — your review is submitted for Seller approval.`
+          : `Order ${orderNum} marked as received. Thank you for shopping with us!`,
+      });
+      await onOrderChanged();
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const tabCounts = useMemo(() => {
     const counts: Record<OrderTabKey, number> = {
@@ -474,7 +570,25 @@ export function OrdersView({
                     <span className="font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
                       {order.total_points.toLocaleString()} pts
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {order.status === 'Delivered' && !order.order_received_at ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openReviewSheet(order);
+                          }}
+                          className="press-tactile inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-3 text-[12px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer whitespace-nowrap"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Order Received</span>
+                        </button>
+                      ) : order.status === 'Delivered' && order.order_received_at ? (
+                        <span className="inline-flex min-h-[32px] items-center gap-1 rounded-xl bg-[#EAF7F1] px-2.5 text-[11px] font-bold text-[#0F7B55]">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Received</span>
+                        </span>
+                      ) : null}
                       {canMemberCancelOrder(order.status) ? (
                         <button
                           type="button"
@@ -747,6 +861,23 @@ export function OrdersView({
               </section>
             ) : null}
 
+            {trackingOrder.status === 'Delivered' && !trackingOrder.order_received_at ? (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => openReviewSheet(trackingOrder)}
+                  className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Order Received &amp; Leave Review</span>
+                </button>
+              </div>
+            ) : trackingOrder.status === 'Delivered' && trackingOrder.order_received_at ? (
+              <div className="rounded-xl border border-[#A8DDC6] bg-[#EAF7F1] px-4 py-3 text-center text-[12px] font-bold text-[#0F7B55]">
+                Order received on {formatDateTime(trackingOrder.order_received_at)}
+              </div>
+            ) : null}
+
             {canMemberCancelOrder(trackingOrder.status) ? (
               <div className="pt-1">
                 <button
@@ -832,6 +963,254 @@ export function OrdersView({
               className="min-h-[44px] flex-1 rounded-xl bg-[#B8142C] text-[13px] font-semibold text-white hover:bg-[#990F23] disabled:opacity-60 cursor-pointer"
             >
               {cancelling ? 'Refunding…' : 'Confirm Cancel'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Full-Screen Order Received & Verified Buyer Review Sheet */}
+      {reviewTarget ? (
+        <div
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm order received and leave review"
+        >
+          <div
+            className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
+            style={{
+              background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
+            }}
+          >
+            <button
+              type="button"
+              disabled={submittingReview}
+              onClick={() => setReviewTarget(null)}
+              aria-label="Back"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-[16px] font-bold text-white truncate">
+                Order Received
+              </h3>
+              <p className="text-[11px] text-[#FFF5E4]/85 truncate font-mono">
+                {reviewTarget.order_number}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 pb-28 space-y-4">
+            <div className="rounded-2xl border border-[#E9D3A1] bg-[#FAF5EA] p-3.5 text-[12px] text-[#5E4E33]">
+              Confirm you received your parcel safely! You can confirm receipt right away or share a
+              verified buyer review (appears after Seller approval).
+            </div>
+
+            {reviewTarget.order_items?.[0] ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-[#E9E4E1] bg-white p-3">
+                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#ECE4DC] bg-[#F5F1EE]">
+                  {reviewTarget.order_items[0].image_url_snapshot ? (
+                    <img
+                      src={reviewTarget.order_items[0].image_url_snapshot}
+                      alt={reviewTarget.order_items[0].product_name_snapshot}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                      <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                  )}
+                </div>
+                <p className="min-w-0 flex-1 text-[13px] font-bold text-[#1A1615] line-clamp-2">
+                  {reviewTarget.order_items[0].product_name_snapshot}
+                </p>
+              </div>
+            ) : null}
+
+            {/* 1–5 Star Rating */}
+            <div className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-2.5">
+              <p className="font-display text-[13px] font-bold text-[#1A1615]">Rate This Item</p>
+              <div className="flex items-center gap-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                    onClick={() => setReviewRating(star)}
+                    className="press-tactile flex h-11 w-11 items-center justify-center rounded-xl border border-[#E9DFD5] bg-[#FFFDF9] cursor-pointer"
+                  >
+                    <Star
+                      className={`h-6 w-6 ${
+                        star <= reviewRating
+                          ? 'fill-[#D4AF37] text-[#D4AF37]'
+                          : 'text-[#D6CCC4]'
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="ml-1 font-display text-[14px] font-bold text-[#7A0918] tabular-nums">
+                  {reviewRating}.0 / 5
+                </span>
+              </div>
+            </div>
+
+            {/* Review Comment */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="buyer-review-comment"
+                className="block text-[12px] font-semibold text-[#1A1615]"
+              >
+                Write a short message <span className="font-normal text-[#827874]">(optional)</span>
+              </label>
+              <textarea
+                id="buyer-review-comment"
+                rows={3}
+                maxLength={600}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="Share quality, delivery speed, or packaging feedback…"
+                className="w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 py-2.5 text-[13px] text-[#1A1615] leading-relaxed focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+              />
+            </div>
+
+            {/* Photo or Video Upload / URL */}
+            <div className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-display text-[13px] font-bold text-[#1A1615]">
+                  Add Photo or Video <span className="font-normal text-[#827874]">(optional)</span>
+                </p>
+                {reviewMediaUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReviewMediaUrl('');
+                      setReviewUploadSummary(null);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B8142C] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Clear</span>
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="press-tactile flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] px-3 text-[12px] font-semibold text-[#70531E] hover:bg-[#F3E7CC]">
+                  <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{uploadingReviewMedia ? 'Uploading…' : 'Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingReviewMedia}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleReviewFileChange(file);
+                    }}
+                  />
+                </label>
+
+                <label className="press-tactile flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DDD6D2] bg-white px-3 text-[12px] font-semibold text-[#4C4340] hover:bg-[#FAF7F5]">
+                  <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{uploadingReviewMedia ? 'Uploading…' : 'Upload Video'}</span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    disabled={uploadingReviewMedia}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleReviewFileChange(file);
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <input
+                  type="url"
+                  value={reviewMediaUrl}
+                  onChange={(e) => setReviewMediaUrl(e.target.value)}
+                  placeholder="Or paste https:// photo/video link"
+                  className="h-10 w-full rounded-xl border border-[#DDD6D2] bg-[#FFFDF9] px-3 text-[12px] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+                />
+                {reviewMediaUrl.trim() ? (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="text-[#7A6F6B]">Link type:</span>
+                    <button
+                      type="button"
+                      onClick={() => setReviewMediaType('photo')}
+                      className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
+                        reviewMediaType === 'photo'
+                          ? 'bg-[#B8142C] text-white'
+                          : 'bg-[#F2ECE6] text-[#5E5552]'
+                      }`}
+                    >
+                      Photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReviewMediaType('video')}
+                      className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
+                        reviewMediaType === 'video'
+                          ? 'bg-[#B8142C] text-white'
+                          : 'bg-[#F2ECE6] text-[#5E5552]'
+                      }`}
+                    >
+                      Video
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {reviewUploadSummary ? (
+                <p className="text-[11px] font-medium text-[#0F7B55]">{reviewUploadSummary}</p>
+              ) : null}
+
+              {sanitizeExternalUrl(reviewMediaUrl) ? (
+                <div className="overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F5F1EE]">
+                  {reviewMediaType === 'video' ? (
+                    <video
+                      src={sanitizeExternalUrl(reviewMediaUrl) ?? undefined}
+                      controls
+                      playsInline
+                      className="max-h-48 w-full bg-black"
+                    />
+                  ) : (
+                    <img
+                      src={sanitizeExternalUrl(reviewMediaUrl) ?? undefined}
+                      alt="Review preview"
+                      referrerPolicy="no-referrer"
+                      className="max-h-48 w-full object-cover"
+                    />
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {reviewError ? <StatusNotice tone="warning" message={reviewError} /> : null}
+          </div>
+
+          <div className="shrink-0 border-t border-[#E9DFD5] bg-white px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] space-y-2">
+            <button
+              type="button"
+              disabled={submittingReview || uploadingReviewMedia}
+              onClick={() => void handleSubmitOrderReceived(true)}
+              className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
+            >
+              {submittingReview ? 'Submitting…' : 'Confirm Received & Submit Review'}
+            </button>
+            <button
+              type="button"
+              disabled={submittingReview || uploadingReviewMedia}
+              onClick={() => void handleSubmitOrderReceived(false)}
+              className="min-h-[40px] w-full rounded-xl border border-[#DDD6D2] bg-white px-4 text-[12px] font-semibold text-[#5E5552] hover:bg-[#FAF7F5] disabled:opacity-60 cursor-pointer"
+            >
+              Confirm Receipt Only (Skip Review)
             </button>
           </div>
         </div>

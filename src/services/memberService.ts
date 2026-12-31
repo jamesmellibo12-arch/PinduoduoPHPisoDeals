@@ -1,4 +1,9 @@
-import { compressImageFile, formatBytes, MAX_VIDEO_BYTES } from '../lib/imageCompression';
+import {
+  compressImageFile,
+  formatBytes,
+  MAX_VIDEO_BYTES,
+  PRODUCT_MAX_DIMENSION,
+} from '../lib/imageCompression';
 import { getSupabaseClient } from '../lib/supabase/client';
 import {
   type Activity,
@@ -6,6 +11,7 @@ import {
   type AppAudioSettings,
   type BannerSlot,
   type CheckInRpcResult,
+  type CoinsLedgerRow,
   type DailyCheckInRow,
   type DailyVerse,
   type GiftCodeClaimResult,
@@ -16,10 +22,13 @@ import {
   type OrderWithItems,
   type PointsLedgerRow,
   type PopupAnnouncement,
+  type ProductReview,
+  type ProductReviewMediaType,
   type ProductWithDetails,
   type ReferralInvite,
   type ServiceResult,
   type ShippingAddress,
+  type StoreMaintenanceSettings,
   type UserProfile,
 } from '../types/domain';
 import { DEFAULT_AUDIO_SETTINGS } from '../lib/soundEffects';
@@ -449,7 +458,7 @@ export async function fetchMyOrders(userId: string): Promise<ServiceResult<Order
       `
       id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
       courier, tracking_number, estimated_delivery, status_timeline, tracking_timeline, member_note, admin_note, refund_ledger_id,
-      created_at, updated_at, cancelled_at, delivered_at,
+      created_at, updated_at, cancelled_at, delivered_at, order_received_at,
       order_items (
         id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
         unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
@@ -461,6 +470,31 @@ export async function fetchMyOrders(userId: string): Promise<ServiceResult<Order
 
   let dbError = primaryOrdersRes.error;
   let resolvedOrders = (primaryOrdersRes.data ?? []) as OrderWithItems[];
+
+  if (
+    dbError &&
+    (dbError.code === 'PGRST204' ||
+      dbError.code === '42703' ||
+      /order_received_at/i.test(dbError.message ?? ''))
+  ) {
+    const noReceivedRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, estimated_delivery, status_timeline, tracking_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    resolvedOrders = (noReceivedRes.data ?? []) as OrderWithItems[];
+    dbError = noReceivedRes.error;
+  }
 
   if (
     dbError &&
@@ -1255,6 +1289,7 @@ export async function claimGiftCode(
 
 export async function registerReferralInvite(
   referralCode: string,
+  deviceId?: string | null,
 ): Promise<ServiceResult<{ invite_id?: string | null; status?: string }>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
@@ -1264,22 +1299,46 @@ export async function registerReferralInvite(
     return { status: 'error', data: null, message: 'Referral code is empty.' };
   }
 
-  const { data, error: rpcError } = await supabase.rpc('register_referral_invite', {
-    p_referral_code: cleaned,
-  });
+  const cleanDevice = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
 
-  if (rpcError) {
+  try {
+    let { data, error: rpcError } = await supabase.rpc('register_referral_invite', {
+      p_referral_code: cleaned,
+      p_device_id: cleanDevice,
+    });
+
+    if (
+      rpcError &&
+      /p_device_id|could not find the function|function .* does not exist/i.test(
+        rpcError.message ?? '',
+      )
+    ) {
+      const legacy = await supabase.rpc('register_referral_invite', {
+        p_referral_code: cleaned,
+      });
+      data = legacy.data;
+      rpcError = legacy.error;
+    }
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not apply referral code.'),
+      };
+    }
+
+    return {
+      status: 'success',
+      data: (data ?? { status: 'Under Review' }) as { invite_id?: string | null; status?: string },
+    };
+  } catch (err) {
     return {
       status: 'error',
       data: null,
-      message: formatDbError(rpcError, 'Could not apply referral code.'),
+      message: err instanceof Error ? err.message : 'Could not apply referral code.',
     };
   }
-
-  return {
-    status: 'success',
-    data: (data ?? { status: 'Under Review' }) as { invite_id?: string | null; status?: string },
-  };
 }
 
 export async function fetchMyReferralInvites(
@@ -1428,4 +1487,367 @@ export async function claimWelcomeVoucher(): Promise<
   }
 }
 
+export async function syncProfileLastDeviceId(
+  userId: string,
+  deviceId: string,
+): Promise<void> {
+  const { supabase } = requireClient();
+  if (!supabase || !userId || !deviceId.trim()) return;
+  try {
+    await supabase
+      .from('profiles')
+      .update({ last_device_id: deviceId.trim() })
+      .eq('id', userId);
+  } catch {
+    // Non-blocking best-effort sync (e.g. if column or RLS policy not yet added)
+  }
+}
 
+export async function fetchStoreMaintenanceSettings(): Promise<
+  ServiceResult<StoreMaintenanceSettings | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('store_maintenance_settings')
+      .select('id, is_paused, title, message, updated_at')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (dbError) {
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: null };
+      }
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(dbError, 'Could not load store maintenance status.'),
+      };
+    }
+
+    if (!data) return { status: 'success', data: null };
+    const row = data as Record<string, unknown>;
+    return {
+      status: 'success',
+      data: {
+        id: Number(row.id ?? 1),
+        is_paused: Boolean(row.is_paused),
+        title:
+          typeof row.title === 'string' && row.title.trim()
+            ? row.title.trim()
+            : 'Store Temporarily Paused',
+        message:
+          typeof row.message === 'string' && row.message.trim()
+            ? row.message.trim()
+            : 'We are currently restocking and upgrading our rewards catalog. Please check back shortly!',
+        updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not load store maintenance status.',
+    };
+  }
+}
+
+export async function fetchCoinsLedger(userId: string): Promise<ServiceResult<CoinsLedgerRow[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('coins_ledger')
+      .select('id, user_id, amount, prev_balance, new_balance, reason, type, ref_id, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (dbError) {
+      if (dbError.code === '42703' || /column/i.test(dbError.message ?? '')) {
+        const retry = await supabase
+          .from('coins_ledger')
+          .select('id, user_id, amount, prev_balance, new_balance, reason, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!retry.error) {
+          return {
+            status: 'success',
+            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) => ({
+              id: String(r.id),
+              user_id: String(r.user_id),
+              amount: Number(r.amount ?? 0) || 0,
+              prev_balance: Number(r.prev_balance ?? 0) || 0,
+              new_balance: Number(r.new_balance ?? 0) || 0,
+              reason: typeof r.reason === 'string' ? r.reason : 'Coins transaction',
+              created_at: String(r.created_at),
+            })),
+          };
+        }
+      }
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: [] };
+      }
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(dbError, 'Could not load coins history.'),
+      };
+    }
+
+    const rows: CoinsLedgerRow[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      user_id: String(r.user_id),
+      amount: Number(r.amount ?? 0) || 0,
+      prev_balance: Number(r.prev_balance ?? 0) || 0,
+      new_balance: Number(r.new_balance ?? 0) || 0,
+      reason: typeof r.reason === 'string' ? r.reason : 'Coins transaction',
+      type: typeof r.type === 'string' ? r.type : null,
+      ref_id: typeof r.ref_id === 'string' ? r.ref_id : null,
+      created_at: String(r.created_at),
+    }));
+    return { status: 'success', data: rows };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load coins history.',
+    };
+  }
+}
+
+export async function uploadReviewMedia(
+  userId: string,
+  file: File,
+): Promise<
+  ServiceResult<{ url: string; mediaType: ProductReviewMediaType; summary: string }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+
+  if (!isImage && !isVideo) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please select a photo (JPG/PNG/WebP) or short video (MP4/WebM/MOV).',
+    };
+  }
+
+  let uploadBlob: Blob = file;
+  let mimeType = file.type;
+  let fileName = '';
+  let summary = '';
+
+  if (isImage) {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: PRODUCT_MAX_DIMENSION,
+      });
+      uploadBlob = compressed.blob;
+      mimeType = compressed.mimeType;
+      fileName = compressed.fileName;
+      summary = `Photo compressed ${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)} (${compressed.formatLabel})`;
+    } catch (err) {
+      return {
+        status: 'error',
+        data: null,
+        message: err instanceof Error ? err.message : 'Photo compression failed.',
+      };
+    }
+  } else {
+    if (file.size > MAX_VIDEO_BYTES) {
+      return {
+        status: 'error',
+        data: null,
+        message: `Video is ${formatBytes(file.size)}, which exceeds the 15 MB limit.`,
+      };
+    }
+    const ext = file.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'mp4';
+    fileName = `review_video_${Date.now()}.${ext}`;
+    summary = `Video ready (${formatBytes(file.size)} / 15 MB max)`;
+  }
+
+  const path = `reviews/${userId}/${fileName}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, uploadBlob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    return {
+      status: 'error',
+      data: null,
+      message: uploadError.message.toLowerCase().includes('bucket')
+        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
+        : `Upload failed: ${uploadError.message}`,
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return {
+    status: 'success',
+    data: {
+      url: data.publicUrl,
+      mediaType: isVideo ? 'video' : 'photo',
+      summary,
+    },
+  };
+}
+
+export async function confirmOrderReceivedAndReview(params: {
+  orderId: string;
+  rating?: number | null;
+  comment?: string | null;
+  mediaUrl?: string | null;
+  mediaType?: ProductReviewMediaType | null;
+}): Promise<ServiceResult<{ order_id?: string; review_id?: string | null }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safeRating =
+    typeof params.rating === 'number' && params.rating >= 1 && params.rating <= 5
+      ? Math.round(params.rating)
+      : null;
+  const cleanComment = params.comment?.trim() ? params.comment.trim().slice(0, 600) : null;
+  const rawMedia = params.mediaUrl?.trim() ?? '';
+  const safeMediaUrl = rawMedia ? sanitizeExternalUrl(rawMedia) : null;
+  if (rawMedia && !safeMediaUrl) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Review media URL must start with http:// or https://.',
+    };
+  }
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('confirm_order_received_and_review', {
+      p_order_id: params.orderId,
+      p_rating: safeRating,
+      p_comment: cleanComment,
+      p_media_url: safeMediaUrl,
+      p_media_type: safeMediaUrl ? (params.mediaType ?? 'photo') : null,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not confirm order receipt.'),
+      };
+    }
+
+    return {
+      status: 'success',
+      data: (data ?? { order_id: params.orderId }) as { order_id?: string; review_id?: string | null },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not confirm order receipt.',
+    };
+  }
+}
+
+export async function fetchApprovedProductReviews(
+  productId: string,
+): Promise<ServiceResult<ProductReview[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('product_reviews')
+      .select(
+        'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, reviewer_name, created_at, reviewed_at',
+      )
+      .eq('product_id', productId)
+      .eq('status', 'Approved')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (dbError) {
+      if (dbError.code === '42703' || /reviewer_name/i.test(dbError.message ?? '')) {
+        const retry = await supabase
+          .from('product_reviews')
+          .select('id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at')
+          .eq('product_id', productId)
+          .eq('status', 'Approved')
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (!retry.error) {
+          return {
+            status: 'success',
+            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) => ({
+              id: String(r.id),
+              order_id: typeof r.order_id === 'string' ? r.order_id : null,
+              product_id: String(r.product_id),
+              user_id: String(r.user_id),
+              rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
+              comment: typeof r.comment === 'string' ? r.comment : '',
+              media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
+              media_type:
+                r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
+              status: 'Approved' as const,
+              reviewer_name: 'Verified Buyer',
+              created_at: String(r.created_at),
+              reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+            })),
+          };
+        }
+      }
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: [] };
+      }
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(dbError, 'Could not load product reviews.'),
+      };
+    }
+
+    const rows: ProductReview[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      order_id: typeof r.order_id === 'string' ? r.order_id : null,
+      product_id: String(r.product_id),
+      user_id: String(r.user_id),
+      rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
+      comment: typeof r.comment === 'string' ? r.comment : '',
+      media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
+      media_type: r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
+      status: 'Approved',
+      reviewer_name:
+        typeof r.reviewer_name === 'string' && r.reviewer_name.trim()
+          ? r.reviewer_name.trim()
+          : 'Verified Buyer',
+      created_at: String(r.created_at),
+      reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+    }));
+
+    return { status: 'success', data: rows };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load product reviews.',
+    };
+  }
+}

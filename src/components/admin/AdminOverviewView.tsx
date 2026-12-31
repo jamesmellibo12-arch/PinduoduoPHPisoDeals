@@ -8,9 +8,11 @@ export type AdminSection =
   | 'referrals'
   | 'products'
   | 'orders'
+  | 'reviews'
   | 'activities'
   | 'gift_codes'
   | 'welcome_voucher'
+  | 'maintenance'
   | 'banners'
   | 'popup'
   | 'audio'
@@ -161,11 +163,13 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
             [
               { id: 'products', label: 'Products & Stock' },
               { id: 'orders', label: 'Orders & Refunds' },
+              { id: 'reviews', label: 'Buyer Reviews' },
               { id: 'members', label: 'Members Wallet' },
               { id: 'activities', label: 'Activities Review' },
               { id: 'referrals', label: 'Referral Invites' },
               { id: 'gift_codes', label: 'Gift Codes (6)' },
               { id: 'welcome_voucher', label: 'Welcome Voucher' },
+              { id: 'maintenance', label: 'Store Maintenance / Pause' },
               { id: 'banners', label: 'Banners (5)' },
               { id: 'popup', label: 'Pop-Up Notice' },
               { id: 'audio', label: 'Background Music' },

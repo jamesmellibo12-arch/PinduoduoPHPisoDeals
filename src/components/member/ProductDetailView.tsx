@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -6,15 +6,20 @@ import {
   ChevronRight,
   Clock,
   MapPin,
+  Play,
   ShoppingBag,
+  Star,
   Truck,
   X,
 } from 'lucide-react';
 import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
+import { fetchApprovedProductReviews } from '../../services/memberService';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import {
   MAX_PRODUCT_IMAGES,
   PISO_DEAL_COINS_COST,
+  type ProductReview,
   type ProductVariant,
   type ProductWithDetails,
   type ShippingAddress,
@@ -79,8 +84,25 @@ export function ProductDetailView({
     createInitialCheckoutDraft(safeAddresses, profile),
   );
   const [completedOrder, setCompletedOrder] = useState<OrderSuccessData | null>(null);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [reviewLightbox, setReviewLightbox] = useState<{
+    url: string;
+    type: 'photo' | 'video';
+  } | null>(null);
 
   const touchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchApprovedProductReviews(product.id).then((res) => {
+      if (active && res.status === 'success') {
+        setReviews(res.data ?? []);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [product.id]);
 
   // Separate Back layers ensure hardware/browser Back steps:
   // variantSheet -> Product Detail -> Rewards tab, and checkout -> Product Detail -> Rewards tab
@@ -96,6 +118,7 @@ export function ProductDetailView({
   useBackNavigation(true, handleRootBack);
   useBackNavigation(step === 'checkout', () => setStep('detail'));
   useBackNavigation(variantSheetOpen, () => setVariantSheetOpen(false));
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
 
   // Always keep a valid variant selected when options exist, or safely null (displayed as "Default").
   const chosenVariant =
@@ -465,6 +488,98 @@ export function ProductDetailView({
                 : 'Authentic PINDUODUO PH reward item redeemed with your earned points. Tap Redeem below to proceed to your auto-filled shipping checkout.'}
             </p>
           </section>
+
+          {/* Verified Buyer Customer Reviews (Approved Only) */}
+          <section className="rounded-2xl border border-[#E9D3A1] bg-white p-4 space-y-3 card-featured-gold">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-display text-[14px] font-bold text-[#1A1615]">
+                  Customer Reviews ({reviews.length})
+                </p>
+                {reviews.length > 0 ? (
+                  <p className="text-[11px] font-semibold text-[#A97E2F] tabular-nums">
+                    {(
+                      reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+                    ).toFixed(1)}{' '}
+                    / 5.0 average rating
+                  </p>
+                ) : null}
+              </div>
+              <span className="rounded-full bg-[#EAF7F1] px-2.5 py-0.5 text-[10px] font-bold text-[#0F7B55]">
+                Verified Buyers
+              </span>
+            </div>
+
+            {reviews.length === 0 ? (
+              <p className="rounded-xl bg-[#FAF7F5] px-3.5 py-4 text-center text-[12px] text-[#827874]">
+                No verified buyer reviews yet. Be the first to review after receiving this item!
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F0EBE8]">
+                {reviews.map((review) => {
+                  const safeMedia = sanitizeExternalUrl(review.media_url);
+                  const mediaType = review.media_type === 'video' ? 'video' : 'photo';
+                  return (
+                    <article key={review.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[12px] font-bold text-[#1A1615] truncate">
+                          {review.reviewer_name || 'Verified Buyer'}
+                        </p>
+                        <span className="shrink-0 text-[10px] text-[#8D827E] tabular-nums">
+                          {new Date(review.created_at).toLocaleDateString('en-PH', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-0.5" aria-label={`${review.rating} out of 5 stars`}>
+                        {Array.from({ length: 5 }, (_, idx) => (
+                          <Star
+                            key={idx}
+                            className={`h-3.5 w-3.5 ${
+                              idx < review.rating
+                                ? 'fill-[#D4AF37] text-[#D4AF37]'
+                                : 'text-[#DDD6D2]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      {review.comment ? (
+                        <p className="whitespace-pre-line text-[12px] leading-relaxed text-[#4E4542]">
+                          {review.comment}
+                        </p>
+                      ) : null}
+
+                      {safeMedia ? (
+                        <button
+                          type="button"
+                          onClick={() => setReviewLightbox({ url: safeMedia, type: mediaType })}
+                          className="mt-1 inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F5F1EE] cursor-pointer"
+                        >
+                          {mediaType === 'video' ? (
+                            <div className="flex flex-col items-center justify-center text-[#7A0918]">
+                              <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                              <span className="text-[9px] font-bold">Video</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={safeMedia}
+                              alt="Buyer review photo"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </button>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       </main>
 
@@ -658,6 +773,40 @@ export function ProductDetailView({
               </button>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {reviewLightbox ? (
+        <div
+          className="fixed inset-0 z-[60] mx-auto flex w-full max-w-[430px] flex-col items-center justify-center bg-black/90 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review media preview"
+        >
+          <button
+            type="button"
+            onClick={() => setReviewLightbox(null)}
+            aria-label="Close preview"
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {reviewLightbox.type === 'video' ? (
+            <video
+              src={reviewLightbox.url}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[80dvh] w-full rounded-2xl bg-black"
+            />
+          ) : (
+            <img
+              src={reviewLightbox.url}
+              alt="Buyer review attachment"
+              referrerPolicy="no-referrer"
+              className="max-h-[80dvh] w-auto max-w-full rounded-2xl object-contain"
+            />
+          )}
         </div>
       ) : null}
     </div>

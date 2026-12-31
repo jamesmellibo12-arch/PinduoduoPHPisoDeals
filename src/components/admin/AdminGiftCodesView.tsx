@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
+  Clock,
   Copy,
   PauseCircle,
   Pencil,
@@ -28,10 +29,59 @@ interface AdminGiftCodesViewProps {
   onChanged: () => Promise<void>;
 }
 
-function getTicketStatus(gc: GiftCode): 'Active' | 'Full' | 'Paused' {
+function isGiftCodeExpired(gc: GiftCode, nowMs: number): boolean {
+  if (!gc.expires_at) return false;
+  const t = new Date(gc.expires_at).getTime();
+  return Number.isFinite(t) && nowMs > t;
+}
+
+function getTicketStatus(gc: GiftCode, nowMs: number): 'Active' | 'Full' | 'Paused' | 'Expired' {
+  if (isGiftCodeExpired(gc, nowMs)) return 'Expired';
   if (!gc.is_active) return 'Paused';
   if (gc.claimed_count >= gc.max_claims) return 'Full';
   return 'Active';
+}
+
+function isoToLocalInputValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function localInputValueToIso(val: string): string | null {
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+function formatExpiryBadgeText(expiresAt: string, nowMs: number): string {
+  const targetMs = new Date(expiresAt).getTime();
+  if (!Number.isFinite(targetMs)) return 'Invalid date';
+  if (nowMs >= targetMs) {
+    return `Expired ${new Date(targetMs).toLocaleString('en-PH', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })}`;
+  }
+  const diffMin = Math.floor((targetMs - nowMs) / 60000);
+  if (diffMin < 60) return `Expires in ${Math.max(1, diffMin)}m`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `Expires in ${diffHours}h ${diffMin % 60}m`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays <= 7) return `Expires in ${diffDays}d ${diffHours % 24}h`;
+  return `Expires ${new Date(targetMs).toLocaleString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })}`;
 }
 
 function copyTextSafe(text: string): Promise<boolean> {
@@ -73,7 +123,9 @@ export function AdminGiftCodesView({
   const [codeInput, setCodeInput] = useState('');
   const [pointsInput, setPointsInput] = useState('50');
   const [maxClaimsInput, setMaxClaimsInput] = useState('25');
+  const [expiresAtInput, setExpiresAtInput] = useState('');
   const [isActiveInput, setIsActiveInput] = useState(!slotsFull);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -84,11 +136,17 @@ export function AdminGiftCodesView({
     message: string;
   } | null>(null);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const resetForm = () => {
     setEditing(null);
     setCodeInput('');
     setPointsInput('50');
     setMaxClaimsInput('25');
+    setExpiresAtInput('');
     setIsActiveInput(activeCount < MAX_ACTIVE_GIFT_CODES);
   };
 
@@ -97,6 +155,7 @@ export function AdminGiftCodesView({
     setCodeInput(gc.code);
     setPointsInput(String(gc.points_reward));
     setMaxClaimsInput(String(gc.max_claims));
+    setExpiresAtInput(isoToLocalInputValue(gc.expires_at));
     setIsActiveInput(gc.is_active);
     setFeedback(null);
     try {
@@ -133,6 +192,7 @@ export function AdminGiftCodesView({
       return;
     }
 
+    const expiresAtIso = localInputValueToIso(expiresAtInput);
     setSaving(true);
     try {
       if (editing) {
@@ -145,6 +205,7 @@ export function AdminGiftCodesView({
           claimed_count: editing.claimed_count,
           is_active: isActiveInput,
           was_active: editing.is_active,
+          expires_at: expiresAtIso,
           currentActiveCount: activeCount,
         });
         if (res.status !== 'success' || !res.data) {
@@ -167,6 +228,7 @@ export function AdminGiftCodesView({
           points_reward: pointsReward,
           max_claims: maxClaims,
           is_active: isActiveInput,
+          expires_at: expiresAtIso,
           currentActiveCount: activeCount,
         });
         if (res.status !== 'success' || !res.data) {
@@ -183,6 +245,7 @@ export function AdminGiftCodesView({
         setCodeInput('');
         setPointsInput('50');
         setMaxClaimsInput('25');
+        setExpiresAtInput('');
         setIsActiveInput(activeCount + (res.data.is_active ? 1 : 0) < MAX_ACTIVE_GIFT_CODES);
         await onChanged();
       }
@@ -417,6 +480,37 @@ export function AdminGiftCodesView({
           </div>
         </div>
 
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label
+              htmlFor="admin-gift-expires-input"
+              className="text-[12px] font-semibold text-[#4C4340]"
+            >
+              Auto-Expire Date / Time{' '}
+              <span className="font-normal text-[#827874]">(optional)</span>
+            </label>
+            {expiresAtInput ? (
+              <button
+                type="button"
+                onClick={() => setExpiresAtInput('')}
+                className="text-[11px] font-semibold text-[#B8142C] hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+          <input
+            id="admin-gift-expires-input"
+            type="datetime-local"
+            value={expiresAtInput}
+            onChange={(e) => setExpiresAtInput(e.target.value)}
+            className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-[#FFFDF9] px-3 text-[13px] font-medium text-[#1A1615] tabular-nums focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+          />
+          <p className="mt-1 text-[11px] text-[#827874]">
+            Leave blank for no expiry. Code shows as Expired automatically after this time.
+          </p>
+        </div>
+
         <label
           className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
             canEnableInForm || !isActiveInput
@@ -481,7 +575,8 @@ export function AdminGiftCodesView({
         ) : (
           <div className="space-y-3">
             {giftCodes.map((gc) => {
-              const status = getTicketStatus(gc);
+              const expired = isGiftCodeExpired(gc, nowMs);
+              const status = getTicketStatus(gc, nowMs);
               const pct =
                 gc.max_claims > 0
                   ? Math.min(100, Math.round((gc.claimed_count / gc.max_claims) * 100))
@@ -490,11 +585,13 @@ export function AdminGiftCodesView({
               const isBusy = busyId === gc.id;
 
               const statusPillClass =
-                status === 'Active'
-                  ? 'border-[#B6E2C8] bg-[#ECFDF3] text-[#146C43]'
-                  : status === 'Full'
-                    ? 'border-[#E9D3A1] bg-[#FAF0DA] text-[#8A5A12]'
-                    : 'border-[#DDD6D2] bg-[#F5F2EF] text-[#5E5552]';
+                status === 'Expired'
+                  ? 'border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
+                  : status === 'Active'
+                    ? 'border-[#B6E2C8] bg-[#ECFDF3] text-[#146C43]'
+                    : status === 'Full'
+                      ? 'border-[#E9D3A1] bg-[#FAF0DA] text-[#8A5A12]'
+                      : 'border-[#DDD6D2] bg-[#F5F2EF] text-[#5E5552]';
 
               return (
                 <article
@@ -550,12 +647,26 @@ export function AdminGiftCodesView({
 
                   {/* Body: Status, Live Progress Bar & Actions */}
                   <div className="bg-[#FFFDF9] px-4 py-3 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusPillClass}`}
-                      >
-                        {status}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusPillClass}`}
+                        >
+                          {status}
+                        </span>
+                        {gc.expires_at ? (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              expired
+                                ? 'border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
+                                : 'border-[#E9D3A1] bg-[#FFF8E8] text-[#8A5A12]'
+                            }`}
+                          >
+                            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{formatExpiryBadgeText(gc.expires_at, nowMs)}</span>
+                          </span>
+                        ) : null}
+                      </div>
                       <span className="text-[12px] font-semibold text-[#4C4340] tabular-nums">
                         {gc.claimed_count} / {gc.max_claims} claimed
                       </span>

@@ -5,7 +5,11 @@ import { StatusNotice } from '../components/StatusNotice';
 import { normalizePhilippinePhone } from '../config/phoneAuth';
 import { getSupabaseConfig } from '../lib/supabase/config';
 import { registerMemberAccount } from '../services/authService';
-import { registerReferralInvite } from '../services/memberService';
+import {
+  registerReferralInvite,
+  syncProfileLastDeviceId,
+} from '../services/memberService';
+import { getOrCreateDeviceId } from '../utils/deviceId';
 import { WELCOME_VOUCHER_POPUP_KEY } from '../components/member/WelcomeVoucherCard';
 import { type AppRoute, type UserProfile } from '../types/domain';
 
@@ -97,10 +101,12 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
       }
 
       if (result.data?.profile) {
+        const deviceId = getOrCreateDeviceId();
+        void syncProfileLastDeviceId(result.data.profile.id, deviceId);
         const cleanedRef = referralCode.trim().toUpperCase();
         if (cleanedRef) {
           try {
-            await registerReferralInvite(cleanedRef);
+            await registerReferralInvite(cleanedRef, deviceId);
           } catch {
             // Do not block signup if referral RPC isn't enabled yet
           }

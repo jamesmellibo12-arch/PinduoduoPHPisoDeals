@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, RefreshCw, UserPlus, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RefreshCw, UserPlus, XCircle } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
 import { formatPhoneDisplay } from '../../config/phoneAuth';
@@ -159,6 +159,23 @@ export function AdminReferralsView({ profiles, onChanged }: AdminReferralsViewPr
                   </span>
                 </div>
 
+                {invite.same_device_flag || invite.no_activity_flag ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {invite.same_device_flag ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#F2B8BF] bg-[#FDF2F3] px-2.5 py-0.5 text-[11px] font-bold text-[#B8142C]">
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>Same Device</span>
+                      </span>
+                    ) : null}
+                    {invite.no_activity_flag ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#F0D395] bg-[#FEF6E2] px-2.5 py-0.5 text-[11px] font-bold text-[#9A5B06]">
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>No Check-In / Activity Yet</span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <div className="flex items-end gap-2">
                   <label className="w-28 shrink-0">
                     <span className="mb-1 block text-[11px] font-semibold text-[#5E5552]">
@@ -220,6 +237,20 @@ export function AdminReferralsView({ profiles, onChanged }: AdminReferralsViewPr
                     Code: <span className="font-mono">{invite.referral_code}</span>
                     {invite.status === 'Approved' ? ` · +${invite.bonus_points_awarded} pts` : ''}
                   </p>
+                  {invite.same_device_flag || invite.no_activity_flag ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {invite.same_device_flag ? (
+                        <span className="rounded-full bg-[#FDF2F3] px-2 py-0.5 text-[9px] font-bold text-[#B8142C]">
+                          Same Device
+                        </span>
+                      ) : null}
+                      {invite.no_activity_flag ? (
+                        <span className="rounded-full bg-[#FEF6E2] px-2 py-0.5 text-[9px] font-bold text-[#9A5B06]">
+                          No Check-In / Activity Yet
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 <span
                   className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${

@@ -8,7 +8,9 @@ import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
 } from '../../config/leadership';
+import { CoinsHistoryList } from './CoinsHistoryList';
 import {
+  type CoinsLedgerRow,
   type LeaderboardEntry,
   type MembershipRank,
   type MyLeaderboardRank,
@@ -20,6 +22,7 @@ interface PointsAndRanksViewProps {
   lifetimePoints: number;
   ranks: MembershipRank[];
   ledger: PointsLedgerRow[];
+  coinsLedger?: CoinsLedgerRow[];
   leaderboard: LeaderboardEntry[];
   myRank: MyLeaderboardRank | null;
   loading: boolean;
@@ -32,13 +35,14 @@ export function PointsAndRanksView({
   lifetimePoints,
   ranks,
   ledger,
+  coinsLedger = [],
   leaderboard,
   myRank,
   loading,
   leaderboardRefreshNonce,
   onRefreshLeaderboard,
 }: PointsAndRanksViewProps) {
-  const [subTab, setSubTab] = useState<'ledger' | 'ranks' | 'leaderboard'>('ledger');
+  const [subTab, setSubTab] = useState<'ledger' | 'coins' | 'ranks' | 'leaderboard'>('ledger');
   const [selectedMember, setSelectedMember] = useState<{
     userId: string;
     name: string;
@@ -87,11 +91,12 @@ export function PointsAndRanksView({
         <div
           role="tablist"
           aria-label="Points views"
-          className="inline-flex w-full items-center gap-1 rounded-xl border border-[#E9DFD5] bg-[#FAF4EB] p-1"
+          className="inline-flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-[#E9DFD5] bg-[#FAF4EB] p-1"
         >
           {(
             [
-              { id: 'ledger', label: 'History' },
+              { id: 'ledger', label: 'Points History' },
+              { id: 'coins', label: 'Coins History' },
               { id: 'ranks', label: 'Ranks' },
               { id: 'leaderboard', label: 'Top 5' },
             ] as const
@@ -102,7 +107,7 @@ export function PointsAndRanksView({
               role="tab"
               aria-selected={subTab === t.id}
               onClick={() => setSubTab(t.id)}
-              className={`press-tactile min-h-[36px] rounded-lg px-3.5 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`press-tactile min-h-[36px] flex-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 subTab === t.id
                   ? 'bg-[#B8142C] text-white'
                   : 'text-[#5E5552] hover:bg-white hover:text-[#1A1615]'
@@ -177,6 +182,18 @@ export function PointsAndRanksView({
               </tbody>
             </table>
           </div>
+        </div>
+      ) : null}
+
+      {subTab === 'coins' ? (
+        <div className="overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold">
+          <div className="border-b border-[#EFE6DC] bg-[#FFFBF2] px-4 py-3">
+            <p className="font-display text-[14px] font-bold text-[#7A4D05]">Coins History</p>
+            <p className="text-[11px] text-[#8E6514]">
+              Welcome bonuses, ₱40 Piso Deal deductions, and Coin refunds
+            </p>
+          </div>
+          <CoinsHistoryList rows={coinsLedger} loading={loading} />
         </div>
       ) : null}
 

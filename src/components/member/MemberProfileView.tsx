@@ -24,11 +24,20 @@ import {
   fetchFreshProfileRow,
   saveShippingAddress,
 } from '../../services/memberService';
-import { type ShippingAddress, type UserProfile } from '../../types/domain';
+import { CoinsHistoryList } from './CoinsHistoryList';
+import {
+  type CoinsLedgerRow,
+  type PointsLedgerRow,
+  type ShippingAddress,
+  type UserProfile,
+} from '../../types/domain';
 
 interface MemberProfileViewProps {
   profile: UserProfile;
   addresses: ShippingAddress[];
+  ledger?: PointsLedgerRow[];
+  coinsLedger?: CoinsLedgerRow[];
+  loadingLedger?: boolean;
   onProfileSynced: (profile: UserProfile) => void;
   onProfileUpdated: (profile: UserProfile) => void;
   onAddressesChanged: () => Promise<void>;
@@ -53,6 +62,9 @@ const EMPTY_ADDRESS = {
 export function MemberProfileView({
   profile,
   addresses,
+  ledger = [],
+  coinsLedger = [],
+  loadingLedger = false,
   onProfileSynced,
   onProfileUpdated,
   onAddressesChanged,
@@ -66,6 +78,7 @@ export function MemberProfileView({
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
+  const [walletTab, setWalletTab] = useState<'points' | 'coins'>('points');
 
   useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false));
 
@@ -266,6 +279,97 @@ export function MemberProfileView({
           <p className="mt-1 text-[10px] text-[#7A5416]/90">₱40 Piso Deals (40 Coins)</p>
         </div>
       </div>
+
+      {/* Compact Wallet History (Points History & Coins History) */}
+      <section className="overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold">
+        <div className="flex flex-col gap-2.5 border-b border-[#EFE6DC] px-4 py-3">
+          <h3 className="font-display text-[14px] font-bold text-[#1A1615]">Wallet History</h3>
+          <div
+            role="tablist"
+            aria-label="Wallet history"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-[#E9DFD5] bg-[#FAF4EB] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={walletTab === 'points'}
+              onClick={() => setWalletTab('points')}
+              className={`min-h-[36px] rounded-lg px-2 text-[12px] font-semibold transition-colors cursor-pointer ${
+                walletTab === 'points'
+                  ? 'bg-[#B8142C] text-white'
+                  : 'text-[#5E5552] hover:bg-white hover:text-[#1A1615]'
+              }`}
+            >
+              Points History
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={walletTab === 'coins'}
+              onClick={() => setWalletTab('coins')}
+              className={`min-h-[36px] rounded-lg px-2 text-[12px] font-semibold transition-colors cursor-pointer ${
+                walletTab === 'coins'
+                  ? 'bg-[#B8142C] text-white'
+                  : 'text-[#5E5552] hover:bg-white hover:text-[#1A1615]'
+              }`}
+            >
+              Coins History
+            </button>
+          </div>
+        </div>
+
+        <div className="max-h-[300px] overflow-y-auto overscroll-y-contain">
+          {walletTab === 'points' ? (
+            loadingLedger ? (
+              <div className="px-4 py-7 text-center text-[13px] text-[#827874]">
+                Loading points history…
+              </div>
+            ) : ledger.length === 0 ? (
+              <p className="px-4 py-7 text-center text-[12px] text-[#827874]">
+                No points transactions yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F0EBE8]">
+                {ledger.slice(0, 30).map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#FAF9F8]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-semibold text-[#1A1615] leading-snug">
+                        {row.reason}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#7A6F6B] tabular-nums">
+                        {row.prev_balance.toLocaleString()} → {row.new_balance.toLocaleString()} pts
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#9A908C] tabular-nums">
+                        {new Date(row.created_at).toLocaleString('en-PH', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 font-display text-[13px] font-extrabold tabular-nums whitespace-nowrap ${
+                        row.amount >= 0 ? 'text-[#1F7A5A]' : 'text-[#B8142C]'
+                      }`}
+                    >
+                      {row.amount >= 0
+                        ? `+${row.amount.toLocaleString()} pts`
+                        : `${row.amount.toLocaleString()} pts`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <CoinsHistoryList rows={coinsLedger} loading={loadingLedger} compact />
+          )}
+        </div>
+      </section>
 
       {avatarNotice ? (
         <div

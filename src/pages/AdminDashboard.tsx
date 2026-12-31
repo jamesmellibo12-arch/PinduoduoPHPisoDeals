@@ -17,11 +17,13 @@ import {
   ScrollText,
   ShieldCheck,
   Sparkles,
+  Star,
   Tag,
   Ticket,
   User,
   UserPlus,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { AvatarDisplay } from '../components/AvatarDisplay';
 import { FreedomChatView } from '../components/FreedomChatView';
@@ -32,6 +34,7 @@ import { StatusNotice } from '../components/StatusNotice';
 import { AdminActivitiesView } from '../components/admin/AdminActivitiesView';
 import { AdminAudioSettingsView } from '../components/admin/AdminAudioSettingsView';
 import { AdminGiftCodesView } from '../components/admin/AdminGiftCodesView';
+import { AdminMaintenanceView } from '../components/admin/AdminMaintenanceView';
 import { AdminMembersView } from '../components/admin/AdminMembersView';
 import { AdminOrdersView } from '../components/admin/AdminOrdersView';
 import { AdminPopupAnnouncementView } from '../components/admin/AdminPopupAnnouncementView';
@@ -41,6 +44,7 @@ import {
 } from '../components/admin/AdminOverviewView';
 import { AdminProductsView } from '../components/admin/AdminProductsView';
 import { AdminReferralsView } from '../components/admin/AdminReferralsView';
+import { AdminReviewsView } from '../components/admin/AdminReviewsView';
 import { AdminWelcomeVoucherView } from '../components/admin/AdminWelcomeVoucherView';
 import {
   AdminAnnouncementsView,
@@ -84,9 +88,11 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'referrals', label: 'Referrals', icon: UserPlus },
   { id: 'products', label: 'Products & Stock', icon: Tag },
   { id: 'orders', label: 'Orders', icon: Package },
+  { id: 'reviews', label: 'Buyer Reviews', icon: Star },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
   { id: 'gift_codes', label: 'Gift Codes', icon: Ticket },
   { id: 'welcome_voucher', label: 'Welcome Voucher', icon: Gift },
+  { id: 'maintenance', label: 'Store Maintenance / Pause', icon: Wrench },
   { id: 'popup', label: 'Pop-Up Announcement', icon: Sparkles },
   { id: 'audio', label: 'Background Music', icon: Music },
   { id: 'banners', label: '5-Slot Banners', icon: ImageIcon },
@@ -132,6 +138,11 @@ const ADMIN_HEADER_COPY: Record<
     title: 'Orders',
     subtitle: 'Update order statuses across all 11 delivery steps, couriers, and refunds.',
   },
+  reviews: {
+    eyebrow: 'BUYER FEEDBACK',
+    title: 'Buyer Reviews',
+    subtitle: 'Approve or reject verified buyer ratings, comments, photos, and videos.',
+  },
   activities: {
     eyebrow: 'TASK MANAGEMENT',
     title: 'Activities',
@@ -146,6 +157,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'NEW MEMBER BONUS',
     title: 'Welcome Voucher',
     subtitle: 'Edit the one-time Welcome Bonus Points & Coins voucher shown to unclaimed members.',
+  },
+  maintenance: {
+    eyebrow: 'STORE AVAILABILITY',
+    title: 'Store Maintenance / Pause',
+    subtitle: 'Pause member access with a custom message while restocking; Admin stays open.',
   },
   popup: {
     eyebrow: 'FESTIVE GREETING',
@@ -492,6 +508,15 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
             <AdminOrdersView orders={bundle?.orders ?? []} onChanged={loadData} />
           ) : null}
 
+          {section === 'reviews' ? (
+            <AdminReviewsView
+              adminId={profile.id}
+              profiles={bundle?.profiles ?? []}
+              products={bundle?.products ?? []}
+              onChanged={loadData}
+            />
+          ) : null}
+
           {section === 'activities' ? (
             <AdminActivitiesView
               adminId={profile.id}
@@ -511,6 +536,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
 
           {section === 'welcome_voucher' ? (
             <AdminWelcomeVoucherView adminId={profile.id} />
+          ) : null}
+
+          {section === 'maintenance' ? (
+            <AdminMaintenanceView adminId={profile.id} />
           ) : null}
 
           {section === 'popup' ? <AdminPopupAnnouncementView adminId={profile.id} /> : null}

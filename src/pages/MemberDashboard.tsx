@@ -36,6 +36,7 @@ import { NotificationsSheet } from '../components/member/NotificationsSheet';
 import { OrdersView } from '../components/member/OrdersView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
+import { StorePausedScreen } from '../components/member/StorePausedScreen';
 import {
   WELCOME_VOUCHER_POPUP_KEY,
   WelcomeVoucherPopupModal,
@@ -55,6 +56,7 @@ import {
   claimWelcomeVoucher,
   fetchActivitiesAndSubmissions,
   fetchBanners,
+  fetchCoinsLedger,
   fetchDailyVerse,
   fetchLeaderboardTop5,
   fetchMembershipRanks,
@@ -65,16 +67,20 @@ import {
   fetchPointsLedger,
   fetchProductsWithDetails,
   fetchShippingAddresses,
+  fetchStoreMaintenanceSettings,
   fetchTodayCheckIn,
   fetchWelcomeVoucherSettings,
   markAllNotificationsRead,
   markNotificationRead,
   performDailyCheckIn,
+  syncProfileLastDeviceId,
 } from '../services/memberService';
+import { getOrCreateDeviceId } from '../utils/deviceId';
 import {
   type Activity,
   type ActivitySubmission,
   type BannerSlot,
+  type CoinsLedgerRow,
   type DailyCheckInRow,
   type DailyVerse,
   type LeaderboardEntry,
@@ -86,6 +92,7 @@ import {
   type ProductWithDetails,
   type ReferralInvite,
   type ShippingAddress,
+  type StoreMaintenanceSettings,
   type UserProfile,
   type WelcomeVoucherSettings,
 } from '../types/domain';
@@ -230,6 +237,7 @@ export function MemberDashboard({
   const [products, setProducts] = useState<ProductWithDetails[]>([]);
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [ledger, setLedger] = useState<PointsLedgerRow[]>([]);
+  const [coinsLedger, setCoinsLedger] = useState<CoinsLedgerRow[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myRank, setMyRank] = useState<MyLeaderboardRank | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -239,6 +247,7 @@ export function MemberDashboard({
   const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
   const [dailyVerse, setDailyVerse] = useState<DailyVerse | null>(null);
   const [welcomeVoucher, setWelcomeVoucher] = useState<WelcomeVoucherSettings | null>(null);
+  const [maintenance, setMaintenance] = useState<StoreMaintenanceSettings | null>(null);
   const [voucherPopupOpen, setVoucherPopupOpen] = useState(false);
   const [claimingVoucher, setClaimingVoucher] = useState(false);
   const [voucherError, setVoucherError] = useState<string | null>(null);
@@ -299,6 +308,7 @@ export function MemberDashboard({
         productsRes,
         ordersRes,
         ledgerRes,
+        coinsLedgerRes,
         lbRes,
         myRankRes,
         actRes,
@@ -307,6 +317,7 @@ export function MemberDashboard({
         addrRes,
         verseRes,
         voucherRes,
+        maintenanceRes,
       ] = await Promise.all([
         fetchVerifiedProfile(profile.id),
         fetchBanners(),
@@ -315,6 +326,7 @@ export function MemberDashboard({
         fetchProductsWithDetails(),
         fetchMyOrders(profile.id),
         fetchPointsLedger(profile.id),
+        fetchCoinsLedger(profile.id),
         fetchLeaderboardTop5(),
         fetchMyLeaderboardRank(),
         fetchActivitiesAndSubmissions(profile.id),
@@ -323,6 +335,7 @@ export function MemberDashboard({
         fetchShippingAddresses(profile.id),
         fetchDailyVerse(),
         fetchWelcomeVoucherSettings(),
+        fetchStoreMaintenanceSettings(),
       ]);
 
       const resolvedProfile =
@@ -337,6 +350,7 @@ export function MemberDashboard({
       setProducts(productsRes.data ?? []);
       setOrders(ordersRes.data ?? []);
       setLedger(ledgerRes.data ?? []);
+      setCoinsLedger(coinsLedgerRes.data ?? []);
       setLeaderboard(lbRes.data ?? []);
       setMyRank(myRankRes.status === 'success' ? myRankRes.data : null);
       setActivities(actRes.data?.activities ?? []);
@@ -359,6 +373,7 @@ export function MemberDashboard({
       setDailyVerse(verseRes.data ?? null);
       const loadedVoucher = voucherRes.data ?? null;
       setWelcomeVoucher(loadedVoucher);
+      setMaintenance(maintenanceRes.data ?? null);
 
       // Show post-registration surprise pop-up once if enabled & not yet claimed
       try {
@@ -409,7 +424,8 @@ export function MemberDashboard({
 
   useEffect(() => {
     void loadMemberData();
-  }, [loadMemberData]);
+    void syncProfileLastDeviceId(profile.id, getOrCreateDeviceId());
+  }, [loadMemberData, profile.id]);
 
   // Always re-fetch fresh profile & leaderboard when switching back to Home, Points & Ranks, or Profile
   useEffect(() => {
@@ -682,6 +698,17 @@ export function MemberDashboard({
 
   const currentTitle =
     DESKTOP_NAV.find((i) => i.id === activeTab)?.label ?? 'Home';
+
+  if (maintenance?.is_paused === true) {
+    return (
+      <StorePausedScreen
+        settings={maintenance}
+        refreshing={loading}
+        onRefresh={loadMemberData}
+        onLogout={onLogout}
+      />
+    );
+  }
 
   return (
     <div className="min-h-dvh w-full overflow-x-clip app-canvas-texture text-[#1A1615] flex flex-col">
@@ -1138,6 +1165,7 @@ export function MemberDashboard({
 
           {activeTab === 'orders' ? (
             <OrdersView
+              userId={profile.id}
               orders={orders}
               products={products}
               loading={loading}
@@ -1163,6 +1191,7 @@ export function MemberDashboard({
               lifetimePoints={profile.lifetime_points}
               ranks={ranks}
               ledger={ledger}
+              coinsLedger={coinsLedger}
               leaderboard={leaderboard}
               myRank={myRank}
               loading={loading}
@@ -1175,6 +1204,9 @@ export function MemberDashboard({
             <MemberProfileView
               profile={profile}
               addresses={addresses}
+              ledger={ledger}
+              coinsLedger={coinsLedger}
+              loadingLedger={loading}
               onProfileSynced={onProfileChange}
               onProfileUpdated={(updated) => {
                 onProfileChange(updated);

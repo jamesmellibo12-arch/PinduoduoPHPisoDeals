@@ -33,6 +33,7 @@ export interface UserProfile {
   avatar_preset?: string | null;
   bio?: string | null;
   favorite_verse?: string | null;
+  last_device_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -263,6 +264,7 @@ export interface Order {
   updated_at: string;
   cancelled_at: string | null;
   delivered_at: string | null;
+  order_received_at?: string | null;
 }
 
 export interface OrderWithItems extends Order {
@@ -420,6 +422,7 @@ export interface GiftCode {
   max_claims: number;
   claimed_count: number;
   is_active: boolean;
+  expires_at?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -482,6 +485,10 @@ export interface AdminReferralInviteRow extends ReferralInvite {
   referrer_phone: string | null;
   invited_name: string;
   invited_phone: string | null;
+  same_device_flag?: boolean;
+  no_activity_flag?: boolean;
+  invited_device_id?: string | null;
+  referrer_device_id?: string | null;
 }
 
 export interface WelcomeVoucherSettings {
@@ -502,3 +509,41 @@ export interface WelcomeVoucherClaimResult {
   already_claimed?: boolean;
 }
 
+export interface StoreMaintenanceSettings {
+  id: number;
+  is_paused: boolean;
+  title: string;
+  message: string;
+  updated_at?: string;
+}
+
+export interface CoinsLedgerRow {
+  id: string;
+  user_id: string;
+  amount: number;
+  prev_balance: number;
+  new_balance: number;
+  reason: string;
+  type?: string | null;
+  ref_id?: string | null;
+  created_at: string;
+}
+
+export type ProductReviewStatus = 'Pending' | 'Approved' | 'Rejected';
+export type ProductReviewMediaType = 'photo' | 'video';
+
+export interface ProductReview {
+  id: string;
+  order_id: string | null;
+  product_id: string;
+  user_id: string;
+  rating: number;
+  comment: string;
+  media_url: string | null;
+  media_type: ProductReviewMediaType | null;
+  status: ProductReviewStatus;
+  reviewer_name?: string;
+  product_name?: string;
+  created_at: string;
+  reviewed_at?: string | null;
+}
