@@ -13,6 +13,6 @@ export const BRAND_CONFIG = {
   /**
    * Canonical local path to the official PINDUODUO PH logo asset.
    */
-  officialLogoUrl: '/assets/pinduoduo-logo.png' as string | null,
+  officialLogoUrl: '/assets/pinduoduo-logo.png?v=2' as string | null,
   editorialPanelImage: '/src/assets/images/piso_deals_editorial_1798613387634.jpg',
 } as const;

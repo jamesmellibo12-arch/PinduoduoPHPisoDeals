@@ -11,13 +11,13 @@
   "background_color": "#FAF0E4",
   "icons": [
     {
-      "src": "/assets/pinduoduo-logo.png",
+      "src": "/assets/pinduoduo-logo.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/pinduoduo-logo.png",
+      "src": "/assets/pinduoduo-logo.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

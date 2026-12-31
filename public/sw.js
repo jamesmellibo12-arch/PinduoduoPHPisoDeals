@@ -10,7 +10,7 @@
  * - Immediately activates new versions via skipWaiting() + clients.claim().
  */
 
-const CACHE_NAME = 'pdd-ph-runtime-v1';
+const CACHE_NAME = 'pdd-ph-runtime-v2';
 
 function isBypassedRequest(url, request) {
   if (request.method !== 'GET') return true;

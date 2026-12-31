@@ -79,20 +79,20 @@ export function SplashScreen({ onComplete, durationMs = 5000 }: SplashScreenProp
 
       {/* Soft centered radial gold halo glow behind the logo medallion */}
       <div
-        className="pointer-events-none absolute h-88 w-88 rounded-full"
+        className="pointer-events-none absolute h-96 w-96 rounded-full"
         style={{
           background:
-            'radial-gradient(circle, rgba(255, 226, 138, 0.28) 0%, rgba(245, 179, 1, 0.12) 40%, transparent 72%)',
+            'radial-gradient(circle, rgba(255, 226, 138, 0.30) 0%, rgba(245, 179, 1, 0.14) 42%, transparent 72%)',
         }}
         aria-hidden="true"
       />
 
       {/* Centered Logo Medallion — animations run strictly on outer ring siblings, never scaling/blurring the img */}
       <div className="relative z-10 flex flex-col items-center text-center max-w-sm">
-        <div className="relative flex h-44 w-44 items-center justify-center">
+        <div className="relative flex h-56 w-56 items-center justify-center">
           {/* Gentle expanding outer pulse ring */}
           <div
-            className="splash-pulse-ring pointer-events-none absolute -inset-3 rounded-full border border-[#FFE28A]/55"
+            className="splash-pulse-ring pointer-events-none absolute -inset-5 rounded-full border border-[#FFE28A]/55"
             aria-hidden="true"
           />
 
@@ -114,14 +114,14 @@ export function SplashScreen({ onComplete, durationMs = 5000 }: SplashScreenProp
             aria-hidden="true"
           />
 
-          {/* Static, crisp circular ivory logo medallion */}
-          <div className="relative z-10 flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border-2 border-[#F5B301] bg-[#FFFDF9] p-1 shadow-[0_0_36px_rgba(245,179,1,0.42)]">
+          {/* Static, crisp circular logo medallion (176px x 176px) */}
+          <div className="relative z-10 flex h-44 w-44 items-center justify-center overflow-hidden rounded-full border-2 border-[#F5B301] bg-white p-0.5 shadow-[0_0_40px_rgba(245,179,1,0.45)]">
             {BRAND_CONFIG.officialLogoUrl ? (
               <img
                 src={BRAND_CONFIG.officialLogoUrl}
                 alt={BRAND_CONFIG.fullName}
-                width={144}
-                height={144}
+                width={176}
+                height={176}
                 decoding="sync"
                 loading="eager"
                 className="h-full w-full object-contain"
