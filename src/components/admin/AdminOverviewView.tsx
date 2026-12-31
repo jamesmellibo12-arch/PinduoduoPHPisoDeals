@@ -10,6 +10,7 @@ export type AdminSection =
   | 'orders'
   | 'activities'
   | 'gift_codes'
+  | 'welcome_voucher'
   | 'banners'
   | 'popup'
   | 'audio'
@@ -164,6 +165,7 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
               { id: 'activities', label: 'Activities Review' },
               { id: 'referrals', label: 'Referral Invites' },
               { id: 'gift_codes', label: 'Gift Codes (6)' },
+              { id: 'welcome_voucher', label: 'Welcome Voucher' },
               { id: 'banners', label: 'Banners (5)' },
               { id: 'popup', label: 'Pop-Up Notice' },
               { id: 'audio', label: 'Background Music' },

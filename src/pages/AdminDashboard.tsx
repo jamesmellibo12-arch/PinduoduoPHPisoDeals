@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  Gift,
   Image as ImageIcon,
   LayoutGrid,
   LogOut,
@@ -40,6 +41,7 @@ import {
 } from '../components/admin/AdminOverviewView';
 import { AdminProductsView } from '../components/admin/AdminProductsView';
 import { AdminReferralsView } from '../components/admin/AdminReferralsView';
+import { AdminWelcomeVoucherView } from '../components/admin/AdminWelcomeVoucherView';
 import {
   AdminAnnouncementsView,
   AdminBannersView,
@@ -84,6 +86,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
   { id: 'gift_codes', label: 'Gift Codes', icon: Ticket },
+  { id: 'welcome_voucher', label: 'Welcome Voucher', icon: Gift },
   { id: 'popup', label: 'Pop-Up Announcement', icon: Sparkles },
   { id: 'audio', label: 'Background Music', icon: Music },
   { id: 'banners', label: '5-Slot Banners', icon: ImageIcon },
@@ -138,6 +141,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'PROMO REWARDS',
     title: 'Gift Codes',
     subtitle: 'Create up to 6 active secret gift codes with reward points and claim caps.',
+  },
+  welcome_voucher: {
+    eyebrow: 'NEW MEMBER BONUS',
+    title: 'Welcome Voucher',
+    subtitle: 'Edit the one-time Welcome Bonus Points & Coins voucher shown to unclaimed members.',
   },
   popup: {
     eyebrow: 'FESTIVE GREETING',
@@ -489,6 +497,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               giftCodes={bundle?.giftCodes ?? []}
               onChanged={loadData}
             />
+          ) : null}
+
+          {section === 'welcome_voucher' ? (
+            <AdminWelcomeVoucherView adminId={profile.id} />
           ) : null}
 
           {section === 'popup' ? <AdminPopupAnnouncementView adminId={profile.id} /> : null}

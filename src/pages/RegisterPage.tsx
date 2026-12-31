@@ -6,6 +6,7 @@ import { normalizePhilippinePhone } from '../config/phoneAuth';
 import { getSupabaseConfig } from '../lib/supabase/config';
 import { registerMemberAccount } from '../services/authService';
 import { registerReferralInvite } from '../services/memberService';
+import { WELCOME_VOUCHER_POPUP_KEY } from '../components/member/WelcomeVoucherCard';
 import { type AppRoute, type UserProfile } from '../types/domain';
 
 const REFERRAL_SESSION_KEY = 'pdd_pending_ref_code';
@@ -108,6 +109,11 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
           } catch {
             // Ignore storage restrictions
           }
+        }
+        try {
+          window.sessionStorage.setItem(WELCOME_VOUCHER_POPUP_KEY, '1');
+        } catch {
+          // Ignore storage restrictions
         }
         onAuthSuccess(result.data.profile, '/member');
         return;

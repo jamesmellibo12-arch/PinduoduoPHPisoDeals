@@ -1264,3 +1264,114 @@ export async function fetchMyReferralInvites(
   };
 }
 
+export async function fetchWelcomeVoucherSettings(): Promise<
+  ServiceResult<{
+    id: number;
+    is_enabled: boolean;
+    title: string;
+    subtitle: string;
+    bonus_points: number;
+    bonus_coins: number;
+    updated_at?: string;
+  } | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('welcome_voucher_settings')
+      .select('id, is_enabled, title, subtitle, bonus_points, bonus_coins, updated_at')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (dbError) {
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: null };
+      }
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(dbError, 'Could not load welcome voucher.'),
+      };
+    }
+
+    if (!data) return { status: 'success', data: null };
+    const row = data as Record<string, unknown>;
+    return {
+      status: 'success',
+      data: {
+        id: Number(row.id ?? 1),
+        is_enabled: Boolean(row.is_enabled),
+        title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : 'Welcome Gift Voucher!',
+        subtitle:
+          typeof row.subtitle === 'string' && row.subtitle.trim()
+            ? row.subtitle.trim()
+            : 'Thank you for joining PINDUODUO PH! Claim your one-time starter bonus.',
+        bonus_points: Math.max(0, Number(row.bonus_points ?? 0) || 0),
+        bonus_coins: Math.max(0, Number(row.bonus_coins ?? 0) || 0),
+        updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not load welcome voucher.',
+    };
+  }
+}
+
+export async function claimWelcomeVoucher(): Promise<
+  ServiceResult<{
+    points_awarded: number;
+    coins_awarded: number;
+    new_balance: number;
+    new_coins_balance: number;
+    already_claimed?: boolean;
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('claim_welcome_voucher');
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not claim your welcome voucher.'),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const pointsAwarded = Number(row?.points_awarded ?? row?.bonus_points ?? 0) || 0;
+    const coinsAwarded = Number(row?.coins_awarded ?? row?.bonus_coins ?? 0) || 0;
+    const newBalance = Number(row?.new_balance ?? row?.new_points_balance ?? row?.available_points ?? 0);
+    const newCoinsBalance = Number(row?.new_coins_balance ?? row?.coins_balance ?? 0);
+
+    return {
+      status: 'success',
+      data: {
+        points_awarded: pointsAwarded,
+        coins_awarded: coinsAwarded,
+        new_balance: Number.isFinite(newBalance) ? newBalance : 0,
+        new_coins_balance: Number.isFinite(newCoinsBalance) ? newCoinsBalance : 0,
+        already_claimed: Boolean(row?.already_claimed),
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not claim your welcome voucher.',
+    };
+  }
+}
+
+

@@ -32,7 +32,7 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
   }
 
   const fullSelect =
-    'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
+    'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, welcome_voucher_claimed, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
   const legacySelect =
     'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
 
@@ -43,13 +43,27 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
     .maybeSingle();
 
   if (error && (error.code === '42703' || error.message.toLowerCase().includes('column'))) {
-    const retry = await supabase
+    const midSelect =
+      'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
+    const midRetry = await supabase
       .from('profiles')
-      .select(legacySelect)
+      .select(midSelect)
       .eq('id', userId)
       .maybeSingle();
-    data = retry.data ? { ...retry.data, coins_balance: 0, referral_code: null } : null;
-    error = retry.error;
+    if (!midRetry.error) {
+      data = midRetry.data ? { ...midRetry.data, welcome_voucher_claimed: false } : null;
+      error = null;
+    } else {
+      const retry = await supabase
+        .from('profiles')
+        .select(legacySelect)
+        .eq('id', userId)
+        .maybeSingle();
+      data = retry.data
+        ? { ...retry.data, coins_balance: 0, referral_code: null, welcome_voucher_claimed: false }
+        : null;
+      error = retry.error;
+    }
   }
 
   if (error) {
@@ -79,6 +93,7 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
       ...normalized,
       coins_balance: typeof normalized.coins_balance === 'number' ? normalized.coins_balance : 0,
       referral_code: normalized.referral_code ?? null,
+      welcome_voucher_claimed: Boolean(normalized.welcome_voucher_claimed),
     },
   };
 }

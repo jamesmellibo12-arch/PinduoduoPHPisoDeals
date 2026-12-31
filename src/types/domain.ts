@@ -26,6 +26,7 @@ export interface UserProfile {
   available_points: number;
   coins_balance?: number;
   referral_code?: string | null;
+  welcome_voucher_claimed?: boolean;
   lifetime_points: number;
   redeemed_points: number;
   avatar_url: string | null;
@@ -482,3 +483,22 @@ export interface AdminReferralInviteRow extends ReferralInvite {
   invited_name: string;
   invited_phone: string | null;
 }
+
+export interface WelcomeVoucherSettings {
+  id: number;
+  is_enabled: boolean;
+  title: string;
+  subtitle: string;
+  bonus_points: number;
+  bonus_coins: number;
+  updated_at?: string;
+}
+
+export interface WelcomeVoucherClaimResult {
+  points_awarded: number;
+  coins_awarded: number;
+  new_balance: number;
+  new_coins_balance: number;
+  already_claimed?: boolean;
+}
+

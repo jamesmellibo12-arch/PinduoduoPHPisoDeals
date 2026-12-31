@@ -28,6 +28,7 @@ import {
   type TrackingCheckpoint,
   type UserProfile,
   type WalletCurrency,
+  type WelcomeVoucherSettings,
 } from '../types/domain';
 import { sanitizeExternalUrl } from '../utils/urlSafety';
 
@@ -1961,4 +1962,109 @@ export async function adminReviewReferralInvite(params: {
 
   return { status: 'success', data: null };
 }
+
+export async function fetchWelcomeVoucherSettingsAdmin(): Promise<
+  ServiceResult<WelcomeVoucherSettings | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('welcome_voucher_settings')
+      .select('id, is_enabled, title, subtitle, bonus_points, bonus_coins, updated_at')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          dbError.code === 'PGRST205' || dbError.code === '42P01'
+            ? 'Table public.welcome_voucher_settings does not exist yet in Supabase.'
+            : formatDbError(dbError, 'Could not load welcome voucher settings.'),
+      };
+    }
+
+    return { status: 'success', data: (data ?? null) as WelcomeVoucherSettings | null };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not load welcome voucher settings.',
+    };
+  }
+}
+
+export async function adminSaveWelcomeVoucherSettings(params: {
+  adminId: string;
+  is_enabled: boolean;
+  title: string;
+  subtitle: string;
+  bonus_points: number;
+  bonus_coins: number;
+}): Promise<ServiceResult<WelcomeVoucherSettings>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safePoints = Math.max(0, Math.round(Number(params.bonus_points) || 0));
+  const safeCoins = Math.max(0, Math.round(Number(params.bonus_coins) || 0));
+  const cleanTitle = params.title.trim() || 'Welcome Gift Voucher!';
+  const cleanSubtitle =
+    params.subtitle.trim() ||
+    'Thank you for joining PINDUODUO PH! Claim your one-time starter bonus.';
+
+  try {
+    const payload = {
+      id: 1,
+      is_enabled: params.is_enabled,
+      title: cleanTitle,
+      subtitle: cleanSubtitle,
+      bonus_points: safePoints,
+      bonus_coins: safeCoins,
+      updated_by: params.adminId,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { data, error: dbError } = await supabase
+      .from('welcome_voucher_settings')
+      .upsert(payload)
+      .select('id, is_enabled, title, subtitle, bonus_points, bonus_coins, updated_at')
+      .single();
+
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          dbError.code === 'PGRST205' || dbError.code === '42P01'
+            ? 'Table public.welcome_voucher_settings does not exist yet in Supabase.'
+            : formatDbError(dbError, 'Could not save welcome voucher settings.'),
+      };
+    }
+
+    await tryWriteAuditLog({
+      adminId: params.adminId,
+      action: 'update_welcome_voucher',
+      entityType: 'welcome_voucher_settings',
+      entityId: '1',
+      details: {
+        is_enabled: payload.is_enabled,
+        title: payload.title,
+        bonus_points: payload.bonus_points,
+        bonus_coins: payload.bonus_coins,
+      },
+    });
+
+    return { status: 'success', data: data as WelcomeVoucherSettings };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not save welcome voucher settings.',
+    };
+  }
+}
+
 

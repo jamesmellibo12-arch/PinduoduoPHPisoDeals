@@ -36,6 +36,11 @@ import { NotificationsSheet } from '../components/member/NotificationsSheet';
 import { OrdersView } from '../components/member/OrdersView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
+import {
+  WELCOME_VOUCHER_POPUP_KEY,
+  WelcomeVoucherPopupModal,
+  WelcomeVoucherTicket,
+} from '../components/member/WelcomeVoucherCard';
 import { BRAND_CONFIG } from '../config/brand';
 import {
   resolveDisplayNameWithLeadership,
@@ -47,6 +52,7 @@ import { getSupabaseClient } from '../lib/supabase/client';
 import { fetchVerifiedProfile } from '../services/authService';
 import { subscribeToAllProfileUpdates } from '../services/freedomChatService';
 import {
+  claimWelcomeVoucher,
   fetchActivitiesAndSubmissions,
   fetchBanners,
   fetchDailyVerse,
@@ -60,6 +66,7 @@ import {
   fetchProductsWithDetails,
   fetchShippingAddresses,
   fetchTodayCheckIn,
+  fetchWelcomeVoucherSettings,
   markAllNotificationsRead,
   markNotificationRead,
   performDailyCheckIn,
@@ -80,6 +87,7 @@ import {
   type ReferralInvite,
   type ShippingAddress,
   type UserProfile,
+  type WelcomeVoucherSettings,
 } from '../types/domain';
 
 type MemberTab = 'home' | 'chat' | 'rewards' | 'orders' | 'activities' | 'points' | 'profile';
@@ -230,6 +238,11 @@ export function MemberDashboard({
   const [referralInvites, setReferralInvites] = useState<ReferralInvite[]>([]);
   const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
   const [dailyVerse, setDailyVerse] = useState<DailyVerse | null>(null);
+  const [welcomeVoucher, setWelcomeVoucher] = useState<WelcomeVoucherSettings | null>(null);
+  const [voucherPopupOpen, setVoucherPopupOpen] = useState(false);
+  const [claimingVoucher, setClaimingVoucher] = useState(false);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [voucherNotice, setVoucherNotice] = useState<string | null>(null);
   const [checkInPopup, setCheckInPopup] = useState<{
     points: number;
     newBalance: number;
@@ -293,6 +306,7 @@ export function MemberDashboard({
         invitesRes,
         addrRes,
         verseRes,
+        voucherRes,
       ] = await Promise.all([
         fetchVerifiedProfile(profile.id),
         fetchBanners(),
@@ -308,8 +322,11 @@ export function MemberDashboard({
         fetchMyReferralInvites(profile.id),
         fetchShippingAddresses(profile.id),
         fetchDailyVerse(),
+        fetchWelcomeVoucherSettings(),
       ]);
 
+      const resolvedProfile =
+        profileRes.status === 'success' && profileRes.data ? profileRes.data : profile;
       if (profileRes.status === 'success' && profileRes.data) {
         onProfileChange(profileRes.data);
       }
@@ -340,6 +357,26 @@ export function MemberDashboard({
       setReferralInvites(invitesRes.data ?? []);
       setAddresses(addrRes.data ?? []);
       setDailyVerse(verseRes.data ?? null);
+      const loadedVoucher = voucherRes.data ?? null;
+      setWelcomeVoucher(loadedVoucher);
+
+      // Show post-registration surprise pop-up once if enabled & not yet claimed
+      try {
+        const shouldShow =
+          window.sessionStorage.getItem(WELCOME_VOUCHER_POPUP_KEY) === '1';
+        if (
+          shouldShow &&
+          loadedVoucher?.is_enabled &&
+          resolvedProfile.welcome_voucher_claimed !== true
+        ) {
+          setVoucherPopupOpen(true);
+        } else if (resolvedProfile.welcome_voucher_claimed === true) {
+          window.sessionStorage.removeItem(WELCOME_VOUCHER_POPUP_KEY);
+          setVoucherPopupOpen(false);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
 
       const firstCriticalError = [
         bannersRes,
@@ -510,6 +547,64 @@ export function MemberDashboard({
       });
     } finally {
       setCheckingIn(false);
+    }
+  };
+
+  const handleCloseVoucherPopup = () => {
+    setVoucherPopupOpen(false);
+    setVoucherError(null);
+    try {
+      window.sessionStorage.removeItem(WELCOME_VOUCHER_POPUP_KEY);
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
+  const handleClaimWelcomeVoucher = async () => {
+    if (claimingVoucher) return;
+    setClaimingVoucher(true);
+    setVoucherError(null);
+    try {
+      const res = await claimWelcomeVoucher();
+      if (res.status !== 'success' || !res.data) {
+        setVoucherError(res.message ?? 'Could not claim your welcome voucher.');
+        return;
+      }
+
+      try {
+        window.sessionStorage.removeItem(WELCOME_VOUCHER_POPUP_KEY);
+      } catch {
+        // Ignore storage restrictions
+      }
+      playCheckInSound();
+      setVoucherPopupOpen(false);
+
+      const pts = res.data.points_awarded;
+      const coins = res.data.coins_awarded;
+      const updatedProfile: UserProfile = {
+        ...profile,
+        welcome_voucher_claimed: true,
+        available_points:
+          res.data.new_balance > 0 ? res.data.new_balance : profile.available_points + pts,
+        coins_balance:
+          res.data.new_coins_balance > 0
+            ? res.data.new_coins_balance
+            : (profile.coins_balance ?? 0) + coins,
+      };
+      onProfileChange(updatedProfile);
+
+      if (!res.data.already_claimed) {
+        setVoucherNotice(
+          `Welcome Voucher claimed! +${pts.toLocaleString()} Points and +${coins.toLocaleString()} Coins added to your wallet.`,
+        );
+      }
+      await refreshLeaderboardOnly();
+    } catch (err) {
+      setVoucherError(
+        err instanceof Error ? err.message : 'Could not claim your welcome voucher.',
+      );
+    } finally {
+      setClaimingVoucher(false);
     }
   };
 
@@ -788,85 +883,21 @@ export function MemberDashboard({
                 <StatusNotice tone={checkInFeedback.tone} message={checkInFeedback.message} />
               ) : null}
 
-              {/* Festive Gift Code Claim Ticket Card (never exposes secret active codes) */}
-              <GiftCodeClaimCard
-                onClaimed={async () => {
-                  await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
-                }}
-              />
+              {voucherNotice ? (
+                <StatusNotice tone="neutral" message={voucherNotice} />
+              ) : null}
 
-              {/* Invite a Friend Referral Card */}
-              <InviteFriendCard
-                referralCode={profile.referral_code}
-                invites={referralInvites}
-              />
+              {/* One-Time Welcome Voucher Ticket Card (permanently hidden once claimed) */}
+              {welcomeVoucher?.is_enabled && profile.welcome_voucher_claimed !== true ? (
+                <WelcomeVoucherTicket
+                  settings={welcomeVoucher}
+                  claiming={claimingVoucher}
+                  error={voucherError}
+                  onClaim={() => void handleClaimWelcomeVoucher()}
+                />
+              ) : null}
 
-              {/* Bible Verse of the Day (hidden automatically if verse_text is empty) */}
-              <DailyVerseCard verse={dailyVerse} />
-
-              {/* Quick Access 2x2 Mobile Grid */}
-              <section className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('chat')}
-                  className="press-tactile card-featured-gold animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#FFFDF7] to-[#FFF4E0] p-4 text-left hover:border-[#B8142C]/60 cursor-pointer"
-                >
-                  <MessageCircle className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
-                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
-                    Freedom Chat
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#5E5552]">
-                    Live community chat room
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('activities')}
-                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
-                  style={{ animationDelay: '0.04s' }}
-                >
-                  <CheckCircle2 className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
-                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
-                    Photo &amp; Video Tasks
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
-                    {activities.length} active {activities.length === 1 ? 'task' : 'tasks'}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('points')}
-                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
-                  style={{ animationDelay: '0.08s' }}
-                >
-                  <Award className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
-                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
-                    Points &amp; Ranks
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#5E5552]">
-                    {currentRank ? `${currentRank.name} tier` : 'Bronze–Mythic'} · {ledger.length} logs
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('orders')}
-                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
-                  style={{ animationDelay: '0.12s' }}
-                >
-                  <Gift className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
-                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
-                    My Orders
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
-                    {orders.length} {orders.length === 1 ? 'order' : 'orders'} recorded
-                  </p>
-                </button>
-              </section>
-
-              {/* Top 5 Leaderboard Preview */}
+              {/* Top 5 Leaderboard Preview (above Gift Code and Invite a Friend) */}
               <section className="animate-fade-up overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white/95 card-featured-gold">
                 <div className="flex items-center justify-between border-b border-[#E9E4E1] px-5 py-4">
                   <div className="flex items-center gap-2">
@@ -999,6 +1030,84 @@ export function MemberDashboard({
                     })}
                   </div>
                 )}
+              </section>
+
+              {/* Festive Gift Code Claim Ticket Card (never exposes secret active codes) */}
+              <GiftCodeClaimCard
+                onClaimed={async () => {
+                  await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
+                }}
+              />
+
+              {/* Invite a Friend Referral Card (below Gift Code) */}
+              <InviteFriendCard
+                referralCode={profile.referral_code}
+                invites={referralInvites}
+              />
+
+              {/* Bible Verse of the Day (hidden automatically if verse_text is empty) */}
+              <DailyVerseCard verse={dailyVerse} />
+
+              {/* Quick Access 2x2 Mobile Grid */}
+              <section className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="press-tactile card-featured-gold animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#FFFDF7] to-[#FFF4E0] p-4 text-left hover:border-[#B8142C]/60 cursor-pointer"
+                >
+                  <MessageCircle className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Freedom Chat
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552]">
+                    Live community chat room
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('activities')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.04s' }}
+                >
+                  <CheckCircle2 className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Photo &amp; Video Tasks
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
+                    {activities.length} active {activities.length === 1 ? 'task' : 'tasks'}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('points')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.08s' }}
+                >
+                  <Award className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    Points &amp; Ranks
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552]">
+                    {currentRank ? `${currentRank.name} tier` : 'Bronze–Mythic'} · {ledger.length} logs
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('orders')}
+                  className="press-tactile card-elevated animate-fade-up flex flex-col rounded-2xl border border-[#E9D3A1]/75 bg-white/95 p-4 text-left hover:border-[#B8142C]/50 cursor-pointer"
+                  style={{ animationDelay: '0.12s' }}
+                >
+                  <Gift className="h-5 w-5 text-[#A97E2F]" aria-hidden="true" />
+                  <p className="mt-2.5 font-display text-[14px] font-bold text-[#1A1615]">
+                    My Orders
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
+                    {orders.length} {orders.length === 1 ? 'order' : 'orders'} recorded
+                  </p>
+                </button>
               </section>
             </div>
           ) : null}
@@ -1144,6 +1253,15 @@ export function MemberDashboard({
         notification={activeAwardModal}
         busy={acknowledgingAward}
         onAcknowledge={handleAcknowledgeAward}
+      />
+
+      <WelcomeVoucherPopupModal
+        open={voucherPopupOpen && profile.welcome_voucher_claimed !== true}
+        settings={welcomeVoucher}
+        claiming={claimingVoucher}
+        error={voucherError}
+        onClaim={() => void handleClaimWelcomeVoucher()}
+        onClose={handleCloseVoucherPopup}
       />
 
       {!(
