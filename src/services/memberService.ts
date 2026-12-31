@@ -17,11 +17,13 @@ import {
   type PointsLedgerRow,
   type PopupAnnouncement,
   type ProductWithDetails,
+  type ReferralInvite,
   type ServiceResult,
   type ShippingAddress,
   type UserProfile,
 } from '../types/domain';
 import { DEFAULT_AUDIO_SETTINGS } from '../lib/soundEffects';
+import { sanitizeExternalUrl } from '../utils/urlSafety';
 
 function requireClient() {
   const supabase = getSupabaseClient();
@@ -309,12 +311,14 @@ export async function redeemReward(params: {
   quantity: number;
   shippingAddressId: string;
   memberNote?: string;
+  estimatedDelivery?: string;
 }): Promise<
   ServiceResult<{
     order_id: string;
     order_number: string;
     total_points: number;
     new_balance: number;
+    new_coins_balance?: number;
   }>
 > {
   const { supabase, error } = requireClient();
@@ -332,15 +336,107 @@ export async function redeemReward(params: {
     return { status: 'error', data: null, message: formatDbError(rpcError, 'Redemption failed.') };
   }
 
+  const rpcResult = data as {
+    order_id: string;
+    order_number: string;
+    total_points: number;
+    new_balance: number;
+    new_coins_balance?: number;
+  };
+
+  if (params.estimatedDelivery?.trim() && rpcResult?.order_id) {
+    try {
+      await supabase
+        .from('orders')
+        .update({ estimated_delivery: params.estimatedDelivery.trim() })
+        .eq('id', rpcResult.order_id);
+    } catch {
+      // Ignore if optional estimated_delivery column/policy isn't enabled yet for members
+    }
+  }
+
   return {
     status: 'success',
-    data: data as {
-      order_id: string;
-      order_number: string;
-      total_points: number;
-      new_balance: number;
-    },
+    data: rpcResult,
   };
+}
+
+export async function redeemPisoDealCod(params: {
+  productId: string;
+  variant: string;
+  shippingAddress: string;
+  courier: string;
+}): Promise<
+  ServiceResult<{
+    order_id?: string;
+    order_number: string;
+    coins_used?: number;
+    new_coins_balance?: number;
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const safeVariant = params.variant?.trim() || 'Default';
+    const safeCourier = params.courier?.trim() || 'J&T Express';
+    const safeAddress = params.shippingAddress?.trim();
+
+    if (!safeAddress) {
+      return {
+        status: 'error',
+        data: null,
+        message: 'Complete shipping address is required for Cash on Delivery.',
+      };
+    }
+
+    const { data, error: rpcError } = await supabase.rpc('redeem_piso_deal_cod', {
+      p_product_id: params.productId,
+      p_variant: safeVariant,
+      p_shipping_address: safeAddress,
+      p_courier: safeCourier,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(
+          rpcError,
+          'Could not complete Piso Deal COD checkout. Please try again.',
+        ),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const orderNumber =
+      row && typeof row.order_number === 'string' && row.order_number.trim()
+        ? row.order_number.trim()
+        : typeof row?.order_id === 'string'
+          ? row.order_id
+          : 'PENDING';
+    const parsedCoins = Number(row?.new_coins_balance ?? row?.coins_balance);
+    const parsedUsed = Number(row?.coins_used ?? row?.total_coins ?? 40);
+
+    return {
+      status: 'success',
+      data: {
+        order_id: typeof row?.order_id === 'string' ? row.order_id : undefined,
+        order_number: orderNumber,
+        coins_used: Number.isFinite(parsedUsed) ? parsedUsed : 40,
+        new_coins_balance: Number.isFinite(parsedCoins) ? parsedCoins : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Unexpected error while submitting your Piso Deal COD order.',
+    };
+  }
 }
 
 export async function fetchMyOrders(userId: string): Promise<ServiceResult<OrderWithItems[]>> {
@@ -352,7 +448,7 @@ export async function fetchMyOrders(userId: string): Promise<ServiceResult<Order
     .select(
       `
       id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
-      courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+      courier, tracking_number, estimated_delivery, status_timeline, tracking_timeline, member_note, admin_note, refund_ledger_id,
       created_at, updated_at, cancelled_at, delivered_at,
       order_items (
         id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
@@ -365,6 +461,31 @@ export async function fetchMyOrders(userId: string): Promise<ServiceResult<Order
 
   let dbError = primaryOrdersRes.error;
   let resolvedOrders = (primaryOrdersRes.data ?? []) as OrderWithItems[];
+
+  if (
+    dbError &&
+    (dbError.code === 'PGRST204' ||
+      dbError.code === '42703' ||
+      /tracking_timeline/i.test(dbError.message ?? ''))
+  ) {
+    const noTimelineRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    resolvedOrders = (noTimelineRes.data ?? []) as OrderWithItems[];
+    dbError = noTimelineRes.error;
+  }
 
   if (
     dbError &&
@@ -400,26 +521,62 @@ export async function fetchMyOrders(userId: string): Promise<ServiceResult<Order
 export async function cancelMyOrder(
   orderId: string,
   reason: string,
-): Promise<ServiceResult<{ order_number: string; refunded_points: number; new_balance: number }>> {
+): Promise<
+  ServiceResult<{
+    order_number: string;
+    refunded_points: number;
+    refunded_coins: number;
+    currency: 'coins' | 'points';
+    new_balance: number;
+    new_coins_balance?: number;
+  }>
+> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { data, error: rpcError } = await supabase.rpc('cancel_order_and_refund', {
-    p_order_id: orderId,
-    p_reason: reason.trim() || 'Cancelled by member',
-  });
+  try {
+    const { data, error: rpcError } = await supabase.rpc('cancel_order_with_refund', {
+      p_order_id: orderId,
+      p_reason: reason.trim() || 'Cancelled by member',
+    });
 
-  if (rpcError) {
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not cancel this order.'),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const refundedCoins = Number(row?.refunded_coins ?? 0) || 0;
+    const refundedPoints = Number(row?.refunded_points ?? 0) || 0;
+    const rawCurrency = typeof row?.currency === 'string' ? row.currency.toLowerCase() : '';
+    const currency: 'coins' | 'points' =
+      rawCurrency === 'coins' || (refundedCoins > 0 && refundedPoints === 0) ? 'coins' : 'points';
+
+    return {
+      status: 'success',
+      data: {
+        order_number:
+          typeof row?.order_number === 'string' && row.order_number.trim()
+            ? row.order_number.trim()
+            : 'Order',
+        refunded_points: refundedPoints,
+        refunded_coins: refundedCoins,
+        currency,
+        new_balance: Number(row?.new_balance ?? 0) || 0,
+        new_coins_balance:
+          row?.new_coins_balance !== undefined ? Number(row.new_coins_balance) || 0 : undefined,
+      },
+    };
+  } catch (err) {
     return {
       status: 'error',
       data: null,
-      message: formatDbError(rpcError, 'Could not cancel this order.'),
+      message: err instanceof Error ? err.message : 'Could not cancel this order.',
     };
   }
-  return {
-    status: 'success',
-    data: data as { order_number: string; refunded_points: number; new_balance: number },
-  };
 }
 
 export async function fetchActivitiesAndSubmissions(userId: string): Promise<
@@ -485,13 +642,23 @@ export async function submitActivityEntry(payload: {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
+  const rawMedia = payload.mediaUrl.trim();
+  const safeMediaUrl = rawMedia ? sanitizeExternalUrl(rawMedia) : null;
+  if (rawMedia && !safeMediaUrl) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Media URL must start with https:// or http://.',
+    };
+  }
+
   const { data, error: dbError } = await supabase
     .from('activity_submissions')
     .insert({
       activity_id: payload.activityId,
       user_id: payload.userId,
       submission_text: payload.submissionText.trim() || null,
-      media_url: payload.mediaUrl.trim() || null,
+      media_url: safeMediaUrl,
       quiz_answers: payload.quizAnswers,
       status: 'Submitted',
       reward_paid: false,
@@ -1031,3 +1198,69 @@ export async function claimGiftCode(
     },
   };
 }
+
+export async function registerReferralInvite(
+  referralCode: string,
+): Promise<ServiceResult<{ invite_id?: string | null; status?: string }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const cleaned = referralCode.trim().toUpperCase();
+  if (!cleaned) {
+    return { status: 'error', data: null, message: 'Referral code is empty.' };
+  }
+
+  const { data, error: rpcError } = await supabase.rpc('register_referral_invite', {
+    p_referral_code: cleaned,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Could not apply referral code.'),
+    };
+  }
+
+  return {
+    status: 'success',
+    data: (data ?? { status: 'Under Review' }) as { invite_id?: string | null; status?: string },
+  };
+}
+
+export async function fetchMyReferralInvites(
+  userId: string,
+): Promise<ServiceResult<ReferralInvite[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('referral_invites')
+    .select(
+      'id, referrer_id, invited_user_id, referral_code, status, bonus_points_awarded, review_note, created_at, reviewed_at',
+    )
+    .eq('referrer_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (dbError) {
+    if (
+      dbError.code === 'PGRST205' ||
+      dbError.code === '42P01' ||
+      dbError.code === '42501'
+    ) {
+      return { status: 'success', data: [] };
+    }
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(dbError, 'Could not load referral invites.'),
+    };
+  }
+
+  return {
+    status: 'success',
+    data: (data ?? []) as ReferralInvite[],
+  };
+}
+

@@ -215,7 +215,7 @@ export function MemberCardModal({
                 {card.is_admin ? (
                   <span className="inline-flex items-center gap-0.5 rounded-full border border-[#D4AF37] bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFE59B]">
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                    Admin
+                    Seller
                   </span>
                 ) : null}
               </div>

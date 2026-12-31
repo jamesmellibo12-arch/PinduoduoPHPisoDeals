@@ -244,6 +244,29 @@ export function MemberProfileView({
         </button>
       </div>
 
+      {/* Separate Points & Coins Wallets */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#A61127] to-[#7A0918] p-3.5 text-white shadow-sm">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#F2D58A]">
+            Points Balance
+          </p>
+          <p className="mt-1 font-display text-[22px] font-bold leading-none tabular-nums">
+            {profile.available_points.toLocaleString()}
+          </p>
+          <p className="mt-1 text-[10px] text-[#FFF5E4]/80">For Rewards items</p>
+        </div>
+
+        <div className="rounded-2xl border border-[#E6C782] bg-gradient-to-br from-[#FFF9E8] to-[#F7E5B4] p-3.5 text-[#5E3E06] shadow-sm">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#8E6514]">
+            Coins Balance
+          </p>
+          <p className="mt-1 font-display text-[22px] font-bold leading-none tabular-nums text-[#7A4D05]">
+            {(profile.coins_balance ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 text-[10px] text-[#7A5416]/90">₱40 Piso Deals (40 Coins)</p>
+        </div>
+      </div>
+
       {avatarNotice ? (
         <div
           role="status"

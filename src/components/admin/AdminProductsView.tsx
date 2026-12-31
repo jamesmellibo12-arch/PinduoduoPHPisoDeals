@@ -16,7 +16,13 @@ import { EmptyState } from '../EmptyState';
 import { StarRatingDisplay } from '../StarRatingDisplay';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
-import { compressImageFile, formatBytes } from '../../lib/imageCompression';
+import {
+  compressImageFile,
+  formatBytes,
+  formatCompressionNote,
+  PRODUCT_MAX_DIMENSION,
+  TARGET_IMAGE_BYTES,
+} from '../../lib/imageCompression';
 import {
   adminSaveProduct,
   adminToggleProductArchive,
@@ -182,11 +188,18 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
       const uploadedItems: ProductImageInput[] = [];
       let totalOrig = 0;
       let totalComp = 0;
+      const formats = new Set<'WebP' | 'JPEG'>();
 
       for (const file of toProcess) {
-        const compressed = await compressImageFile(file);
+        const compressed = await compressImageFile(file, {
+          maxDimension: PRODUCT_MAX_DIMENSION,
+          targetBytes: TARGET_IMAGE_BYTES,
+          initialQuality: 0.78,
+          fallbackQuality: 0.65,
+        });
         totalOrig += compressed.originalBytes;
         totalComp += compressed.compressedBytes;
+        formats.add(compressed.formatLabel);
 
         const uploaded = await uploadCompressedMediaImage(
           'products',
@@ -210,10 +223,15 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
           }
           return next;
         });
+        const formatText = Array.from(formats).join('/');
         const extra = skippedCount > 0 ? ` (${skippedCount} skipped — max ${MAX_PRODUCT_IMAGES} photos)` : '';
-        setUploadInfo(
-          `Uploaded ${uploadedItems.length} photo${uploadedItems.length > 1 ? 's' : ''} (${formatBytes(totalOrig)} → ${formatBytes(totalComp)} compressed)${extra}.`,
-        );
+        if (uploadedItems.length === 1) {
+          setUploadInfo(`${formatCompressionNote(totalOrig, totalComp, formats.has('WebP') && !formats.has('JPEG') ? 'WebP' : 'JPEG')}${extra}`);
+        } else {
+          setUploadInfo(
+            `Compressed ${uploadedItems.length} photos: ${formatBytes(totalOrig)} → ${formatBytes(totalComp)} (${formatText})${extra}`,
+          );
+        }
       }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Image compression failed.');

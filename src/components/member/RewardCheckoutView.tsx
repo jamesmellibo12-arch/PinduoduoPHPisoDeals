@@ -9,11 +9,13 @@ import {
   getProvinces,
   getRegions,
 } from '../../data/phLocations';
+import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import { playRedeemSound } from '../../lib/soundEffects';
-import { redeemReward, saveShippingAddress } from '../../services/memberService';
+import { redeemPisoDealCod, redeemReward, saveShippingAddress } from '../../services/memberService';
 import {
+  COURIER_OPTIONS,
   DEFAULT_COURIER,
-  DEFAULT_ESTIMATED_DELIVERY,
+  PISO_DEAL_COINS_COST,
   type ProductVariant,
   type ProductWithDetails,
   type ShippingAddress,
@@ -51,7 +53,10 @@ export interface CheckoutDraft {
   memberNote: string;
 }
 
-function addressToForm(addr: ShippingAddress | null, profile: UserProfile): CheckoutAddressForm {
+function addressToForm(
+  addr: ShippingAddress | null | undefined,
+  profile: UserProfile | null | undefined,
+): CheckoutAddressForm {
   if (addr) {
     return {
       recipient_name: addr.recipient_name ?? '',
@@ -64,10 +69,10 @@ function addressToForm(addr: ShippingAddress | null, profile: UserProfile): Chec
       postal_code: addr.postal_code ?? '',
     };
   }
-  const fallbackName = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+  const fallbackName = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ').trim();
   return {
     recipient_name: fallbackName,
-    phone_number: profile.phone_number ?? '',
+    phone_number: profile?.phone_number ?? '',
     region: '',
     province: '',
     city: '',
@@ -75,6 +80,20 @@ function addressToForm(addr: ShippingAddress | null, profile: UserProfile): Chec
     street_address: '',
     postal_code: '',
   };
+}
+
+function formatShippingAddressString(form: CheckoutAddressForm): string {
+  const parts = [
+    form.recipient_name.trim(),
+    form.phone_number.trim(),
+    form.street_address.trim(),
+    form.barangay.trim(),
+    form.city.trim(),
+    form.province.trim(),
+    form.region.trim(),
+    form.postal_code.trim(),
+  ].filter(Boolean);
+  return parts.join(', ');
 }
 
 function isFormEqualToAddress(form: CheckoutAddressForm, addr: ShippingAddress | null): boolean {
@@ -95,7 +114,8 @@ export function createInitialCheckoutDraft(
   addresses: ShippingAddress[],
   profile: UserProfile,
 ): CheckoutDraft {
-  const defaultAddress = addresses.find((a) => a.is_default) ?? addresses[0] ?? null;
+  const safeList = Array.isArray(addresses) ? addresses : [];
+  const defaultAddress = safeList.find((a) => a.is_default) ?? safeList[0] ?? null;
   return {
     sourceAddressId: defaultAddress?.id ?? null,
     form: addressToForm(defaultAddress, profile),
@@ -115,10 +135,11 @@ export function RewardCheckoutView({
   onBack,
   onOrderSuccess,
 }: RewardCheckoutViewProps) {
-  const defaultAddress = addresses.find((a) => a.is_default) ?? addresses[0] ?? null;
+  const safeAddresses = Array.isArray(addresses) ? addresses : [];
+  const defaultAddress = safeAddresses.find((a) => a.is_default) ?? safeAddresses[0] ?? null;
 
   const [localDraft, setLocalDraft] = useState<CheckoutDraft>(() =>
-    createInitialCheckoutDraft(addresses, profile),
+    createInitialCheckoutDraft(safeAddresses, profile),
   );
   const currentDraft = draft ?? localDraft;
   const updateDraft = (updater: (prev: CheckoutDraft) => CheckoutDraft) => {
@@ -136,24 +157,51 @@ export function RewardCheckoutView({
   const setMemberNote = (value: string) =>
     updateDraft((prev) => ({ ...prev, memberNote: value }));
 
+  const [selectedCourier, setSelectedCourier] = useState<string>(DEFAULT_COURIER);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
-  const activeVariants = (product.product_variants ?? []).filter(
-    (v) => v.is_available && !v.is_archived,
-  );
-  const requiredPoints = chosenVariant?.points_price_override ?? product.points_price;
-  const effectiveStock = activeVariants.length > 0 ? chosenVariant?.stock ?? 0 : product.stock;
-  const isUnavailable = !product.is_available || product.is_archived;
-  const isSoldOut = effectiveStock <= 0;
-  const canAfford = availablePoints >= requiredPoints;
-  const shortfall = Math.max(0, requiredPoints - availablePoints);
-  const balanceAfter = availablePoints - requiredPoints;
+  const categoryMeta = getCategoryFulfillmentMeta(product?.category);
+  const isPisoDeal = product?.category === 'piso_deal';
+  const safeAvailablePoints =
+    typeof availablePoints === 'number' && Number.isFinite(availablePoints)
+      ? availablePoints
+      : typeof profile?.available_points === 'number' && Number.isFinite(profile.available_points)
+        ? profile.available_points
+        : 0;
+  const coinsBalance =
+    typeof profile?.coins_balance === 'number' && Number.isFinite(profile.coins_balance)
+      ? profile.coins_balance
+      : 0;
+  const basePointsPrice =
+    typeof product?.points_price === 'number' && Number.isFinite(product.points_price)
+      ? product.points_price
+      : 0;
+  const requiredPoints =
+    typeof chosenVariant?.points_price_override === 'number' &&
+    Number.isFinite(chosenVariant.points_price_override)
+      ? chosenVariant.points_price_override
+      : basePointsPrice;
+  const requiredCoins = PISO_DEAL_COINS_COST;
+  const variantLabel = chosenVariant?.label?.trim() || 'Default';
+  const mainStock =
+    typeof product?.stock === 'number' && Number.isFinite(product.stock) ? product.stock : 0;
+  const isUnavailable = !product?.is_available || Boolean(product?.is_archived);
+  const isSoldOut = mainStock <= 0;
+  const canAfford = isPisoDeal
+    ? coinsBalance >= requiredCoins
+    : safeAvailablePoints >= requiredPoints;
+  const shortfall = isPisoDeal
+    ? Math.max(0, requiredCoins - coinsBalance)
+    : Math.max(0, requiredPoints - safeAvailablePoints);
+  const balanceAfter = isPisoDeal
+    ? coinsBalance - requiredCoins
+    : safeAvailablePoints - requiredPoints;
   const placeOrderDisabled = isUnavailable || isSoldOut || !canAfford || submitting;
 
   const selectedSourceAddress =
-    sourceAddressId ? addresses.find((a) => a.id === sourceAddressId) ?? null : null;
+    sourceAddressId ? safeAddresses.find((a) => a.id === sourceAddressId) ?? null : null;
 
   const handleSelectSavedAddress = (addr: ShippingAddress) => {
     updateDraft((prev) => ({
@@ -174,7 +222,11 @@ export function RewardCheckoutView({
       return;
     }
     if (!canAfford) {
-      setErrorMsg(`Insufficient points — need ${shortfall.toLocaleString()} more pts.`);
+      setErrorMsg(
+        isPisoDeal
+          ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+          : `Insufficient points — need ${shortfall.toLocaleString()} more pts.`,
+      );
       return;
     }
     if (!form.recipient_name.trim() || !form.phone_number.trim()) {
@@ -208,7 +260,9 @@ export function RewardCheckoutView({
           barangay: form.barangay,
           street_address: form.street_address,
           postal_code: form.postal_code,
-          is_default: selectedSourceAddress ? selectedSourceAddress.is_default : addresses.length === 0,
+          is_default: selectedSourceAddress
+            ? selectedSourceAddress.is_default
+            : safeAddresses.length === 0,
         });
 
         if (addrRes.status !== 'success' || !addrRes.data) {
@@ -218,12 +272,51 @@ export function RewardCheckoutView({
         shippingAddressId = addrRes.data.id;
       }
 
+      if (isPisoDeal) {
+        const formattedAddress = formatShippingAddressString(form);
+        const codResult = await redeemPisoDealCod({
+          productId: product.id,
+          variant: variantLabel,
+          shippingAddress: formattedAddress,
+          courier: selectedCourier,
+        });
+
+        if (codResult.status !== 'success' || !codResult.data) {
+          setErrorMsg(
+            codResult.message ?? 'Could not place your Piso Deal COD order. Please try again.',
+          );
+          return;
+        }
+
+        playRedeemSound();
+        onOrderSuccess({
+          orderNumber: codResult.data.order_number,
+          productName: product.name,
+          variantLabel,
+          imageUrl: coverImage && !imgFailed ? coverImage : null,
+          totalPoints: codResult.data.coins_used ?? requiredCoins,
+          remainingBalance:
+            typeof codResult.data.new_coins_balance === 'number'
+              ? codResult.data.new_coins_balance
+              : coinsBalance - requiredCoins,
+          courier: selectedCourier,
+          estimatedDelivery: categoryMeta.estimatedDelivery,
+          priceLabel: categoryMeta.formatPrice(requiredPoints),
+          origin: categoryMeta.origin,
+          currencyLabel: 'Coins',
+          paymentMethod: 'Cash on Delivery (₱40 payable to rider)',
+        });
+        return;
+      }
+
+      // Standard Rewards / Freebies flow — exact original redeem_reward RPC signature
       const result = await redeemReward({
         productId: product.id,
         variantId: chosenVariant?.id ?? null,
         quantity: 1,
         shippingAddressId,
         memberNote,
+        estimatedDelivery: categoryMeta.estimatedDelivery,
       });
 
       if (result.status !== 'success' || !result.data) {
@@ -240,8 +333,17 @@ export function RewardCheckoutView({
         totalPoints: result.data.total_points,
         remainingBalance: result.data.new_balance,
         courier: DEFAULT_COURIER,
-        estimatedDelivery: DEFAULT_ESTIMATED_DELIVERY,
+        estimatedDelivery: categoryMeta.estimatedDelivery,
+        priceLabel: categoryMeta.formatPrice(requiredPoints),
+        origin: categoryMeta.origin,
+        currencyLabel: 'pts',
       });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'An unexpected error occurred while placing your order. Please try again.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -272,7 +374,9 @@ export function RewardCheckoutView({
         </h1>
 
         <div className="rounded-full border border-[#F5D487]/50 bg-black/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFF5E4] tabular-nums whitespace-nowrap">
-          {availablePoints.toLocaleString()} pts
+          {isPisoDeal
+            ? `${coinsBalance.toLocaleString()} coins`
+            : `${safeAvailablePoints.toLocaleString()} pts`}
         </div>
       </header>
 
@@ -311,8 +415,9 @@ export function RewardCheckoutView({
               </span>
             </div>
             <p className="mt-1 font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
-              {requiredPoints.toLocaleString()} pts
+              {categoryMeta.formatPrice(requiredPoints)}
             </p>
+            <p className="mt-0.5 text-[11px] text-[#6D6360]">{categoryMeta.origin}</p>
           </div>
         </section>
 
@@ -328,9 +433,9 @@ export function RewardCheckoutView({
             </span>
           </div>
 
-          {addresses.length > 1 ? (
+          {safeAddresses.length > 1 ? (
             <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {addresses.map((addr) => {
+              {safeAddresses.map((addr) => {
                 const active = addr.id === sourceAddressId;
                 return (
                   <button
@@ -497,7 +602,7 @@ export function RewardCheckoutView({
           </div>
         </section>
 
-        {/* Pre-selected Shipping Option: J&T Express + Free Delivery */}
+        {/* Shipping Option: Courier selector for Piso Deals, Free J&T Express for Rewards */}
         <section
           aria-label="Shipping method"
           className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-2.5 card-elevated"
@@ -507,68 +612,135 @@ export function RewardCheckoutView({
               <Truck className="h-4 w-4 text-[#B8142C]" aria-hidden="true" />
               <span>Shipping Option</span>
             </h2>
-            <span className="text-[11px] font-medium text-[#827874]">Pre-selected</span>
+            <span className="text-[11px] font-medium text-[#827874]">
+              {isPisoDeal ? 'Choose courier' : 'Pre-selected'}
+            </span>
           </div>
 
-          <div
-            role="radio"
-            aria-checked="true"
-            tabIndex={0}
-            className="flex items-start justify-between gap-3 rounded-xl border-2 border-[#1F7A5A] bg-[#F4FBF7] p-3"
-          >
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <JntExpressBadge />
-                <span className="font-display text-[13px] font-bold text-[#1A1615]">
-                  {DEFAULT_COURIER}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-full border border-[#A8DDC6] bg-gradient-to-r from-[#0F7B55] to-[#1A9A6B] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
-                  Free Delivery
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
-                  <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
-                  <span>{DEFAULT_ESTIMATED_DELIVERY}</span>
-                </span>
-              </div>
+          {isPisoDeal ? (
+            <div className="space-y-2">
+              {COURIER_OPTIONS.map((option) => {
+                const isSelected = selectedCourier === option;
+                const isJntOption = option.toLowerCase().includes('j&t');
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => setSelectedCourier(option)}
+                    className={`flex w-full items-start justify-between gap-3 rounded-xl border-2 p-3 text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-[#1F7A5A] bg-[#F4FBF7]'
+                        : 'border-[#E5DDD5] bg-white hover:border-[#B8142C]/40'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isJntOption ? <JntExpressBadge compact /> : null}
+                        <span className="font-display text-[13px] font-bold text-[#1A1615]">
+                          {option}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full border border-[#E6C782] bg-[#FFF8E6] px-2 py-0.5 text-[10px] font-bold text-[#7A5416]">
+                          ₱40 Cash on Delivery
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
+                          <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
+                          <span>{categoryMeta.estimatedDelivery}</span>
+                        </span>
+                      </div>
+                    </div>
+                    {isSelected ? (
+                      <CheckCircle2
+                        className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
+          ) : (
+            <div
+              role="radio"
+              aria-checked="true"
+              tabIndex={0}
+              className="flex items-start justify-between gap-3 rounded-xl border-2 border-[#1F7A5A] bg-[#F4FBF7] p-3"
+            >
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <JntExpressBadge />
+                  <span className="font-display text-[13px] font-bold text-[#1A1615]">
+                    {DEFAULT_COURIER}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full border border-[#A8DDC6] bg-gradient-to-r from-[#0F7B55] to-[#1A9A6B] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
+                    Free Delivery
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
+                    <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
+                    <span>{categoryMeta.estimatedDelivery}</span>
+                  </span>
+                </div>
+                <p className="text-[11px] font-medium text-[#5E4E33]">{categoryMeta.origin}</p>
+              </div>
 
-            <CheckCircle2
-              className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
-              aria-hidden="true"
-            />
-          </div>
+              <CheckCircle2
+                className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
+                aria-hidden="true"
+              />
+            </div>
+          )}
         </section>
 
-        {/* Points Breakdown */}
+        {/* Payment & Wallet Breakdown */}
         <section className="rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] p-4 space-y-2 text-[13px]">
+          {isPisoDeal ? (
+            <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold text-[#7A5416]">
+              Payment Method: <strong>Cash on Delivery (₱40 payable to rider)</strong>
+            </div>
+          ) : null}
           <div className="flex justify-between text-[#5E4E33]">
             <span>Item Total (Qty: 1)</span>
             <span className="font-display font-bold text-[#1A1615] tabular-nums">
-              {requiredPoints.toLocaleString()} pts
+              {isPisoDeal
+                ? `₱40 COD · ${requiredCoins} Coins`
+                : categoryMeta.formatPrice(requiredPoints)}
             </span>
           </div>
           <div className="flex justify-between text-[#5E4E33]">
-            <span>Shipping ({DEFAULT_COURIER})</span>
-            <span className="font-bold text-[#0F7B55]">Free Delivery</span>
+            <span>Shipping ({isPisoDeal ? selectedCourier : DEFAULT_COURIER})</span>
+            <span className="font-bold text-[#0F7B55]">
+              {isPisoDeal ? 'Estimated 5–7 days' : 'Free Delivery'}
+            </span>
           </div>
           <div className="flex justify-between text-[#5E4E33]">
-            <span>Current Balance</span>
+            <span>{isPisoDeal ? 'Current Coins Balance' : 'Current Points Balance'}</span>
             <span className="font-semibold text-[#1A1615] tabular-nums">
-              {availablePoints.toLocaleString()} pts
+              {isPisoDeal
+                ? `${coinsBalance.toLocaleString()} Coins`
+                : `${safeAvailablePoints.toLocaleString()} pts`}
             </span>
           </div>
           <div className="flex justify-between border-t border-[#E8DAC0] pt-2">
-            <span className="font-semibold text-[#5E4E33]">Remaining Balance</span>
+            <span className="font-semibold text-[#5E4E33]">
+              {isPisoDeal ? 'Remaining Coins' : 'Remaining Points'}
+            </span>
             <span
               className={`font-display font-extrabold tabular-nums ${
                 canAfford ? 'text-[#1F7A5A]' : 'text-[#B8142C]'
               }`}
             >
               {canAfford
-                ? `${balanceAfter.toLocaleString()} pts`
-                : `Need ${shortfall.toLocaleString()} more pts`}
+                ? isPisoDeal
+                  ? `${balanceAfter.toLocaleString()} Coins`
+                  : `${balanceAfter.toLocaleString()} pts`
+                : isPisoDeal
+                  ? `Need ${shortfall.toLocaleString()} more Coins`
+                  : `Need ${shortfall.toLocaleString()} more pts`}
             </span>
           </div>
         </section>
@@ -577,8 +749,9 @@ export function RewardCheckoutView({
         <div className="flex items-start gap-2 rounded-2xl border border-[#E9D3A1] bg-[#FFFDF4] px-3.5 py-3 text-[12px] text-[#5E4E33]">
           <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#A97E2F]" aria-hidden="true" />
           <span>
-            <strong>{DEFAULT_ESTIMATED_DELIVERY}</strong> — estimate only, not a guaranteed exact
-            arrival date. Admin can update this estimate per order anytime.
+            <strong>{categoryMeta.estimatedDelivery}</strong> ({categoryMeta.origin}) — estimate
+            only, not a guaranteed exact arrival date. Seller can update this estimate per order
+            anytime.
           </span>
         </div>
 
@@ -593,11 +766,13 @@ export function RewardCheckoutView({
               Qty: 1 · Total
             </p>
             <p className="font-display text-[17px] font-extrabold text-[#B8142C] tabular-nums leading-tight">
-              {requiredPoints.toLocaleString()} pts
+              {categoryMeta.formatPrice(requiredPoints)}
             </p>
             {!canAfford && !isUnavailable && !isSoldOut ? (
               <p className="text-[10px] font-semibold text-[#B8142C] leading-tight">
-                Insufficient points — need {shortfall.toLocaleString()} more pts
+                {isPisoDeal
+                  ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+                  : `Insufficient points — need ${shortfall.toLocaleString()} more pts`}
               </p>
             ) : null}
           </div>

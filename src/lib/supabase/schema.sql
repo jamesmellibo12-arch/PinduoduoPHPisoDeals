@@ -696,3 +696,10 @@ create policy "app_audio_settings_admin_write"
 
 grant select on public.app_audio_settings to anon, authenticated;
 grant insert, update, delete on public.app_audio_settings to authenticated;
+
+-- ============================================================================
+-- Incremental Migration: Admin-Editable Live Parcel Tracking Timeline
+-- Run this idempotent statement in the Supabase SQL Editor:
+-- ============================================================================
+alter table public.orders
+  add column if not exists tracking_timeline jsonb not null default '[]'::jsonb;

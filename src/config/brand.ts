@@ -11,10 +11,8 @@ export const BRAND_CONFIG = {
   subtitle: 'Piso Deals & Freebies',
   tagline: 'SHOP SMART. EARN POINTS. REDEEM REWARDS.',
   /**
-   * Direct local path to the original uploaded PINDUODUO PH logo asset.
+   * Canonical local path to the official PINDUODUO PH logo asset.
    */
-  officialLogoUrl: '/assets/aistudio/0ec77693-55ec-4ae9-bb50-0d80dba3dd1d_3051fe6f.jfif' as
-    | string
-    | null,
+  officialLogoUrl: '/assets/pinduoduo-logo.png' as string | null,
   editorialPanelImage: '/src/assets/images/piso_deals_editorial_1798613387634.jpg',
 } as const;

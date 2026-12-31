@@ -5,7 +5,7 @@ import { StatusNotice } from '../StatusNotice';
 import { formatPhoneDisplay } from '../../config/phoneAuth';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import {
-  adminAdjustMemberPoints,
+  adminAdjustMemberWallet,
   adminSetMemberStatus,
   fetchMemberDetailBundle,
   getMemberRankName,
@@ -14,9 +14,9 @@ import {
   type MembershipRank,
   type OrderWithItems,
   type PointsLedgerRow,
-  type PointsLedgerType,
   type ShippingAddress,
   type UserProfile,
+  type WalletCurrency,
 } from '../../types/domain';
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 
@@ -54,13 +54,13 @@ export function AdminMembersView({
     orders: OrderWithItems[];
   } | null>(null);
 
-  // Points adjustment form state
+  // Wallet adjustment form state (Points or Coins)
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustFromDrawer, setAdjustFromDrawer] = useState(false);
+  const [adjustCurrency, setAdjustCurrency] = useState<WalletCurrency>('points');
   const [adjustMode, setAdjustMode] = useState<'add' | 'deduct' | 'correction'>('add');
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
-  const [adjustAffectLifetime, setAdjustAffectLifetime] = useState(true);
   const [adjustError, setAdjustError] = useState<string | null>(null);
   const [confirmAdjustOpen, setConfirmAdjustOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,10 +143,10 @@ export function AdminMembersView({
   const openAdjustModal = (member: UserProfile, fromDrawer = false) => {
     setSelectedMember(member);
     setAdjustFromDrawer(fromDrawer);
+    setAdjustCurrency('points');
     setAdjustMode('add');
     setAdjustAmount('');
     setAdjustReason('');
-    setAdjustAffectLifetime(true);
     setAdjustError(null);
     setAdjustOpen(true);
   };
@@ -155,15 +155,11 @@ export function AdminMembersView({
     setAdjustError(null);
     const parsed = Math.round(Number(adjustAmount));
     if (!Number.isFinite(parsed) || parsed === 0) {
-      setAdjustError('Enter a non-zero whole number of points.');
+      setAdjustError(`Enter a non-zero whole number of ${adjustCurrency === 'coins' ? 'Coins' : 'Points'}.`);
       return;
     }
     if (adjustMode !== 'correction' && parsed < 0) {
       setAdjustError('Enter a positive number and choose Add or Deduct.');
-      return;
-    }
-    if (adjustReason.trim().length < 3) {
-      setAdjustError('A clear reason is required for every points adjustment.');
       return;
     }
     setConfirmAdjustOpen(true);
@@ -180,33 +176,39 @@ export function AdminMembersView({
     if (!selectedMember) return;
     setBusy(true);
     try {
-      const ledgerType: PointsLedgerType =
-        adjustMode === 'correction' ? 'correction' : 'admin_adjustment';
-      const res = await adminAdjustMemberPoints({
-        userId: selectedMember.id,
+      const res = await adminAdjustMemberWallet({
+        memberId: selectedMember.id,
+        currency: adjustCurrency,
         amount: signedAdjustAmount,
-        reason: adjustReason,
-        type: ledgerType,
-        affectLifetime: adjustMode === 'add' ? adjustAffectLifetime : false,
+        note: adjustReason.trim() || undefined,
       });
 
       if (res.status !== 'success' || !res.data) {
-        setAdjustError(res.message ?? 'Points adjustment failed.');
+        setAdjustError(res.message ?? `Could not adjust member ${adjustCurrency}.`);
         setConfirmAdjustOpen(false);
         return;
       }
 
+      const unit = adjustCurrency === 'coins' ? 'Coins' : 'pts';
       setConfirmAdjustOpen(false);
       setAdjustOpen(false);
       setFeedback({
         tone: 'neutral',
-        message: `Updated ${selectedMember.first_name || 'Member'} balance to ${res.data.new_balance.toLocaleString()} pts.`,
+        message: `Updated ${selectedMember.first_name || 'Member'} ${adjustCurrency} balance to ${res.data.new_balance.toLocaleString()} ${unit}.`,
       });
       await onChanged();
       await openMember({
         ...selectedMember,
-        available_points: res.data.new_balance,
+        available_points:
+          adjustCurrency === 'points' ? res.data.new_balance : selectedMember.available_points,
+        coins_balance:
+          adjustCurrency === 'coins' ? res.data.new_balance : (selectedMember.coins_balance ?? 0),
       });
+    } catch (err) {
+      setAdjustError(
+        err instanceof Error ? err.message : `Could not adjust member ${adjustCurrency}.`,
+      );
+      setConfirmAdjustOpen(false);
     } finally {
       setBusy(false);
     }
@@ -239,6 +241,11 @@ export function AdminMembersView({
       }
       setStatusConfirmTarget(null);
       setStatusReason('');
+    } catch (err) {
+      setFeedback({
+        tone: 'warning',
+        message: err instanceof Error ? err.message : 'Status update failed.',
+      });
     } finally {
       setBusy(false);
     }
@@ -568,15 +575,44 @@ export function AdminMembersView({
             </button>
             <div className="min-w-0 flex-1">
               <h3 className="font-display text-[16px] font-bold text-white truncate">
-                Adjust Points Balance
+                Adjust Wallet Balance
               </h3>
               <p className="text-[11px] text-[#FFF5E4]/85 tabular-nums">
-                Current: {selectedMember.available_points.toLocaleString()} pts
+                Points: {selectedMember.available_points.toLocaleString()} pts · Coins:{' '}
+                {(selectedMember.coins_balance ?? 0).toLocaleString()}
               </p>
             </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
+            {/* Currency selector: Points vs Coins */}
+            <div>
+              <p className="mb-1.5 text-[12px] font-semibold text-[#1A1615]">Select Wallet</p>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] p-1">
+                <button
+                  type="button"
+                  onClick={() => setAdjustCurrency('points')}
+                  className={`min-h-[40px] rounded-lg text-[13px] font-bold cursor-pointer transition-colors ${
+                    adjustCurrency === 'points'
+                      ? 'bg-[#B8142C] text-white shadow-xs'
+                      : 'text-[#5E5552] hover:text-[#1A1615]'
+                  }`}
+                >
+                  Points (Rewards)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustCurrency('coins')}
+                  className={`min-h-[40px] rounded-lg text-[13px] font-bold cursor-pointer transition-colors ${
+                    adjustCurrency === 'coins'
+                      ? 'bg-[#C89B2D] text-white shadow-xs'
+                      : 'text-[#5E5552] hover:text-[#1A1615]'
+                  }`}
+                >
+                  Coins (₱40 Deals)
+                </button>
+              </div>
+            </div>
 
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E3DDD9] bg-[#FAF9F8] p-1">
               {(
@@ -601,41 +637,30 @@ export function AdminMembersView({
 
             <div>
               <label className="mb-1 block text-[12px] font-medium text-[#1A1615]">
-                Amount {adjustMode === 'correction' ? '(use − for negative)' : ''}
+                Amount ({adjustCurrency === 'coins' ? 'Coins' : 'Points'}){' '}
+                {adjustMode === 'correction' ? '(use − for negative)' : ''}
               </label>
               <input
                 type="number"
                 value={adjustAmount}
                 onChange={(e) => setAdjustAmount(e.target.value)}
-                placeholder="e.g. 50"
+                placeholder={adjustCurrency === 'coins' ? 'e.g. 40' : 'e.g. 50'}
                 className="h-11 w-full rounded-xl border border-[#DDD6D2] px-3.5 text-[14px] tabular-nums"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-[12px] font-medium text-[#1A1615]">
-                Required reason (recorded in append-only ledger)
+                Optional note (shown in member celebration pop-up)
               </label>
               <textarea
                 rows={2}
                 value={adjustReason}
                 onChange={(e) => setAdjustReason(e.target.value)}
-                placeholder="Explain why this points adjustment is made"
+                placeholder="e.g. Bonus reward for community support"
                 className="w-full rounded-xl border border-[#DDD6D2] px-3.5 py-2 text-[14px]"
               />
             </div>
-
-            {adjustMode === 'add' ? (
-              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[#5E5552]">
-                <input
-                  type="checkbox"
-                  checked={adjustAffectLifetime}
-                  onChange={(e) => setAdjustAffectLifetime(e.target.checked)}
-                  className="h-4 w-4 accent-[#B8142C]"
-                />
-                <span>Also add to lifetime points (counts toward rank)</span>
-              </label>
-            ) : null}
 
             {adjustError ? <StatusNotice tone="warning" message={adjustError} /> : null}
 
@@ -661,10 +686,12 @@ export function AdminMembersView({
 
       <ConfirmActionDialog
         open={confirmAdjustOpen}
-        title="Confirm Points Adjustment"
-        description={`Apply ${signedAdjustAmount >= 0 ? '+' : ''}${signedAdjustAmount} pts to ${
-          selectedMember?.first_name || 'this member'
-        }? Reason: "${adjustReason.trim()}". This writes an immutable ledger entry.`}
+        title={`Confirm ${adjustCurrency === 'coins' ? 'Coins' : 'Points'} Adjustment`}
+        description={`Apply ${signedAdjustAmount >= 0 ? '+' : ''}${signedAdjustAmount} ${
+          adjustCurrency === 'coins' ? 'Coins' : 'pts'
+        } to ${selectedMember?.first_name || 'this member'}?${
+          adjustReason.trim() ? ` Note: "${adjustReason.trim()}".` : ''
+        }`}
         confirmLabel="Apply Adjustment"
         destructive={signedAdjustAmount < 0}
         busy={busy}

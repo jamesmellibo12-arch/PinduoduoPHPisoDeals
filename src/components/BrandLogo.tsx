@@ -32,11 +32,13 @@ export function BrandLogo({
     return (
       <span className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
         <span
-          className={`flex ${frameSize} shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D4AF37] bg-black`}
+          className={`flex ${frameSize} shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D4AF37] bg-[#FFFDF9]`}
         >
           <img
             src={logoUrl}
             alt={BRAND_CONFIG.fullName}
+            decoding="sync"
+            loading="eager"
             referrerPolicy="no-referrer"
             onError={() => setImageFailed(true)}
             className="h-full w-full object-contain"

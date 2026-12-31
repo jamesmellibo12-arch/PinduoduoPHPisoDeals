@@ -10,6 +10,7 @@ import {
   type AdminSubmissionWithMeta,
 } from '../../services/adminService';
 import { type Activity, type ActivityType, type SubmissionStatus } from '../../types/domain';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 
 interface AdminActivitiesViewProps {
@@ -130,6 +131,11 @@ export function AdminActivitiesView({
         message: `${sub.member_name}'s submission is now marked Under Review.`,
       });
       await onChanged();
+    } catch (err) {
+      setFeedback({
+        tone: 'warning',
+        message: err instanceof Error ? err.message : 'Could not mark Under Review.',
+      });
     } finally {
       setMarkingUnderReviewId(null);
     }
@@ -176,6 +182,12 @@ export function AdminActivitiesView({
         });
         await onChanged();
       }
+      setReviewTarget(null);
+    } catch (err) {
+      setFeedback({
+        tone: 'warning',
+        message: err instanceof Error ? err.message : 'Review update failed.',
+      });
       setReviewTarget(null);
     } finally {
       setBusy(false);
@@ -270,14 +282,14 @@ export function AdminActivitiesView({
                     </div>
                   </div>
 
-                  {sub.media_url ? (
+                  {sanitizeExternalUrl(sub.media_url) ? (
                     <div className="space-y-2">
                       <div className="overflow-hidden rounded-xl border border-[#E9E4E1] bg-[#FAF7F5]">
                         {isVideoUrl ? (
-                          <video src={sub.media_url} controls className="max-h-60 w-full bg-black" />
+                          <video src={sanitizeExternalUrl(sub.media_url) ?? undefined} controls className="max-h-60 w-full bg-black" />
                         ) : (
                           <img
-                            src={sub.media_url}
+                            src={sanitizeExternalUrl(sub.media_url) ?? undefined}
                             alt="Member proof submission"
                             referrerPolicy="no-referrer"
                             className="max-h-60 w-full object-contain"
@@ -285,7 +297,7 @@ export function AdminActivitiesView({
                         )}
                       </div>
                       <a
-                        href={sub.media_url}
+                        href={sanitizeExternalUrl(sub.media_url) ?? '#'}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-block text-[12px] font-semibold text-[#B8142C] underline break-all"

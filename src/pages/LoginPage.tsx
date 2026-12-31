@@ -215,7 +215,7 @@ export function LoginPage({ onNavigate, onAuthSuccess, externalMessage }: LoginP
 
         <p className="border-t border-[#E9E4E1] pt-4 text-[12px] leading-relaxed text-[#827874]">
           Security note: Account roles are strictly verified server-side from your Supabase profile
-          after login. Typing a phone number alone never grants Admin access.
+          after login. Typing a phone number alone never grants Seller access.
         </p>
       </form>
       </AuthShell>

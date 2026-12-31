@@ -12,6 +12,10 @@ export interface OrderSuccessData {
   remainingBalance: number;
   courier?: string | null;
   estimatedDelivery?: string | null;
+  priceLabel?: string | null;
+  origin?: string | null;
+  currencyLabel?: 'Coins' | 'pts';
+  paymentMethod?: string | null;
 }
 
 interface OrderSuccessViewProps {
@@ -137,18 +141,25 @@ export function OrderSuccessView({
           </div>
         </section>
 
-        {/* Points Summary */}
+        {/* Points / Coins & Payment Summary */}
         <section className="rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] p-4 space-y-2 text-[13px]">
+          {order.paymentMethod ? (
+            <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold text-[#7A5416]">
+              Payment Method: <strong>{order.paymentMethod}</strong>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-2 text-[#5E4E33]">
-            <span>Points Deducted</span>
+            <span>{order.currencyLabel === 'Coins' ? 'Coins Used' : 'Points Deducted'}</span>
             <span className="font-display text-[16px] font-extrabold text-[#B8142C] tabular-nums">
-              -{order.totalPoints.toLocaleString()} pts
+              {order.currencyLabel === 'Coins'
+                ? `-${order.totalPoints.toLocaleString()} Coins`
+                : `-${order.totalPoints.toLocaleString()} pts`}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-[#E8DAC0] pt-2 text-[#5E4E33]">
-            <span>Remaining Balance</span>
+            <span>{order.currencyLabel === 'Coins' ? 'Remaining Coins' : 'Remaining Balance'}</span>
             <span className="font-display text-[15px] font-bold text-[#1A1615] tabular-nums">
-              {order.remainingBalance.toLocaleString()} pts
+              {order.remainingBalance.toLocaleString()} {order.currencyLabel ?? 'pts'}
             </span>
           </div>
         </section>
@@ -167,9 +178,10 @@ export function OrderSuccessView({
           <div className="flex items-start gap-2.5">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#A97E2F]" aria-hidden="true" />
             <p>
-              <strong className="font-bold text-[#7A5416]">{deliveryEstimate}</strong> — This is an
-              estimate only and not a guaranteed exact delivery date. You can track live status
-              updates anytime in My Orders.
+              <strong className="font-bold text-[#7A5416]">{deliveryEstimate}</strong>
+              {order.origin ? ` (${order.origin})` : ''} — This is an estimate only and not a
+              guaranteed exact delivery date. You can track live status updates anytime in My
+              Orders.
             </p>
           </div>
         </section>

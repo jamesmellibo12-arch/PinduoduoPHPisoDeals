@@ -7,18 +7,54 @@ interface StackEntry {
 
 const overlayStack: StackEntry[] = [];
 let listenerAttached = false;
-let suppressPopCount = 0;
+let pendingBackTimer: number | null = null;
+let pendingBackLayerId: string | null = null;
 
-function handleGlobalPopState() {
-  if (suppressPopCount > 0) {
-    suppressPopCount -= 1;
+function cancelPendingBack(): string | null {
+  if (pendingBackTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingBackTimer);
+    pendingBackTimer = null;
+  }
+  const prevId = pendingBackLayerId;
+  pendingBackLayerId = null;
+  return prevId;
+}
+
+function handleGlobalPopState(event: PopStateEvent) {
+  // Clear any pending synthetic back scheduled before a user/browser popstate fired
+  cancelPendingBack();
+
+  const targetLayerId: string | undefined =
+    event.state && typeof event.state === 'object'
+      ? (event.state as { pddLayerId?: string }).pddLayerId
+      : undefined;
+
+  const top = overlayStack[overlayStack.length - 1];
+  if (!top) return;
+
+  // If the history entry we just landed on already matches the current top
+  // layer, this popstate was caused by a UI close button removing the layer
+  // above it (even if delayed in a slow WebView) — do NOT pop the current layer.
+  if (targetLayerId && top.id === targetLayerId) {
     return;
   }
 
-  const top = overlayStack.pop();
-  if (top) {
-    top.onBack();
+  // If targetLayerId matches a deeper layer, unwind all layers strictly above it
+  // from top down so the stack stays synchronized with browser history.
+  if (targetLayerId) {
+    const targetIdx = overlayStack.findIndex((item) => item.id === targetLayerId);
+    if (targetIdx !== -1 && targetIdx < overlayStack.length - 1) {
+      const unwound = overlayStack.splice(targetIdx + 1);
+      for (let i = unwound.length - 1; i >= 0; i -= 1) {
+        unwound[i]?.onBack();
+      }
+      return;
+    }
   }
+
+  // Standard LIFO fallback when targetLayerId is missing (initial base entry).
+  const popped = overlayStack.pop();
+  popped?.onBack();
 }
 
 function ensureListener() {
@@ -31,6 +67,12 @@ function pushLayer(entry: StackEntry) {
   ensureListener();
   // Avoid duplicating the same entry in React StrictMode double-effects
   if (overlayStack.some((item) => item.id === entry.id)) return;
+
+  // If another layer was just removed in the same React commit (e.g., closing
+  // Variant Sheet and opening Checkout together), swap the history entry via
+  // replaceState instead of history.back() + pushState() to prevent async
+  // popstate from undoing the new screen.
+  const swappedFromId = cancelPendingBack();
   overlayStack.push(entry);
 
   try {
@@ -38,7 +80,13 @@ function pushLayer(entry: StackEntry) {
       window.history.state && typeof window.history.state === 'object'
         ? window.history.state
         : {};
-    if (currentState.pddLayerId !== entry.id) {
+    if (swappedFromId && currentState.pddLayerId === swappedFromId) {
+      window.history.replaceState(
+        { ...currentState, pddLayerId: entry.id },
+        '',
+        window.location.href,
+      );
+    } else if (currentState.pddLayerId !== entry.id) {
       window.history.pushState(
         { ...currentState, pddLayerId: entry.id },
         '',
@@ -58,26 +106,28 @@ function removeLayer(id: string) {
   overlayStack.splice(index, 1);
 
   if (isTop && typeof window !== 'undefined') {
-    try {
-      if (window.history.state?.pddLayerId === id) {
-        suppressPopCount += 1;
-        window.history.back();
-        // Safety fallback in case a sandboxed WebView swallows popstate
-        window.setTimeout(() => {
-          if (suppressPopCount > 0) {
-            suppressPopCount -= 1;
-          }
-        }, 250);
+    cancelPendingBack();
+    pendingBackLayerId = id;
+    pendingBackTimer = window.setTimeout(() => {
+      const targetId = pendingBackLayerId;
+      pendingBackTimer = null;
+      pendingBackLayerId = null;
+      if (!targetId) return;
+      try {
+        if (window.history.state?.pddLayerId === targetId) {
+          window.history.back();
+        }
+      } catch {
+        // Ignore history API restrictions
       }
-    } catch {
-      // Ignore history API restrictions
-    }
+    }, 0);
   }
 }
 
 /**
  * Registers an active sub-screen, modal, drawer, or step in a LIFO stack so
- * browser Back and Android hardware Back always close only the topmost view.
+ * browser Back and Android hardware Back always close only the topmost view,
+ * and UI Back buttons never double-pop an underlying tab (like Rewards -> Home).
  */
 export function useBackNavigation(active: boolean, onBack: () => void): void {
   const rawId = useId();

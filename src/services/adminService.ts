@@ -4,6 +4,7 @@ import {
   type Activity,
   type ActivitySubmission,
   type ActivityType,
+  type AdminReferralInviteRow,
   type AppAudioSettings,
   type AudioPresetKey,
   type BannerSlot,
@@ -24,8 +25,11 @@ import {
   type ServiceResult,
   type ShippingAddress,
   type SubmissionStatus,
+  type TrackingCheckpoint,
   type UserProfile,
+  type WalletCurrency,
 } from '../types/domain';
+import { sanitizeExternalUrl } from '../utils/urlSafety';
 
 export interface AdminLogRow {
   id: string;
@@ -110,6 +114,14 @@ function isMissingOrderEstimateColumnError(error: { code?: string; message?: str
   return msg.includes('estimated_delivery');
 }
 
+function isMissingOrderTrackingTimelineColumnError(
+  error: { code?: string; message?: string } | null,
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? '').toLowerCase();
+  return msg.includes('tracking_timeline');
+}
+
 function normalizeStarRating(value: number | null | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const rounded = Math.round(value * 2) / 2;
@@ -180,7 +192,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     supabase
       .from('profiles')
       .select(
-        'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at',
+        'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at',
       )
       .order('created_at', { ascending: false }),
     supabase
@@ -202,7 +214,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
       .select(
         `
         id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
-        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        courier, tracking_number, estimated_delivery, status_timeline, tracking_timeline, member_note, admin_note, refund_ledger_id,
         created_at, updated_at, cancelled_at, delivered_at,
         order_items (
           id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
@@ -245,7 +257,9 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     profilesRes.error &&
     (profilesRes.error.code === 'PGRST204' ||
       profilesRes.error.code === '42703' ||
-      /avatar_preset|favorite_verse|\bbio\b/i.test(profilesRes.error.message ?? ''))
+      /avatar_preset|favorite_verse|\bbio\b|coins_balance|referral_code/i.test(
+        profilesRes.error.message ?? '',
+      ))
   ) {
     const fallbackProfiles = await supabase
       .from('profiles')
@@ -254,7 +268,11 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
       )
       .order('created_at', { ascending: false });
     if (!fallbackProfiles.error) {
-      resolvedProfiles = (fallbackProfiles.data ?? []) as UserProfile[];
+      resolvedProfiles = (fallbackProfiles.data ?? []).map((p) => ({
+        ...(p as UserProfile),
+        coins_balance: 0,
+        referral_code: null,
+      }));
     }
   } else if (profilesRes.error) {
     warnings.push(`Profiles: ${formatDbError(profilesRes.error, 'Load failed')}`);
@@ -327,14 +345,15 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     ordersRes.error &&
     (ordersRes.error.code === 'PGRST204' ||
       ordersRes.error.code === '42703' ||
-      isMissingOrderEstimateColumnError(ordersRes.error))
+      isMissingOrderEstimateColumnError(ordersRes.error) ||
+      isMissingOrderTrackingTimelineColumnError(ordersRes.error))
   ) {
-    const fallbackOrdersRes = await supabase
+    const noTimelineOrdersRes = await supabase
       .from('orders')
       .select(
         `
         id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
-        courier, tracking_number, status_timeline, member_note, admin_note, refund_ledger_id,
+        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
         created_at, updated_at, cancelled_at, delivered_at,
         order_items (
           id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
@@ -343,13 +362,40 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
       `,
       )
       .order('created_at', { ascending: false });
-    if (fallbackOrdersRes.error) {
-      warnings.push(`Orders: ${formatDbError(fallbackOrdersRes.error, 'Load failed')}`);
-    } else {
-      resolvedOrders = (fallbackOrdersRes.data ?? []) as OrderWithItems[];
+    if (!noTimelineOrdersRes.error) {
+      resolvedOrders = (noTimelineOrdersRes.data ?? []) as OrderWithItems[];
       warnings.push(
-        'Optional order column "estimated_delivery" is not yet added in Supabase. Run the ALTER TABLE snippet in schema.sql to enable per-order delivery estimates.',
+        'Optional order column "tracking_timeline" is not yet added in Supabase. Run the ALTER TABLE snippet in src/lib/supabase/schema.sql to enable custom tracking checkpoints.',
       );
+    } else if (
+      noTimelineOrdersRes.error.code === 'PGRST204' ||
+      noTimelineOrdersRes.error.code === '42703' ||
+      isMissingOrderEstimateColumnError(noTimelineOrdersRes.error)
+    ) {
+      const fallbackOrdersRes = await supabase
+        .from('orders')
+        .select(
+          `
+          id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+          courier, tracking_number, status_timeline, member_note, admin_note, refund_ledger_id,
+          created_at, updated_at, cancelled_at, delivered_at,
+          order_items (
+            id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+            unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+          )
+        `,
+        )
+        .order('created_at', { ascending: false });
+      if (fallbackOrdersRes.error) {
+        warnings.push(`Orders: ${formatDbError(fallbackOrdersRes.error, 'Load failed')}`);
+      } else {
+        resolvedOrders = (fallbackOrdersRes.data ?? []) as OrderWithItems[];
+        warnings.push(
+          'Optional order columns "estimated_delivery" and "tracking_timeline" are not yet added in Supabase. Run the ALTER TABLE snippets in schema.sql.',
+        );
+      }
+    } else {
+      warnings.push(`Orders: ${formatDbError(noTimelineOrdersRes.error, 'Load failed')}`);
     }
   } else if (ordersRes.error) {
     warnings.push(`Orders: ${formatDbError(ordersRes.error, 'Load failed')}`);
@@ -468,7 +514,7 @@ export async function fetchMemberDetailBundle(userId: string): Promise<
       .select(
         `
         id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
-        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        courier, tracking_number, estimated_delivery, status_timeline, tracking_timeline, member_note, admin_note, refund_ledger_id,
         created_at, updated_at, cancelled_at, delivered_at,
         order_items (
           id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
@@ -483,6 +529,31 @@ export async function fetchMemberDetailBundle(userId: string): Promise<
 
   let resolvedOrders = (ordersRes.data ?? []) as OrderWithItems[];
   let ordersError = ordersRes.error;
+  if (
+    ordersError &&
+    (ordersError.code === 'PGRST204' ||
+      ordersError.code === '42703' ||
+      isMissingOrderTrackingTimelineColumnError(ordersError))
+  ) {
+    const noTimelineOrdersRes = await supabase
+      .from('orders')
+      .select(
+        `
+        id, order_number, user_id, shipping_address_id, shipping_snapshot, status, total_points,
+        courier, tracking_number, estimated_delivery, status_timeline, member_note, admin_note, refund_ledger_id,
+        created_at, updated_at, cancelled_at, delivered_at,
+        order_items (
+          id, order_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot,
+          unit_points_price, quantity, subtotal_points, image_url_snapshot, created_at
+        )
+      `,
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    resolvedOrders = (noTimelineOrdersRes.data ?? []) as OrderWithItems[];
+    ordersError = noTimelineOrdersRes.error;
+  }
   if (
     ordersError &&
     (ordersError.code === 'PGRST204' ||
@@ -895,6 +966,7 @@ export async function adminUpdateOrderStatus(params: {
   courier?: string;
   trackingNumber?: string;
   estimatedDelivery?: string;
+  trackingTimeline?: TrackingCheckpoint[];
   note?: string;
 }): Promise<ServiceResult<{ order_number: string; status: OrderStatus; warning?: string | null }>> {
   const { supabase, error } = requireClient();
@@ -912,7 +984,7 @@ export async function adminUpdateOrderStatus(params: {
     return { status: 'error', data: null, message: formatDbError(rpcError, 'Order update failed.') };
   }
 
-  let warning: string | null = null;
+  const warnings: string[] = [];
   if (typeof params.estimatedDelivery === 'string') {
     const cleanEstimate = params.estimatedDelivery.trim() || DEFAULT_ESTIMATED_DELIVERY;
     const { error: estError } = await supabase
@@ -925,38 +997,109 @@ export async function adminUpdateOrderStatus(params: {
         estError.code === '42703' ||
         isMissingOrderEstimateColumnError(estError)
       ) {
-        warning =
-          'Order status saved, but public.orders.estimated_delivery is not added in Supabase yet. Run the ALTER TABLE snippet in schema.sql to persist delivery estimates.';
+        warnings.push(
+          'public.orders.estimated_delivery is not added in Supabase yet (run ALTER TABLE in schema.sql).',
+        );
       } else {
-        warning = `Order status saved, but delivery estimate could not be updated: ${formatDbError(
-          estError,
-          'Update failed',
-        )}`;
+        warnings.push(
+          `Delivery estimate could not be updated: ${formatDbError(estError, 'Update failed')}`,
+        );
+      }
+    }
+  }
+
+  if (Array.isArray(params.trackingTimeline)) {
+    const sanitizedTimeline: TrackingCheckpoint[] = params.trackingTimeline
+      .filter((cp) => cp.status.trim().length > 0)
+      .map((cp) => ({
+        id: cp.id || `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        status: cp.status.trim(),
+        location: cp.location?.trim() || '',
+        note: cp.note?.trim() || '',
+        timestamp: cp.timestamp || new Date().toISOString(),
+      }));
+
+    const { error: timelineError } = await supabase
+      .from('orders')
+      .update({ tracking_timeline: sanitizedTimeline })
+      .eq('id', params.orderId);
+    if (timelineError) {
+      if (
+        timelineError.code === 'PGRST204' ||
+        timelineError.code === '42703' ||
+        isMissingOrderTrackingTimelineColumnError(timelineError)
+      ) {
+        warnings.push(
+          'public.orders.tracking_timeline is not added in Supabase yet (run ALTER TABLE in src/lib/supabase/schema.sql).',
+        );
+      } else {
+        warnings.push(
+          `Tracking timeline could not be updated: ${formatDbError(timelineError, 'Update failed')}`,
+        );
       }
     }
   }
 
   const rpcData = data as { order_number: string; status: OrderStatus };
-  return { status: 'success', data: { ...rpcData, warning } };
+  return {
+    status: 'success',
+    data: {
+      ...rpcData,
+      warning: warnings.length > 0 ? `Order status saved, with notice: ${warnings.join(' ')}` : null,
+    },
+  };
 }
 
 export async function adminCancelAndRefundOrder(
   orderId: string,
   reason: string,
-): Promise<ServiceResult<{ order_number: string; refunded_points: number }>> {
+): Promise<
+  ServiceResult<{
+    order_number: string;
+    refunded_points: number;
+    refunded_coins: number;
+    currency: 'coins' | 'points';
+  }>
+> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { data, error: rpcError } = await supabase.rpc('cancel_order_and_refund', {
-    p_order_id: orderId,
-    p_reason: reason.trim() || 'Cancelled by Admin',
-  });
+  try {
+    const { data, error: rpcError } = await supabase.rpc('cancel_order_with_refund', {
+      p_order_id: orderId,
+      p_reason: reason.trim() || 'Cancelled by Seller',
+    });
 
-  if (rpcError) {
-    return { status: 'error', data: null, message: formatDbError(rpcError, 'Refund failed.') };
+    if (rpcError) {
+      return { status: 'error', data: null, message: formatDbError(rpcError, 'Refund failed.') };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const refundedCoins = Number(row?.refunded_coins ?? 0) || 0;
+    const refundedPoints = Number(row?.refunded_points ?? 0) || 0;
+    const rawCurrency = typeof row?.currency === 'string' ? row.currency.toLowerCase() : '';
+    const currency: 'coins' | 'points' =
+      rawCurrency === 'coins' || (refundedCoins > 0 && refundedPoints === 0) ? 'coins' : 'points';
+
+    return {
+      status: 'success',
+      data: {
+        order_number:
+          typeof row?.order_number === 'string' && row.order_number.trim()
+            ? row.order_number.trim()
+            : 'Order',
+        refunded_points: refundedPoints,
+        refunded_coins: refundedCoins,
+        currency,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Refund failed.',
+    };
   }
-
-  return { status: 'success', data: data as { order_number: string; refunded_points: number } };
 }
 
 export async function adminSaveActivity(params: {
@@ -1046,14 +1189,26 @@ export async function adminSaveBannerSlot(params: {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
+  const rawImage = params.image_url.trim();
+  const safeImageUrl = rawImage ? sanitizeExternalUrl(rawImage) : null;
+  if (rawImage && !safeImageUrl) {
+    return { status: 'error', data: null, message: 'Banner image URL must start with https:// or http://.' };
+  }
+
+  const rawTarget = params.target_url.trim();
+  const safeTargetUrl = rawTarget ? sanitizeExternalUrl(rawTarget) : null;
+  if (rawTarget && !safeTargetUrl) {
+    return { status: 'error', data: null, message: 'Target link URL must start with https:// or http://.' };
+  }
+
   const { error: dbError } = await supabase
     .from('banners')
     .upsert({
       slot_number: params.slot_number,
       title: params.title.trim(),
       subtitle: params.subtitle.trim(),
-      image_url: params.image_url.trim() || null,
-      target_url: params.target_url.trim() || null,
+      image_url: safeImageUrl,
+      target_url: safeTargetUrl,
       is_active: params.is_active,
       updated_by: params.adminId,
     });
@@ -1636,7 +1791,15 @@ export async function adminSaveAppAudioSettings(params: {
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
   const safeVolume = Math.max(0, Math.min(100, Math.round(params.volume)));
-  const cleanedUrl = params.custom_audio_url?.trim() || null;
+  const rawAudioUrl = params.custom_audio_url?.trim() || '';
+  const cleanedUrl = rawAudioUrl ? sanitizeExternalUrl(rawAudioUrl, { httpsOnly: true }) : null;
+  if (rawAudioUrl && !cleanedUrl) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Custom audio URL must be a valid https:// URL.',
+    };
+  }
 
   const payload = {
     id: 1,
@@ -1680,3 +1843,122 @@ export async function adminSaveAppAudioSettings(params: {
 
   return { status: 'success', data: data as AppAudioSettings };
 }
+
+export async function adminAdjustMemberWallet(params: {
+  memberId: string;
+  currency: WalletCurrency;
+  amount: number;
+  note?: string;
+}): Promise<ServiceResult<{ new_balance: number; currency: WalletCurrency }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const rounded = Math.round(params.amount);
+  if (!Number.isFinite(rounded) || rounded === 0) {
+    return { status: 'error', data: null, message: 'Enter a non-zero whole number amount.' };
+  }
+
+  const { data, error: rpcError } = await supabase.rpc('admin_adjust_member_wallet', {
+    p_member_id: params.memberId,
+    p_currency: params.currency,
+    p_amount: rounded,
+    p_note: params.note?.trim() || null,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, `Could not adjust member ${params.currency}.`),
+    };
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  const newBalance = Number(row?.new_balance ?? row?.balance ?? 0);
+  return {
+    status: 'success',
+    data: {
+      new_balance: Number.isFinite(newBalance) ? newBalance : 0,
+      currency: params.currency,
+    },
+  };
+}
+
+export async function fetchAdminReferralInvites(
+  profiles: UserProfile[] = [],
+): Promise<ServiceResult<AdminReferralInviteRow[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('referral_invites')
+    .select(
+      'id, referrer_id, invited_user_id, referral_code, status, bonus_points_awarded, review_note, created_at, reviewed_at',
+    )
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (dbError) {
+    if (dbError.code === 'PGRST205' || dbError.code === '42P01') {
+      return { status: 'success', data: [] };
+    }
+    return {
+      status: 'error',
+      data: [],
+      message: formatDbError(dbError, 'Could not load referral invites.'),
+    };
+  }
+
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+  const rows: AdminReferralInviteRow[] = (data ?? []).map((raw) => {
+    const r = raw as Record<string, unknown>;
+    const referrer = byId.get(String(r.referrer_id ?? ''));
+    const invited = byId.get(String(r.invited_user_id ?? ''));
+    return {
+      id: String(r.id),
+      referrer_id: String(r.referrer_id),
+      invited_user_id: String(r.invited_user_id),
+      referral_code: String(r.referral_code ?? ''),
+      status: (r.status as AdminReferralInviteRow['status']) ?? 'Under Review',
+      bonus_points_awarded: Number(r.bonus_points_awarded ?? 0) || 0,
+      review_note: typeof r.review_note === 'string' ? r.review_note : null,
+      created_at: String(r.created_at),
+      reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+      referrer_name:
+        [referrer?.first_name, referrer?.last_name].filter(Boolean).join(' ').trim() || 'Member',
+      referrer_phone: referrer?.phone_number ?? null,
+      invited_name:
+        [invited?.first_name, invited?.last_name].filter(Boolean).join(' ').trim() || 'New Member',
+      invited_phone: invited?.phone_number ?? null,
+    };
+  });
+
+  return { status: 'success', data: rows };
+}
+
+export async function adminReviewReferralInvite(params: {
+  inviteId: string;
+  decision: 'approve' | 'reject';
+  bonusPoints: number;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safeBonus = Math.max(0, Math.round(params.bonusPoints));
+  const { error: rpcError } = await supabase.rpc('admin_review_referral_invite', {
+    p_invite_id: params.inviteId,
+    p_decision: params.decision,
+    p_bonus_points: safeBonus,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Could not review referral invite.'),
+    };
+  }
+
+  return { status: 'success', data: null };
+}
+

@@ -1,14 +1,20 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  MapPin,
   ShoppingBag,
+  Truck,
+  X,
 } from 'lucide-react';
+import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import {
   MAX_PRODUCT_IMAGES,
-  type ProductCategory,
+  PISO_DEAL_COINS_COST,
   type ProductVariant,
   type ProductWithDetails,
   type ShippingAddress,
@@ -21,12 +27,6 @@ import {
   type CheckoutDraft,
 } from './RewardCheckoutView';
 import { OrderSuccessView, type OrderSuccessData } from './OrderSuccessView';
-
-const CATEGORY_LABELS: Record<ProductCategory, string> = {
-  piso_deal: 'Piso Deal',
-  freebie: 'Freebie',
-  reward: 'Reward',
-};
 
 interface ProductDetailViewProps {
   product: ProductWithDetails;
@@ -49,33 +49,43 @@ export function ProductDetailView({
   onBackToRewards,
   onOrderRedeemed,
 }: ProductDetailViewProps) {
-  const orderedImages = [...(product.product_images ?? [])]
-    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+  const safeImages = Array.isArray(product?.product_images) ? product.product_images : [];
+  const orderedImages = [...safeImages]
+    .filter((img): img is NonNullable<typeof img> => Boolean(img && img.image_url))
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || (a.sort_order ?? 0) - (b.sort_order ?? 0))
     .slice(0, MAX_PRODUCT_IMAGES);
 
-  const activeVariants: ProductVariant[] = (product.product_variants ?? []).filter(
-    (v) => v.is_available && !v.is_archived,
+  const safeVariants = Array.isArray(product?.product_variants) ? product.product_variants : [];
+  const activeVariants: ProductVariant[] = safeVariants.filter(
+    (v): v is ProductVariant => Boolean(v && v.is_available && !v.is_archived),
   );
-  const defaultVariant = activeVariants.find((v) => v.stock > 0) ?? activeVariants[0] ?? null;
+  const defaultVariant = activeVariants[0] ?? null;
+  const safeAddresses = Array.isArray(addresses) ? addresses : [];
+  const safeAvailablePoints =
+    typeof availablePoints === 'number' && Number.isFinite(availablePoints)
+      ? availablePoints
+      : typeof profile?.available_points === 'number' && Number.isFinite(profile.available_points)
+        ? profile.available_points
+        : 0;
 
   const [step, setStep] = useState<'detail' | 'checkout' | 'success'>('detail');
+  const [variantSheetOpen, setVariantSheetOpen] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
     defaultVariant?.id ?? null,
   );
   const [checkoutDraft, setCheckoutDraft] = useState<CheckoutDraft>(() =>
-    createInitialCheckoutDraft(addresses, profile),
+    createInitialCheckoutDraft(safeAddresses, profile),
   );
   const [completedOrder, setCompletedOrder] = useState<OrderSuccessData | null>(null);
 
   const touchStartX = useRef<number | null>(null);
 
-  const handleStepBack = useCallback(() => {
-    if (step === 'checkout') {
-      setStep('detail');
-      return;
-    }
+  // Separate Back layers ensure hardware/browser Back steps:
+  // variantSheet -> Product Detail -> Rewards tab, and checkout -> Product Detail -> Rewards tab
+  // (useBackNavigation swaps layers via history.replaceState when transitioning Sheet -> Checkout).
+  const handleRootBack = useCallback(() => {
     if (step === 'success') {
       void onBackToRewards();
       return;
@@ -83,32 +93,56 @@ export function ProductDetailView({
     onClose();
   }, [onBackToRewards, onClose, step]);
 
-  useBackNavigation(step === 'detail', onClose);
+  useBackNavigation(true, handleRootBack);
   useBackNavigation(step === 'checkout', () => setStep('detail'));
-  useBackNavigation(step === 'success', () => void onBackToRewards());
+  useBackNavigation(variantSheetOpen, () => setVariantSheetOpen(false));
 
-  const chosenVariant = activeVariants.find((v) => v.id === selectedVariantId) ?? null;
+  // Always keep a valid variant selected when options exist, or safely null (displayed as "Default").
+  const chosenVariant =
+    activeVariants.find((v) => v.id === selectedVariantId) ?? defaultVariant ?? null;
+  const chosenVariantLabel = chosenVariant?.label?.trim() || 'Default';
   const coverImage = orderedImages[0]?.image_url ?? null;
+  const categoryMeta = getCategoryFulfillmentMeta(product?.category);
+  const isPisoDeal = product?.category === 'piso_deal';
 
-  const requiredPoints = chosenVariant?.points_price_override ?? product.points_price;
-  const effectiveStock = activeVariants.length > 0 ? chosenVariant?.stock ?? 0 : product.stock;
-  const totalProductStock =
-    activeVariants.length > 0
-      ? activeVariants.reduce((sum, v) => sum + v.stock, 0)
-      : product.stock;
+  const coinsBalance =
+    typeof profile?.coins_balance === 'number' && Number.isFinite(profile.coins_balance)
+      ? profile.coins_balance
+      : 0;
+  // Base points price on chosen variant override if set, otherwise product main price.
+  // Piso Deals require 40 saved Coins (separate from Points) + ₱40 Cash on Delivery.
+  const basePointsPrice =
+    typeof product?.points_price === 'number' && Number.isFinite(product.points_price)
+      ? product.points_price
+      : 0;
+  const requiredPoints =
+    typeof chosenVariant?.points_price_override === 'number' &&
+    Number.isFinite(chosenVariant.points_price_override)
+      ? chosenVariant.points_price_override
+      : basePointsPrice;
+  const requiredCoins = PISO_DEAL_COINS_COST;
+  const mainStock =
+    typeof product?.stock === 'number' && Number.isFinite(product.stock) ? product.stock : 0;
 
-  const isUnavailable = !product.is_available || product.is_archived;
-  const isSoldOut = effectiveStock <= 0 || totalProductStock <= 0;
-  const needsVariant = activeVariants.length > 0 && !chosenVariant;
-  const canAfford = availablePoints >= requiredPoints;
-  const shortfall = Math.max(0, requiredPoints - availablePoints);
+  const isUnavailable = !product?.is_available || Boolean(product?.is_archived);
+  const isSoldOut = mainStock <= 0;
+  const canAfford = isPisoDeal
+    ? coinsBalance >= requiredCoins
+    : safeAvailablePoints >= requiredPoints;
+  const shortfall = isPisoDeal
+    ? Math.max(0, requiredCoins - coinsBalance)
+    : Math.max(0, requiredPoints - safeAvailablePoints);
 
-  const redeemDisabled = isUnavailable || isSoldOut || needsVariant || !canAfford;
+  const redeemDisabled = isUnavailable || isSoldOut || !canAfford;
   const redeemLabel = isUnavailable
     ? 'Unavailable'
     : isSoldOut
       ? 'Sold Out'
-      : 'Redeem';
+      : isPisoDeal
+        ? canAfford
+          ? 'Redeem (COD)'
+          : `Need ${requiredCoins} Coins`
+        : 'Redeem';
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -146,8 +180,8 @@ export function ProductDetailView({
         chosenVariant={chosenVariant}
         coverImage={coverImage}
         profile={profile}
-        addresses={addresses}
-        availablePoints={availablePoints}
+        addresses={safeAddresses}
+        availablePoints={safeAvailablePoints}
         draft={checkoutDraft}
         onDraftChange={setCheckoutDraft}
         onBack={() => setStep('detail')}
@@ -177,7 +211,7 @@ export function ProductDetailView({
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-white/15 bg-gradient-to-r from-[#7A0918] via-[#B8142C] to-[#7A0918] px-3 py-2.5 text-white shadow-sm">
         <button
           type="button"
-          onClick={handleStepBack}
+          onClick={handleRootBack}
           aria-label="Back to Rewards Shop"
           className="press-tactile inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-full border border-white/80 bg-white px-3 text-[13px] font-bold text-[#7A0918] shadow-sm hover:bg-[#FFF5E4] cursor-pointer"
         >
@@ -190,7 +224,9 @@ export function ProductDetailView({
         </p>
 
         <div className="rounded-full border border-[#F5D487]/50 bg-black/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFF5E4] tabular-nums whitespace-nowrap">
-          {availablePoints.toLocaleString()} pts
+          {isPisoDeal
+            ? `${coinsBalance.toLocaleString()} coins`
+            : `${safeAvailablePoints.toLocaleString()} pts`}
         </div>
       </header>
 
@@ -202,16 +238,6 @@ export function ProductDetailView({
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          {/* Floating High-Contrast Circular Back Button over Gallery */}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back"
-            className="press-tactile absolute top-3 left-3 z-40 flex h-10 w-10 min-h-[40px] min-w-[40px] items-center justify-center rounded-full border-2 border-white/90 bg-black/55 text-white shadow-[0_6px_18px_-4px_rgba(0,0,0,0.55)] backdrop-blur-md hover:bg-black/75 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B] cursor-pointer"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-
           {!currentImgBroken && currentImg ? (
             <img
               src={currentImg.image_url}
@@ -267,7 +293,7 @@ export function ProductDetailView({
             </>
           ) : null}
 
-          {totalProductStock <= 0 ? (
+          {isSoldOut ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40">
               <span className="rounded-full border-2 border-white/80 bg-[#1A1615]/90 px-6 py-2 font-display text-[15px] font-extrabold uppercase tracking-widest text-white shadow-xl">
                 Sold Out
@@ -302,19 +328,21 @@ export function ProductDetailView({
           </div>
         ) : null}
 
-        {/* Bold Crimson Price Bar with Static Qty: 1 */}
+        {/* Bold Crimson Price Bar with Static Qty: 1 & Category-Specific Price */}
         <div className="bg-gradient-to-r from-[#8F0E21] via-[#B8142C] to-[#9B1126] px-4 py-3.5 text-white flex items-center justify-between gap-2">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-widest text-[#F5D487]">
-              Redemption Price
+              {categoryMeta.isPesoPrice ? 'Piso Deal Price' : 'Redemption Price'}
             </p>
             <p className="font-display text-[26px] font-extrabold leading-none tabular-nums">
-              {requiredPoints.toLocaleString()}{' '}
-              <span className="text-[15px] font-semibold text-[#FFF5E4]">pts</span>
+              {categoryMeta.formatPrice(requiredPoints)}
             </p>
           </div>
 
           <div className="flex flex-col items-end gap-1 text-[11px]">
+            <span className="rounded-full border border-[#A8DDC6]/70 bg-[#0F7B55] px-2.5 py-0.5 font-bold text-white">
+              Free Delivery
+            </span>
             <span className="rounded-full border border-[#F5D487]/60 bg-black/25 px-2.5 py-0.5 font-bold text-[#FFE59B]">
               Qty: 1
             </span>
@@ -332,22 +360,22 @@ export function ProductDetailView({
           <section className="rounded-2xl border border-[#E9D3A1] bg-white p-4 card-featured-gold">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
               <span className="rounded-md bg-[#FAF5EA] px-2 py-0.5 text-[#A97E2F] border border-[#E8DAC0]">
-                {CATEGORY_LABELS[product.category]}
+                {categoryMeta.label}
               </span>
               <span
                 className={`tabular-nums ${
-                  effectiveStock <= 0
+                  mainStock <= 0
                     ? 'text-[#B8142C]'
-                    : effectiveStock <= 5
+                    : mainStock <= 5
                       ? 'text-[#B8142C]'
                       : 'text-[#1F7A5A]'
                 }`}
               >
-                {effectiveStock <= 0
+                {mainStock <= 0
                   ? 'Out of stock'
-                  : effectiveStock <= 5
-                    ? `Only ${effectiveStock} left`
-                    : `${effectiveStock} in stock`}
+                  : mainStock <= 5
+                    ? `Only ${mainStock} left`
+                    : `${mainStock} in stock`}
               </span>
               <span className="text-[#9A908C]">·</span>
               <span className="text-[#7A5416]">1 item per order</span>
@@ -370,14 +398,32 @@ export function ProductDetailView({
                 />
               </div>
             ) : null}
+
+            {/* Origin & Estimated Delivery */}
+            <div className="mt-3 grid grid-cols-1 gap-1.5 rounded-xl border border-[#EFE6DC] bg-[#FFFBF4] px-3 py-2.5 text-[12px] text-[#5E4E33]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1615]">
+                  <MapPin className="h-3.5 w-3.5 text-[#B8142C]" aria-hidden="true" />
+                  <span>{categoryMeta.origin}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#A8DDC6] bg-[#EAF7F1] px-2 py-0.5 text-[10px] font-bold text-[#0F7B55]">
+                  <Truck className="h-3 w-3" aria-hidden="true" />
+                  Free Delivery
+                </span>
+              </div>
+              <p className="inline-flex items-center gap-1.5 font-medium">
+                <Clock className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
+                <span>{categoryMeta.estimatedDelivery} · J&amp;T Express</span>
+              </p>
+            </div>
           </section>
 
-          {/* Variant Selector */}
+          {/* Variant Selector (labels only — no per-option pts or stock counts) */}
           {activeVariants.length > 0 ? (
             <section className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-2.5 card-elevated">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-display text-[13px] font-bold text-[#1A1615]">
-                  Select Variant
+                  Color / Size Options
                 </p>
                 {chosenVariant ? (
                   <span className="text-[12px] text-[#7A6F6B] truncate">
@@ -388,24 +434,19 @@ export function ProductDetailView({
               <div className="flex flex-wrap gap-2">
                 {activeVariants.map((variant) => {
                   const isSelected = variant.id === selectedVariantId;
-                  const outOfStock = variant.stock <= 0;
-                  const varPrice = variant.points_price_override ?? product.points_price;
                   return (
                     <button
                       key={variant.id}
                       type="button"
-                      disabled={outOfStock}
                       onClick={() => setSelectedVariantId(variant.id)}
-                      className={`min-h-[42px] rounded-xl border px-3.5 py-1.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-left text-[13px] font-semibold transition-colors cursor-pointer ${
                         isSelected
                           ? 'border-[#B8142C] bg-[#FDF2F3] text-[#B8142C] ring-1 ring-[#B8142C]/30'
                           : 'border-[#DDD6D2] bg-white text-[#1A1615] hover:border-[#B8142C]/50'
                       }`}
                     >
-                      <p className="text-[13px] font-semibold leading-tight">{variant.label}</p>
-                      <p className="text-[11px] opacity-80 tabular-nums">
-                        {varPrice.toLocaleString()} pts · {outOfStock ? 'Sold out' : `${variant.stock} left`}
-                      </p>
+                      {isSelected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+                      <span>{variant.label}</span>
                     </button>
                   );
                 })}
@@ -435,16 +476,20 @@ export function ProductDetailView({
               <span>Qty: 1</span>
               <span aria-hidden="true">·</span>
               <span className="font-display text-[16px] font-extrabold text-[#B8142C] tabular-nums">
-                {requiredPoints.toLocaleString()} pts
+                {categoryMeta.formatPrice(requiredPoints)}
               </span>
             </div>
             {!isUnavailable && !isSoldOut && !canAfford ? (
               <p className="mt-0.5 text-[11px] font-semibold text-[#B8142C] leading-tight">
-                Insufficient points — need {shortfall.toLocaleString()} more pts
+                {isPisoDeal
+                  ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+                  : `Insufficient points — need ${shortfall.toLocaleString()} more pts`}
               </p>
             ) : (
               <p className="mt-0.5 text-[11px] text-[#7A6F6B] leading-tight tabular-nums">
-                Balance: {availablePoints.toLocaleString()} pts
+                {isPisoDeal
+                  ? `Coins: ${coinsBalance.toLocaleString()} · ₱40 COD (40 Coins)`
+                  : `Balance: ${safeAvailablePoints.toLocaleString()} pts`}
               </p>
             )}
           </div>
@@ -452,7 +497,12 @@ export function ProductDetailView({
           <button
             type="button"
             disabled={redeemDisabled}
-            onClick={() => setStep('checkout')}
+            onClick={() => {
+              if (activeVariants.length > 0 && !activeVariants.some((v) => v.id === selectedVariantId)) {
+                setSelectedVariantId(activeVariants[0]?.id ?? null);
+              }
+              setVariantSheetOpen(true);
+            }}
             className={`btn-shimmer-gold press-tactile min-h-[46px] shrink-0 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-7 text-[14px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer whitespace-nowrap ${
               redeemDisabled ? 'pointer-events-none opacity-60 from-[#B9B0AC] to-[#A69C98] shadow-none' : ''
             }`}
@@ -461,6 +511,155 @@ export function ProductDetailView({
           </button>
         </div>
       </div>
+
+      {/* Shopee / Lazada-Style Bottom Confirmation Sheet on "Redeem" */}
+      {variantSheetOpen ? (
+        <div
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm reward selection"
+        >
+          <button
+            type="button"
+            aria-label="Close selection sheet"
+            onClick={() => setVariantSheetOpen(false)}
+            className="absolute inset-0 bg-black/50 backdrop-blur-[1px] cursor-pointer"
+          />
+
+          <div className="relative z-10 flex max-h-[82dvh] flex-col rounded-t-3xl border-t border-[#E9D3A1] bg-[#FFFDF9] shadow-2xl">
+            {/* Sheet Header: Thumbnail, Price & Close */}
+            <div className="flex items-start gap-3 border-b border-[#EFE6DC] p-4">
+              <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#E9D3A1] bg-[#F5F1EE]">
+                {coverImage && !failedImages[coverImage] ? (
+                  <img
+                    src={coverImage}
+                    alt={product.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                    <ShoppingBag className="h-7 w-7" aria-hidden="true" />
+                  </div>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-[22px] font-extrabold leading-none text-[#B8142C] tabular-nums">
+                  {categoryMeta.formatPrice(requiredPoints)}
+                </p>
+                <p className="mt-1.5 text-[13px] font-semibold text-[#1A1615] line-clamp-2 leading-snug">
+                  {product.name}
+                </p>
+                <p className="mt-1 text-[11px] font-medium text-[#7A6F6B] tabular-nums">
+                  Qty: 1 · {mainStock > 0 ? `${mainStock} in stock` : 'Out of stock'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setVariantSheetOpen(false)}
+                aria-label="Close"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5DDD5] bg-white text-[#5E5552] hover:bg-[#FAF5EA] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Scrollable Color / Size Picker (NO per-option pts or stock counts) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 space-y-4">
+              {activeVariants.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display text-[13px] font-bold text-[#1A1615]">
+                      Choose Color / Size
+                    </p>
+                    {chosenVariant ? (
+                      <span className="text-[12px] font-semibold text-[#B8142C] truncate">
+                        {chosenVariant.label}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-medium text-[#827874]">Required</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {activeVariants.map((variant) => {
+                      const isSelected = variant.id === selectedVariantId;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => setSelectedVariantId(variant.id)}
+                          className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-4 py-2 text-[13px] font-semibold transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-[#B8142C] bg-[#FDF2F3] text-[#B8142C] ring-1 ring-[#B8142C]/35'
+                              : 'border-[#DDD6D2] bg-white text-[#1A1615] hover:border-[#B8142C]/50'
+                          }`}
+                        >
+                          {isSelected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+                          <span>{variant.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display text-[13px] font-bold text-[#1A1615]">
+                      Option
+                    </p>
+                    <span className="text-[12px] font-semibold text-[#B8142C]">
+                      {chosenVariantLabel}
+                    </span>
+                  </div>
+                  <div className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B8142C] bg-[#FDF2F3] px-4 py-2 text-[13px] font-semibold text-[#B8142C] ring-1 ring-[#B8142C]/30">
+                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Default</span>
+                  </div>
+                  <p className="text-[12px] text-[#5E5552]">
+                    Standard edition pre-selected. Tap <strong>Proceed</strong> below to enter your delivery details.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between rounded-xl border border-[#EFE6DC] bg-white px-3.5 py-2.5 text-[13px]">
+                <span className="font-medium text-[#5E5552]">Quantity</span>
+                <span className="rounded-full border border-[#E9D3A1] bg-[#FAF5EA] px-3 py-0.5 text-[12px] font-bold text-[#7A5416] tabular-nums">
+                  1 item
+                </span>
+              </div>
+            </div>
+
+            {/* Bold Crimson Proceed Action */}
+            <div className="shrink-0 border-t border-[#EFE6DC] bg-white px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={isUnavailable || isSoldOut || !canAfford}
+                onClick={() => {
+                  try {
+                    if (
+                      activeVariants.length > 0 &&
+                      !activeVariants.some((v) => v.id === selectedVariantId)
+                    ) {
+                      setSelectedVariantId(activeVariants[0]?.id ?? null);
+                    }
+                    setVariantSheetOpen(false);
+                    setStep('checkout');
+                  } catch {
+                    setVariantSheetOpen(false);
+                  }
+                }}
+                className="btn-shimmer-gold press-tactile min-h-[48px] w-full rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-5 text-[15px] font-bold text-white shadow-md hover:brightness-105 disabled:opacity-55 disabled:pointer-events-none cursor-pointer"
+              >
+                Proceed
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

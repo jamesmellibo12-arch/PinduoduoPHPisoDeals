@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { type BannerSlot } from '../../types/domain';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
 interface BannerCarouselProps {
   banners: BannerSlot[];
@@ -30,7 +31,7 @@ export function BannerCarousel({ banners, loading }: BannerCarouselProps) {
 
   if (loading) {
     return (
-      <div className="aspect-[16/7] min-h-[150px] w-full animate-pulse rounded-2xl bg-[#EFEBE8]" />
+      <div className="h-[210px] aspect-[16/9.5] w-full animate-pulse rounded-2xl bg-[#EFEBE8]" />
     );
   }
 
@@ -44,15 +45,17 @@ export function BannerCarousel({ banners, loading }: BannerCarouselProps) {
           Promotional Banners (5 Slots)
         </p>
         <p className="mt-1 max-w-md text-[12px] text-[#827874]">
-          No active banners are published yet. Admins can configure up to 5 carousel slots in the
-          Admin Console.
+          No active banners are published yet. The Seller can configure up to 5 carousel slots in
+          the Seller Console.
         </p>
       </div>
     );
   }
 
   const current = slots[activeIndex] ?? slots[0];
-  const imgBroken = !current.image_url || failedUrls[current.image_url];
+  const safeImageUrl = sanitizeExternalUrl(current.image_url);
+  const safeTargetUrl = sanitizeExternalUrl(current.target_url);
+  const imgBroken = !safeImageUrl || failedUrls[safeImageUrl];
 
   const handlePrev = () => setActiveIndex((prev) => (prev - 1 + slots.length) % slots.length);
   const handleNext = () => setActiveIndex((prev) => (prev + 1) % slots.length);
@@ -73,15 +76,15 @@ export function BannerCarousel({ banners, loading }: BannerCarouselProps) {
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative overflow-hidden rounded-2xl border border-[#E9E4E1] bg-[#7A0D1E] aspect-[16/7] min-h-[160px] max-h-[280px] w-full"
+      className="relative overflow-hidden rounded-2xl border border-[#E9E4E1] bg-[#7A0D1E] h-[210px] aspect-[16/9.5] w-full"
     >
-      {!imgBroken && current.image_url ? (
+      {!imgBroken && safeImageUrl ? (
         <img
-          src={current.image_url}
+          src={safeImageUrl}
           alt={current.title || `Promotion banner ${current.slot_number}`}
           referrerPolicy="no-referrer"
-          onError={() => setFailedUrls((prev) => ({ ...prev, [current.image_url as string]: true }))}
-          className="h-full w-full object-cover"
+          onError={() => setFailedUrls((prev) => ({ ...prev, [safeImageUrl]: true }))}
+          className="h-full w-full object-cover object-top"
         />
       ) : (
         <div className="h-full w-full bg-gradient-to-br from-[#8F0E21] via-[#B8142C] to-[#590814]" />
@@ -103,9 +106,9 @@ export function BannerCarousel({ banners, loading }: BannerCarouselProps) {
             {current.subtitle}
           </p>
         ) : null}
-        {current.target_url ? (
+        {safeTargetUrl ? (
           <a
-            href={current.target_url}
+            href={safeTargetUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="pointer-events-auto mt-2.5 inline-flex min-h-[34px] items-center rounded-lg bg-white px-3 text-[12px] font-semibold text-[#990F23] hover:bg-[#FAF5EA] transition-colors"

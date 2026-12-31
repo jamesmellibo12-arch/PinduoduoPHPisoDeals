@@ -5,6 +5,7 @@ export type AdminSection =
   | 'overview'
   | 'chat'
   | 'members'
+  | 'referrals'
   | 'products'
   | 'orders'
   | 'activities'
@@ -157,12 +158,17 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           {(
             [
-              { id: 'chat', label: 'Freedom Chat' },
-              { id: 'gift_codes', label: 'Gift Codes' },
+              { id: 'products', label: 'Products & Stock' },
+              { id: 'orders', label: 'Orders & Refunds' },
+              { id: 'members', label: 'Members Wallet' },
+              { id: 'activities', label: 'Activities Review' },
+              { id: 'referrals', label: 'Referral Invites' },
+              { id: 'gift_codes', label: 'Gift Codes (6)' },
+              { id: 'banners', label: 'Banners (5)' },
               { id: 'popup', label: 'Pop-Up Notice' },
               { id: 'audio', label: 'Background Music' },
-              { id: 'banners', label: '5-Slot Banners' },
               { id: 'verse', label: 'Daily Verse' },
+              { id: 'chat', label: 'Freedom Chat' },
               { id: 'ranks', label: 'Rank Thresholds' },
               { id: 'announcements', label: 'Announcements' },
               { id: 'logs', label: 'Audit Logs' },

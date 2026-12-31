@@ -5,7 +5,24 @@ import { StatusNotice } from '../components/StatusNotice';
 import { normalizePhilippinePhone } from '../config/phoneAuth';
 import { getSupabaseConfig } from '../lib/supabase/config';
 import { registerMemberAccount } from '../services/authService';
+import { registerReferralInvite } from '../services/memberService';
 import { type AppRoute, type UserProfile } from '../types/domain';
+
+const REFERRAL_SESSION_KEY = 'pdd_pending_ref_code';
+
+function loadInitialReferralCode(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('ref')?.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (fromUrl) {
+      window.sessionStorage.setItem(REFERRAL_SESSION_KEY, fromUrl);
+      return fromUrl;
+    }
+    return window.sessionStorage.getItem(REFERRAL_SESSION_KEY)?.trim().toUpperCase() ?? '';
+  } catch {
+    return '';
+  }
+}
 
 interface RegisterPageProps {
   onNavigate: (route: AppRoute) => void;
@@ -18,6 +35,7 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [referralCode, setReferralCode] = useState<string>(() => loadInitialReferralCode());
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -69,6 +87,7 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
         phoneNumber: phoneNumber.trim(),
         password,
         acceptedTerms,
+        referralCode: referralCode.trim().toUpperCase() || undefined,
       });
 
       if (result.status !== 'success') {
@@ -77,6 +96,19 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
       }
 
       if (result.data?.profile) {
+        const cleanedRef = referralCode.trim().toUpperCase();
+        if (cleanedRef) {
+          try {
+            await registerReferralInvite(cleanedRef);
+          } catch {
+            // Do not block signup if referral RPC isn't enabled yet
+          }
+          try {
+            window.sessionStorage.removeItem(REFERRAL_SESSION_KEY);
+          } catch {
+            // Ignore storage restrictions
+          }
+        }
         onAuthSuccess(result.data.profile, '/member');
         return;
       }
@@ -221,6 +253,30 @@ export function RegisterPage({ onNavigate, onAuthSuccess }: RegisterPageProps) {
               className="h-12 w-full rounded-xl border border-[#DDD6D2] bg-white px-4 text-[15px] text-[#1A1615] placeholder:text-[#9A908C] transition-colors focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
             />
           </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="reg-referral"
+            className="mb-1.5 block text-[13px] font-medium text-[#1A1615]"
+          >
+            Referral / Invite Code <span className="font-normal text-[#827874]">(optional)</span>
+          </label>
+          <input
+            id="reg-referral"
+            name="referralCode"
+            type="text"
+            value={referralCode}
+            onChange={(e) => setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+            placeholder="e.g. PDD8K2M"
+            maxLength={32}
+            className="h-12 w-full rounded-xl border border-[#DDD6D2] bg-white px-4 font-mono text-[14px] uppercase tracking-wider text-[#1A1615] placeholder:text-[#9A908C] placeholder:font-sans placeholder:normal-case placeholder:tracking-normal transition-colors focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+          />
+          {referralCode ? (
+            <p className="mt-1 text-[11px] font-medium text-[#0F7B55]">
+              Invite code applied! It will be submitted for Seller review right after signup.
+            </p>
+          ) : null}
         </div>
 
         <label className="flex cursor-pointer items-start gap-3 pt-1 text-[13px] leading-snug text-[#5E5552]">

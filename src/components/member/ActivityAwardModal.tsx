@@ -8,17 +8,32 @@ interface ActivityAwardModalProps {
   onAcknowledge: (notification: NotificationItem) => Promise<void>;
 }
 
-function extractAwardedPoints(notification: NotificationItem): number | null {
+interface ExtractedAward {
+  amount: number;
+  currency: 'Points' | 'Coins';
+}
+
+function extractAward(notification: NotificationItem): ExtractedAward | null {
   const combined = `${notification.title} ${notification.body}`;
+  const coinPlus = combined.match(/\+\s*(\d{1,7})\s*coins?\b/i);
+  if (coinPlus?.[1]) {
+    const val = Number(coinPlus[1]);
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Coins' };
+  }
+  const coinWorded = combined.match(/\b(\d{1,7})\s*coins?\b/i);
+  if (coinWorded?.[1]) {
+    const val = Number(coinWorded[1]);
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Coins' };
+  }
   const plusMatch = combined.match(/\+\s*(\d{1,7})\s*(?:pts?|points?)\b/i);
   if (plusMatch?.[1]) {
     const val = Number(plusMatch[1]);
-    return Number.isFinite(val) && val > 0 ? val : null;
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Points' };
   }
   const wordedMatch = combined.match(/\b(\d{1,7})\s*(?:pts?|points?)\b/i);
   if (wordedMatch?.[1]) {
     const val = Number(wordedMatch[1]);
-    return Number.isFinite(val) && val > 0 ? val : null;
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Points' };
   }
   return null;
 }
@@ -36,7 +51,7 @@ export function ActivityAwardModal({
 
   if (!notification) return null;
 
-  const points = extractAwardedPoints(notification);
+  const award = extractAward(notification);
 
   return (
     <div
@@ -79,16 +94,16 @@ export function ActivityAwardModal({
 
           <p className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE59B]/50 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFE59B]">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span>Reward Received</span>
+            <span>{award?.currency === 'Coins' ? 'Coins Received' : 'Reward Received'}</span>
           </p>
 
-          {points !== null ? (
-            <p className="relative z-10 mt-2.5 font-display text-[38px] font-bold leading-none text-[#FFF9EE] tabular-nums drop-shadow-[0_2px_10px_rgba(212,175,55,0.35)]">
-              +{points.toLocaleString()} points
+          {award !== null ? (
+            <p className="relative z-10 mt-2.5 font-display text-[28px] font-bold leading-tight text-[#FFF9EE] tabular-nums drop-shadow-[0_2px_10px_rgba(212,175,55,0.35)]">
+              Congratulations! You earned +{award.amount.toLocaleString()} {award.currency}
             </p>
           ) : (
             <p className="relative z-10 mt-2.5 font-display text-[26px] font-bold leading-tight text-[#FFF9EE]">
-              Points Awarded!
+              Congratulations! Reward Awarded
             </p>
           )}
         </div>

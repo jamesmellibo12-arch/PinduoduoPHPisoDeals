@@ -56,6 +56,8 @@ export function GiftCodeClaimCard({ onClaimed }: GiftCodeClaimCardProps) {
       }, 6000);
 
       await onClaimed();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not claim gift code. Please try again.');
     } finally {
       setSubmitting(false);
     }

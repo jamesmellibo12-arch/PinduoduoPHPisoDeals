@@ -289,6 +289,90 @@
   animation: sparkle-float 4.8s ease-in-out infinite;
 }
 
+@keyframes splash-pulse-ring-kf {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes ring-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes diagonal-shimmer-kf {
+  0%, 20% {
+    transform: translateX(-60%) rotate(-20deg);
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+  75%, 100% {
+    transform: translateX(60%) rotate(-20deg);
+    opacity: 0;
+  }
+}
+
+.splash-diagonal-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 34%,
+    rgba(255, 226, 138, 0.12) 48%,
+    rgba(255, 245, 210, 0.18) 50%,
+    rgba(245, 179, 1, 0.1) 52%,
+    transparent 66%
+  );
+  animation: diagonal-shimmer-kf 4.8s ease-in-out infinite;
+}
+
+.splash-halo-cw {
+  background: conic-gradient(
+    from 0deg,
+    rgba(245, 179, 1, 0.08) 0deg,
+    #ffe28a 65deg,
+    #f5b301 115deg,
+    rgba(245, 179, 1, 0.08) 170deg,
+    rgba(255, 226, 138, 0.55) 260deg,
+    rgba(245, 179, 1, 0.08) 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: ring-spin 4.2s linear infinite;
+}
+
+.splash-halo-ccw {
+  background: conic-gradient(
+    from 180deg,
+    rgba(255, 226, 138, 0.05) 0deg,
+    #f5b301 50deg,
+    rgba(255, 226, 138, 0.85) 95deg,
+    rgba(255, 226, 138, 0.05) 145deg,
+    rgba(245, 179, 1, 0.4) 290deg,
+    rgba(255, 226, 138, 0.05) 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: ring-spin-reverse 6s linear infinite;
+}
+
+.splash-pulse-ring {
+  animation: splash-pulse-ring-kf 2.6s ease-out infinite;
+}
+
 .splash-ring-sweep {
   background: conic-gradient(
     from 0deg,
@@ -323,6 +407,10 @@
   .splash-logo-pulse,
   .splash-ring-glow,
   .splash-ring-sweep,
+  .splash-halo-cw,
+  .splash-halo-ccw,
+  .splash-pulse-ring,
+  .splash-diagonal-shimmer,
   .popup-sparkle-soft,
   .btn-shimmer-gold::after,
   .confetti-coin,

@@ -30,6 +30,7 @@ import { CheckInBurst } from '../components/member/CheckInBurst';
 import { CustomerServiceWidget } from '../components/member/CustomerServiceWidget';
 import { DailyVerseCard } from '../components/member/DailyVerseCard';
 import { GiftCodeClaimCard } from '../components/member/GiftCodeClaimCard';
+import { InviteFriendCard } from '../components/member/InviteFriendCard';
 import { MemberProfileView } from '../components/member/MemberProfileView';
 import { NotificationsSheet } from '../components/member/NotificationsSheet';
 import { OrdersView } from '../components/member/OrdersView';
@@ -53,6 +54,7 @@ import {
   fetchMembershipRanks,
   fetchMyLeaderboardRank,
   fetchMyOrders,
+  fetchMyReferralInvites,
   fetchNotifications,
   fetchPointsLedger,
   fetchProductsWithDetails,
@@ -75,6 +77,7 @@ import {
   type OrderWithItems,
   type PointsLedgerRow,
   type ProductWithDetails,
+  type ReferralInvite,
   type ShippingAddress,
   type UserProfile,
 } from '../types/domain';
@@ -134,7 +137,7 @@ const MEMBER_HEADER_COPY: Record<
     eyebrow: 'EARN BONUS POINTS',
     title: 'Photo & Video Tasks',
     subtitle:
-      'Upload proof directly from your device gallery to earn one-time points upon Admin approval.',
+      'Upload proof directly from your device gallery to earn one-time points upon Seller approval.',
   },
   points: {
     eyebrow: 'LOYALTY & RANKINGS',
@@ -148,7 +151,10 @@ const MEMBER_HEADER_COPY: Record<
   },
 };
 
-const ROLLING_CHECK_IN_MS = 24 * 60 * 60 * 1000;
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type CheckInWindowState = 'open' | 'checked_in' | 'overnight';
 
 function formatCountdownHms(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -156,6 +162,42 @@ function formatCountdownHms(ms: number): string {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   return [hours, minutes, seconds].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+function getManilaCheckInStatus(
+  nowMs: number,
+  lastCheckInIso: string | null,
+): {
+  state: CheckInWindowState;
+  countdownLabel: string;
+} {
+  const manilaClock = new Date(nowMs + MANILA_OFFSET_MS);
+  const year = manilaClock.getUTCFullYear();
+  const month = manilaClock.getUTCMonth();
+  const day = manilaClock.getUTCDate();
+  const manilaHour = manilaClock.getUTCHours();
+
+  const todaySixAmMs = Date.UTC(year, month, day, 6, 0, 0, 0) - MANILA_OFFSET_MS;
+
+  // Overnight window: 12:00 AM to 5:59 AM PH time -> disabled with live countdown to 6:00 AM PH
+  if (manilaHour < 6) {
+    return {
+      state: 'overnight',
+      countdownLabel: formatCountdownHms(Math.max(0, todaySixAmMs - nowMs)),
+    };
+  }
+
+  // Open window: 6:00 AM to 11:59 PM PH time -> once per day
+  const lastMs = lastCheckInIso ? new Date(lastCheckInIso).getTime() : 0;
+  if (lastMs >= todaySixAmMs) {
+    const tomorrowSixAmMs = todaySixAmMs + DAY_MS;
+    return {
+      state: 'checked_in',
+      countdownLabel: formatCountdownHms(Math.max(0, tomorrowSixAmMs - nowMs)),
+    };
+  }
+
+  return { state: 'open', countdownLabel: '00:00:00' };
 }
 
 export function MemberDashboard({
@@ -185,15 +227,20 @@ export function MemberDashboard({
   const [activities, setActivities] = useState<Activity[]>([]);
   const [submissions, setSubmissions] = useState<ActivitySubmission[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [referralInvites, setReferralInvites] = useState<ReferralInvite[]>([]);
   const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
   const [dailyVerse, setDailyVerse] = useState<DailyVerse | null>(null);
-  const [burstPoints, setBurstPoints] = useState<number | null>(null);
+  const [checkInPopup, setCheckInPopup] = useState<{
+    points: number;
+    newBalance: number;
+  } | null>(null);
   const [selectedMemberCard, setSelectedMemberCard] = useState<{
     userId: string;
     name: string;
     openNonce: number;
   } | null>(null);
   const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
+  const [ordersOverlayOpen, setOrdersOverlayOpen] = useState(false);
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
@@ -213,7 +260,10 @@ export function MemberDashboard({
 
   const inspectActivityAwards = useCallback((list: NotificationItem[]): boolean => {
     const nextUnreadAward = list.find(
-      (n) => n.type === 'activity_award' && !n.is_read && !shownAwardIdsRef.current.has(n.id),
+      (n) =>
+        (n.type === 'activity_award' || n.type === 'wallet_award') &&
+        !n.is_read &&
+        !shownAwardIdsRef.current.has(n.id),
     );
     if (!nextUnreadAward || activeAwardModalRef.current) {
       return false;
@@ -240,6 +290,7 @@ export function MemberDashboard({
         myRankRes,
         actRes,
         notifRes,
+        invitesRes,
         addrRes,
         verseRes,
       ] = await Promise.all([
@@ -254,6 +305,7 @@ export function MemberDashboard({
         fetchMyLeaderboardRank(),
         fetchActivitiesAndSubmissions(profile.id),
         fetchNotifications(profile.id),
+        fetchMyReferralInvites(profile.id),
         fetchShippingAddresses(profile.id),
         fetchDailyVerse(),
       ]);
@@ -285,6 +337,7 @@ export function MemberDashboard({
       prevUnreadRef.current = nextUnread;
 
       setNotifications(nextNotifs);
+      setReferralInvites(invitesRes.data ?? []);
       setAddresses(addrRes.data ?? []);
       setDailyVerse(verseRes.data ?? null);
 
@@ -357,26 +410,30 @@ export function MemberDashboard({
     let active = true;
 
     const checkNotificationsAndBalance = async () => {
-      const notifRes = await fetchNotifications(profile.id);
-      if (!active || notifRes.status !== 'success') return;
-      const nextNotifs = notifRes.data ?? [];
-      const showedAward = inspectActivityAwards(nextNotifs);
-      const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
-      if (
-        !showedAward &&
-        prevUnreadRef.current !== null &&
-        nextUnread > prevUnreadRef.current
-      ) {
-        playNotificationSound();
-      }
-      prevUnreadRef.current = nextUnread;
-      setNotifications(nextNotifs);
-
-      if (showedAward) {
-        const profileRes = await fetchVerifiedProfile(profile.id);
-        if (active && profileRes.status === 'success' && profileRes.data) {
-          onProfileChange(profileRes.data);
+      try {
+        const notifRes = await fetchNotifications(profile.id);
+        if (!active || notifRes.status !== 'success') return;
+        const nextNotifs = notifRes.data ?? [];
+        const showedAward = inspectActivityAwards(nextNotifs);
+        const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
+        if (
+          !showedAward &&
+          prevUnreadRef.current !== null &&
+          nextUnread > prevUnreadRef.current
+        ) {
+          playNotificationSound();
         }
+        prevUnreadRef.current = nextUnread;
+        setNotifications(nextNotifs);
+
+        if (showedAward) {
+          const profileRes = await fetchVerifiedProfile(profile.id);
+          if (active && profileRes.status === 'success' && profileRes.data) {
+            onProfileChange(profileRes.data);
+          }
+        }
+      } catch (err) {
+        console.warn('Notification refresh skipped:', err);
       }
     };
 
@@ -412,30 +469,21 @@ export function MemberDashboard({
     };
   }, [inspectActivityAwards, onProfileChange, profile.id]);
 
-  const nextUnlockMs = todayCheckIn
-    ? new Date(todayCheckIn.created_at).getTime() + ROLLING_CHECK_IN_MS
-    : 0;
-  const remainingCheckInMs = todayCheckIn ? Math.max(0, nextUnlockMs - nowMs) : 0;
-  const isCheckInLocked = Boolean(todayCheckIn) && remainingCheckInMs > 0;
-  const checkInCountdown = formatCountdownHms(remainingCheckInMs);
+  const checkInStatus = getManilaCheckInStatus(nowMs, todayCheckIn?.created_at ?? null);
+  const isCheckInLocked = checkInStatus.state !== 'open';
+  const checkInCountdown = checkInStatus.countdownLabel;
 
+  // Tick every second so overnight countdown updates live and unlocks automatically at 6:00 AM PH
   useEffect(() => {
-    if (!todayCheckIn) return;
-    const unlockAt = new Date(todayCheckIn.created_at).getTime() + ROLLING_CHECK_IN_MS;
-    if (Date.now() >= unlockAt) return;
-
     const interval = window.setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (current >= unlockAt) {
-        window.clearInterval(interval);
-      }
+      setNowMs(Date.now());
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [todayCheckIn]);
+  }, []);
 
   const handleDailyCheckIn = async () => {
+    if (checkInStatus.state !== 'open' || checkingIn) return;
     setCheckingIn(true);
     setCheckInFeedback(null);
     try {
@@ -449,12 +497,17 @@ export function MemberDashboard({
       }
       setNowMs(Date.now());
       playCheckInSound();
-      setBurstPoints(result.data.points_awarded);
-      setCheckInFeedback({
-        tone: 'neutral',
-        message: `Checked in! You earned +${result.data.points_awarded} random points (2–10 random points). Next check-in unlocks in 24 hours. New balance: ${result.data.new_balance.toLocaleString()} pts.`,
+      setCheckInPopup({
+        points: result.data.points_awarded,
+        newBalance: result.data.new_balance,
       });
       await loadMemberData();
+    } catch (err) {
+      setCheckInFeedback({
+        tone: 'warning',
+        message:
+          err instanceof Error ? err.message : 'Daily check-in could not be completed.',
+      });
     } finally {
       setCheckingIn(false);
     }
@@ -488,9 +541,12 @@ export function MemberDashboard({
         onProfileChange(profileRes.data);
       }
 
-      // If another unread activity_award is queued, display it next
+      // If another unread activity_award or wallet_award is queued, display it next
       const nextQueued = remaining.find(
-        (n) => n.type === 'activity_award' && !n.is_read && !shownAwardIdsRef.current.has(n.id),
+        (n) =>
+          (n.type === 'activity_award' || n.type === 'wallet_award') &&
+          !n.is_read &&
+          !shownAwardIdsRef.current.has(n.id),
       );
       if (nextQueued) {
         shownAwardIdsRef.current.add(nextQueued.id);
@@ -612,11 +668,16 @@ export function MemberDashboard({
                 ? `${currentRank.name} Member`
                 : MEMBER_HEADER_COPY[activeTab].eyebrow}
             </p>
-            <h1 className="mt-1 font-display text-[21px] font-bold leading-tight text-white">
-              {activeTab === 'home'
-                ? `Hello, ${displayName}`
-                : MEMBER_HEADER_COPY[activeTab].title}
-            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-[21px] font-bold leading-tight text-white">
+                {activeTab === 'home'
+                  ? `Hello, ${displayName}`
+                  : MEMBER_HEADER_COPY[activeTab].title}
+              </h1>
+              {activeTab === 'home' && myLeadership ? (
+                <LeadershipBadge info={myLeadership} size="xs" />
+              ) : null}
+            </div>
             <p className="mt-1 text-[12px] leading-relaxed text-[#FFF5E4]/90">
               {MEMBER_HEADER_COPY[activeTab].subtitle}
             </p>
@@ -654,49 +715,64 @@ export function MemberDashboard({
                   aria-hidden="true"
                 />
                 <div className="relative z-10 flex flex-col gap-4">
-                  <div>
-                    <p className="text-[11px] font-semibold tracking-[0.12em] text-[#F2D58A]">
-                      {currentRank ? `${currentRank.name} Member` : BRAND_CONFIG.tagline}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-[19px] font-bold">
-                        Hello, {displayName}
-                      </h2>
-                      {myLeadership ? <LeadershipBadge info={myLeadership} size="xs" /> : null}
-                    </div>
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span className="font-display text-[36px] font-bold leading-none tabular-nums text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.25)]">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-white/15 bg-white/10 p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2D58A]">
+                        Points
+                      </p>
+                      <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.25)]">
                         {profile.available_points.toLocaleString()}
-                      </span>
-                      <span className="text-[13px] text-white/85">available pts</span>
+                      </p>
+                      <p className="mt-1 text-[10px] text-white/80">
+                        For Rewards (100 pts)
+                      </p>
                     </div>
-                    <p className="mt-1.5 text-[12px] text-white/75 tabular-nums">
-                      Lifetime: {profile.lifetime_points.toLocaleString()} pts · Redeemed:{' '}
-                      {profile.redeemed_points.toLocaleString()} pts
-                    </p>
+                    <div className="rounded-xl border border-[#FFE59B]/35 bg-[#D4AF37]/15 p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#FFE59B]">
+                        Coins
+                      </p>
+                      <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-[#FFFDF5] drop-shadow-[0_2px_10px_rgba(255,229,155,0.3)]">
+                        {(profile.coins_balance ?? 0).toLocaleString()}
+                      </p>
+                      <p className="mt-1 text-[10px] text-[#FFF5E4]/85">
+                        For ₱40 Deals (40 coins)
+                      </p>
+                    </div>
                   </div>
+                  <p className="text-[12px] text-white/75 tabular-nums">
+                    Lifetime: {profile.lifetime_points.toLocaleString()} pts · Redeemed:{' '}
+                    {profile.redeemed_points.toLocaleString()} pts
+                  </p>
 
                   <div className="flex flex-col gap-2">
                     <button
                       type="button"
                       disabled={isCheckInLocked || checkingIn}
                       onClick={() => void handleDailyCheckIn()}
-                      className="press-tactile inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#F2D58A]/70 bg-gradient-to-b from-[#FFFDF7] to-[#FCEFCC] px-4 text-[13px] font-bold text-[#8E0E22] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.4)] hover:brightness-105 disabled:border-white/25 disabled:bg-none disabled:bg-white/20 disabled:text-white transition-all cursor-pointer tabular-nums"
+                      className={`press-tactile inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-[13px] font-bold transition-all tabular-nums ${
+                        isCheckInLocked
+                          ? 'border border-white/25 bg-white/20 text-white/85 cursor-not-allowed'
+                          : 'border border-[#F2D58A]/70 bg-gradient-to-b from-[#FFFDF7] to-[#FCEFCC] text-[#8E0E22] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.4)] hover:brightness-105 cursor-pointer'
+                      }`}
                     >
                       <CalendarCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
-                        {isCheckInLocked
-                          ? `Next Check-In: ${checkInCountdown}`
-                          : checkingIn
-                            ? 'Checking in…'
-                            : 'Daily Check-In (2–10 random pts)'}
+                        {checkInStatus.state === 'overnight'
+                          ? `Opens at 6:00 AM PH • ${checkInCountdown}`
+                          : checkInStatus.state === 'checked_in'
+                            ? 'Checked In Today'
+                            : checkingIn
+                              ? 'Checking in…'
+                              : 'Daily Check-In (2–10 random pts)'}
                       </span>
                     </button>
-                    {isCheckInLocked && todayCheckIn ? (
-                      <p className="text-center text-[11px] text-[#FFF5E4]/85 tabular-nums">
-                        Last reward: +{todayCheckIn.points_awarded} pts · 24h rolling reset
-                      </p>
-                    ) : null}
+                    <p className="text-center text-[11px] text-[#FFF5E4]/85 tabular-nums">
+                      {checkInStatus.state === 'checked_in' && todayCheckIn
+                        ? `Last reward: +${todayCheckIn.points_awarded} pts · Open 6:00 AM–11:59 PM PH time`
+                        : checkInStatus.state === 'overnight'
+                          ? 'Daily Check-In window: 6:00 AM–11:59 PM PH time'
+                          : 'Open daily 6:00 AM–11:59 PM PH time'}
+                    </p>
                     <button
                       type="button"
                       onClick={() => setActiveTab('rewards')}
@@ -717,6 +793,12 @@ export function MemberDashboard({
                 onClaimed={async () => {
                   await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
                 }}
+              />
+
+              {/* Invite a Friend Referral Card */}
+              <InviteFriendCard
+                referralCode={profile.referral_code}
+                invites={referralInvites}
               />
 
               {/* Bible Verse of the Day (hidden automatically if verse_text is empty) */}
@@ -944,9 +1026,11 @@ export function MemberDashboard({
           {activeTab === 'orders' ? (
             <OrdersView
               orders={orders}
+              products={products}
               loading={loading}
               onOrderChanged={loadMemberData}
               onBrowseRewards={() => setActiveTab('rewards')}
+              onOverlayChange={setOrdersOverlayOpen}
             />
           ) : null}
 
@@ -995,6 +1079,7 @@ export function MemberDashboard({
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        ordersOverlayOpen ||
         addressFormOpen ||
         notificationsOpen ||
         Boolean(selectedMemberCard) ||
@@ -1049,7 +1134,11 @@ export function MemberDashboard({
         onClose={() => setSelectedMemberCard(null)}
       />
 
-      <CheckInBurst points={burstPoints} onDone={() => setBurstPoints(null)} />
+      <CheckInBurst
+        points={checkInPopup?.points ?? null}
+        newBalance={checkInPopup?.newBalance ?? null}
+        onDone={() => setCheckInPopup(null)}
+      />
 
       <ActivityAwardModal
         notification={activeAwardModal}
@@ -1060,9 +1149,11 @@ export function MemberDashboard({
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        ordersOverlayOpen ||
         addressFormOpen ||
         notificationsOpen ||
-        Boolean(selectedMemberCard)
+        Boolean(selectedMemberCard) ||
+        Boolean(checkInPopup)
       ) ? (
         <CustomerServiceWidget
           onOpenChange={setCsOpen}
@@ -1071,6 +1162,7 @@ export function MemberDashboard({
             currentRank,
             ranks,
             myRank,
+            leaderboard,
             orders,
             activeActivitiesCount: activities.filter(
               (a) => a.activity_type === 'photo' || a.activity_type === 'video',
@@ -1078,6 +1170,7 @@ export function MemberDashboard({
             savedAddressesCount: addresses.length,
             unreadNotifications: unreadCount,
             checkInLocked: isCheckInLocked,
+            checkInState: checkInStatus.state,
             lastCheckInPoints: todayCheckIn?.points_awarded ?? null,
             checkInCountdown,
           }}

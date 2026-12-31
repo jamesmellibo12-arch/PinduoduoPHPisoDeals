@@ -19,6 +19,7 @@ import {
   Tag,
   Ticket,
   User,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { AvatarDisplay } from '../components/AvatarDisplay';
@@ -38,6 +39,7 @@ import {
   type AdminSection,
 } from '../components/admin/AdminOverviewView';
 import { AdminProductsView } from '../components/admin/AdminProductsView';
+import { AdminReferralsView } from '../components/admin/AdminReferralsView';
 import {
   AdminAnnouncementsView,
   AdminBannersView,
@@ -77,6 +79,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'chat', label: 'Freedom Chat', icon: MessageCircle },
   { id: 'members', label: 'Members', icon: Users },
+  { id: 'referrals', label: 'Referrals', icon: UserPlus },
   { id: 'products', label: 'Products & Stock', icon: Tag },
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
@@ -109,7 +112,12 @@ const ADMIN_HEADER_COPY: Record<
   members: {
     eyebrow: 'MEMBER DIRECTORY',
     title: 'Members',
-    subtitle: 'Search profiles, adjust points with audit reasons, and review account status.',
+    subtitle: 'Search profiles, adjust points or coins with audit reasons, and review account status.',
+  },
+  referrals: {
+    eyebrow: 'REFERRAL REVIEWS',
+    title: 'Referral Invites',
+    subtitle: 'Approve or reject friend invites and send bonus Points to referrers.',
   },
   products: {
     eyebrow: 'CATALOG & INVENTORY',
@@ -144,7 +152,7 @@ const ADMIN_HEADER_COPY: Record<
   banners: {
     eyebrow: 'HOME CAROUSEL',
     title: '5-Slot Banners',
-    subtitle: 'Manage all 5 home carousel slots with client-side image compression (max 1 MB).',
+    subtitle: 'Manage all 5 home carousel slots with auto-WebP compression (max 1280px).',
   },
   verse: {
     eyebrow: 'INSPIRATION',
@@ -443,6 +451,13 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               adminId={profile.id}
               profiles={bundle?.profiles ?? []}
               ranks={bundle?.ranks ?? []}
+              onChanged={loadData}
+            />
+          ) : null}
+
+          {section === 'referrals' ? (
+            <AdminReferralsView
+              profiles={bundle?.profiles ?? []}
               onChanged={loadData}
             />
           ) : null}

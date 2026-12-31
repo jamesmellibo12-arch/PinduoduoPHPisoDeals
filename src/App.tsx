@@ -24,6 +24,21 @@ import { type AppRoute, type UserProfile } from './types/domain';
 
 const VALID_ROUTES = new Set<AppRoute>(['/login', '/register', '/member', '/admin']);
 const SPLASH_SESSION_KEY = 'pdd_splash_seen';
+export const REFERRAL_SESSION_KEY = 'pdd_pending_ref_code';
+
+function captureReferralCodeFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('ref')?.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (raw && raw.length >= 3 && raw.length <= 32) {
+      window.sessionStorage.setItem(REFERRAL_SESSION_KEY, raw);
+      return raw;
+    }
+  } catch {
+    // Ignore URL/storage restrictions
+  }
+  return null;
+}
 
 function normalizeRoute(pathname: string): AppRoute {
   const cleaned = pathname.replace(/\/+$/, '') || '/login';
@@ -42,7 +57,13 @@ function hasSeenSplash(): boolean {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>(() => normalizeRoute(window.location.pathname));
+  const [route, setRoute] = useState<AppRoute>(() => {
+    const refCode = captureReferralCodeFromUrl();
+    if (refCode) {
+      return '/register';
+    }
+    return normalizeRoute(window.location.pathname);
+  });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
   const [showSplash, setShowSplash] = useState<boolean>(() => !hasSeenSplash());
@@ -110,7 +131,15 @@ export default function App() {
 
   // Keep signed-in users on their verified dashboard when pressing Back
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
+      // Ignore popstate events managed by the overlay/modal back stack
+      if (
+        event.state &&
+        typeof event.state === 'object' &&
+        typeof (event.state as { pddLayerId?: unknown }).pddLayerId === 'string'
+      ) {
+        return;
+      }
       const next = normalizeRoute(window.location.pathname);
       const activeProfile = profileRef.current;
       if (activeProfile && activeProfile.status === 'active') {

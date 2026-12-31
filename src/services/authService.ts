@@ -31,14 +31,26 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
     };
   }
 
-  const profileSelect =
+  const fullSelect =
+    'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
+  const legacySelect =
     'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select(profileSelect)
+    .select(fullSelect)
     .eq('id', userId)
     .maybeSingle();
+
+  if (error && (error.code === '42703' || error.message.toLowerCase().includes('column'))) {
+    const retry = await supabase
+      .from('profiles')
+      .select(legacySelect)
+      .eq('id', userId)
+      .maybeSingle();
+    data = retry.data ? { ...retry.data, coins_balance: 0, referral_code: null } : null;
+    error = retry.error;
+  }
 
   if (error) {
     const code = error.code ? `[${error.code}] ` : '';
@@ -60,9 +72,14 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
     };
   }
 
+  const normalized = data as unknown as UserProfile;
   return {
     status: 'success',
-    data: data as UserProfile,
+    data: {
+      ...normalized,
+      coins_balance: typeof normalized.coins_balance === 'number' ? normalized.coins_balance : 0,
+      referral_code: normalized.referral_code ?? null,
+    },
   };
 }
 

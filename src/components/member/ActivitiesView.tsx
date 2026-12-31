@@ -106,7 +106,7 @@ export function ActivitiesView({
       }
 
       setNotice(
-        `Submitted for "${selectedActivity.title}". Status: Under Review (pending Admin review).`,
+        `Submitted for "${selectedActivity.title}". Status: Under Review (pending Seller review).`,
       );
       setSelectedActivity(null);
       await onSubmitted();
@@ -130,7 +130,7 @@ export function ActivitiesView({
           <EmptyState
             icon={<CheckCircle2 className="h-5 w-5" aria-hidden="true" />}
             title="No active photo or video tasks"
-            description="New gallery proof tasks published by Admins will appear here."
+            description="New gallery proof tasks published by the Seller will appear here."
           />
         </div>
       ) : (
@@ -188,7 +188,7 @@ export function ActivitiesView({
                         ) : existing.status === 'Rejected' ? (
                           <span className="text-[#827874]">Not approved</span>
                         ) : (
-                          <span className="text-[#827874]">Pending Admin review</span>
+                          <span className="text-[#827874]">Pending Seller review</span>
                         )}
                       </div>
                       {existing.review_note ? (

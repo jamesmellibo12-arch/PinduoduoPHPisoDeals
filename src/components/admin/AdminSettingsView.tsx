@@ -3,7 +3,12 @@ import { Bell, BookOpen, ImagePlus, ScrollText, Send } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
 import { DailyVerseCard } from '../member/DailyVerseCard';
-import { compressImageFile, formatBytes } from '../../lib/imageCompression';
+import {
+  BANNER_MAX_DIMENSION,
+  compressImageFile,
+  formatCompressionNote,
+  TARGET_IMAGE_BYTES,
+} from '../../lib/imageCompression';
 import {
   type AdminLogRow,
   adminSaveBannerSlot,
@@ -32,6 +37,7 @@ export function AdminBannersView({
   const [drafts, setDrafts] = useState<BannerSlot[]>([]);
   const [savingSlot, setSavingSlot] = useState<number | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
+  const [slotCompressionNotes, setSlotCompressionNotes] = useState<Record<number, string>>({});
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
@@ -62,7 +68,12 @@ export function AdminBannersView({
     setUploadingSlot(slot);
     setFeedback(null);
     try {
-      const compressed = await compressImageFile(file);
+      const compressed = await compressImageFile(file, {
+        maxDimension: BANNER_MAX_DIMENSION,
+        targetBytes: TARGET_IMAGE_BYTES,
+        initialQuality: 0.78,
+        fallbackQuality: 0.65,
+      });
       const uploaded = await uploadCompressedMediaImage(
         'banners',
         compressed.fileName,
@@ -73,10 +84,16 @@ export function AdminBannersView({
         setFeedback({ tone: 'warning', message: uploaded.message ?? 'Upload failed.' });
         return;
       }
+      const note = formatCompressionNote(
+        compressed.originalBytes,
+        compressed.compressedBytes,
+        compressed.formatLabel,
+      );
       updateDraft(slot, { image_url: uploaded.data });
+      setSlotCompressionNotes((prev) => ({ ...prev, [slot]: note }));
       setFeedback({
         tone: 'neutral',
-        message: `Slot ${slot} image compressed (${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)}) and uploaded.`,
+        message: `Slot ${slot} image uploaded (${note}).`,
       });
     } catch (err) {
       setFeedback({ tone: 'warning', message: err instanceof Error ? err.message : 'Compression failed.' });
@@ -168,6 +185,11 @@ export function AdminBannersView({
                 />
               </label>
             </div>
+            {slotCompressionNotes[draft.slot_number] ? (
+              <p className="text-[11px] font-medium text-[#1F7A5A]">
+                {slotCompressionNotes[draft.slot_number]}
+              </p>
+            ) : null}
             <input
               type="url"
               value={draft.target_url ?? ''}

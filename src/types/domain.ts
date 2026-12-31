@@ -24,6 +24,8 @@ export interface UserProfile {
   role: UserRole;
   status: AccountStatus;
   available_points: number;
+  coins_balance?: number;
+  referral_code?: string | null;
   lifetime_points: number;
   redeemed_points: number;
   avatar_url: string | null;
@@ -108,6 +110,9 @@ export const MAX_PRODUCT_IMAGES = 5;
 export const PRODUCT_RATING_EMOJIS = ['😍', '🔥', '⭐', '👍', '💖', '👑', '✨'] as const;
 
 export const DEFAULT_COURIER = 'J&T Express';
+export const COURIER_OPTIONS = ['J&T Express', 'Flash Express'] as const;
+export type CourierOption = (typeof COURIER_OPTIONS)[number];
+export const PISO_DEAL_COINS_COST = 40;
 export const DEFAULT_ESTIMATED_DELIVERY = 'Estimated 30 days';
 
 export interface Product {
@@ -205,6 +210,14 @@ export interface OrderTimelineEntry {
   actor_id?: string;
 }
 
+export interface TrackingCheckpoint {
+  id?: string;
+  status: string;
+  location?: string;
+  note?: string;
+  timestamp: string;
+}
+
 export interface OrderItem {
   id: string;
   order_id: string;
@@ -241,6 +254,7 @@ export interface Order {
   tracking_number: string | null;
   estimated_delivery?: string | null;
   status_timeline: OrderTimelineEntry[];
+  tracking_timeline?: TrackingCheckpoint[] | null;
   member_note: string | null;
   admin_note: string | null;
   refund_ledger_id: string | null;
@@ -360,6 +374,7 @@ export interface RegisterMemberPayload {
   phoneNumber: string;
   password: string;
   acceptedTerms: boolean;
+  referralCode?: string;
 }
 
 export interface FreedomChatMessage {
@@ -443,5 +458,27 @@ export interface AppAudioSettings {
   updated_at?: string;
 }
 
+export type WalletCurrency = 'points' | 'coins';
 
+export type ReferralInviteStatus = 'Under Review' | 'Approved' | 'Rejected';
 
+export interface ReferralInvite {
+  id: string;
+  referrer_id: string;
+  invited_user_id: string;
+  referral_code: string;
+  status: ReferralInviteStatus;
+  bonus_points_awarded: number;
+  review_note?: string | null;
+  created_at: string;
+  reviewed_at?: string | null;
+  invited_name?: string | null;
+  invited_phone?: string | null;
+}
+
+export interface AdminReferralInviteRow extends ReferralInvite {
+  referrer_name: string;
+  referrer_phone: string | null;
+  invited_name: string;
+  invited_phone: string | null;
+}

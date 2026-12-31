@@ -147,15 +147,17 @@ export function AuthShell({
               }}
               aria-hidden="true"
             />
-            <div className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-[#E6C782] bg-black shadow-[0_0_28px_rgba(212,175,55,0.4)]">
+            <div className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-[#E6C782] bg-[#FFFDF9] p-0.5 shadow-[0_0_28px_rgba(212,175,55,0.4)]">
               {BRAND_CONFIG.officialLogoUrl ? (
                 <img
                   src={BRAND_CONFIG.officialLogoUrl}
                   alt={BRAND_CONFIG.fullName}
+                  decoding="sync"
+                  loading="eager"
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <span className="font-display text-xs font-extrabold text-[#FFE59B]">PDD</span>
+                <span className="font-display text-xs font-extrabold text-[#7A0918]">PDD</span>
               )}
             </div>
           </div>
