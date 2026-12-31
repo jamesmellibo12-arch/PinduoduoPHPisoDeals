@@ -16,14 +16,44 @@ import { type PublicMemberCard } from '../types/domain';
 interface MemberCardModalProps {
   userId: string | null;
   fallbackName?: string;
+  initialCard?: Partial<PublicMemberCard> | null;
   openNonce?: number;
   refreshNonce?: number;
   onClose: () => void;
 }
 
+function buildSeededCard(
+  userId: string,
+  fallbackName?: string,
+  initialCard?: Partial<PublicMemberCard> | null,
+): PublicMemberCard | null {
+  if (!initialCard) return null;
+  return {
+    user_id: initialCard.user_id || userId,
+    full_name: initialCard.full_name || fallbackName || 'Member',
+    avatar_url: initialCard.avatar_url ?? null,
+    avatar_preset: initialCard.avatar_preset ?? null,
+    rank_name: initialCard.rank_name || 'Bronze',
+    badge_color: initialCard.badge_color || '#B07D56',
+    leaderboard_rank: initialCard.leaderboard_rank ?? null,
+    available_points: Number(initialCard.available_points ?? 0) || 0,
+    lifetime_points: Number(initialCard.lifetime_points ?? 0) || 0,
+    coins_balance:
+      initialCard.coins_balance !== undefined && initialCard.coins_balance !== null
+        ? Number(initialCard.coins_balance)
+        : null,
+    bio: initialCard.bio ?? null,
+    favorite_verse: initialCard.favorite_verse ?? null,
+    updated_at: initialCard.updated_at ?? null,
+    is_admin: initialCard.is_admin,
+    phone_number: initialCard.phone_number ?? null,
+  };
+}
+
 export function MemberCardModal({
   userId,
   fallbackName,
+  initialCard,
   openNonce,
   refreshNonce,
   onClose,
@@ -32,6 +62,8 @@ export function MemberCardModal({
   const [card, setCard] = useState<PublicMemberCard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+  const initialCardRef = useRef<Partial<PublicMemberCard> | null | undefined>(initialCard);
+  initialCardRef.current = initialCard;
 
   useBackNavigation(Boolean(userId), onClose);
 
@@ -47,7 +79,13 @@ export function MemberCardModal({
     if (reqId !== requestIdRef.current) return;
 
     if (res.status === 'success' && res.data) {
-      setCard(res.data);
+      setCard((prev) => ({
+        ...res.data!,
+        coins_balance:
+          res.data!.coins_balance !== undefined && res.data!.coins_balance !== null
+            ? res.data!.coins_balance
+            : prev?.coins_balance ?? null,
+      }));
       setError(null);
     } else if (!silent) {
       setError(res.message ?? 'Could not load this member card.');
@@ -57,7 +95,7 @@ export function MemberCardModal({
     }
   }, []);
 
-  // Always run a fresh get_public_member_card RPC on every open/tap (never reuse cached modal data)
+  // Show already-loaded leaderboard row data on frame 0, then silently refresh live details
   useEffect(() => {
     if (!userId) {
       requestIdRef.current += 1;
@@ -67,8 +105,16 @@ export function MemberCardModal({
       return;
     }
 
-    void loadCard(userId, false);
-  }, [userId, openNonce, loadCard]);
+    const seeded = buildSeededCard(userId, fallbackName, initialCardRef.current);
+    if (seeded) {
+      setCard(seeded);
+      setError(null);
+      setLoading(false);
+      void loadCard(userId, true);
+    } else {
+      void loadCard(userId, false);
+    }
+  }, [userId, fallbackName, openNonce, loadCard]);
 
   // Silently re-fetch live profile data when Realtime signals an update to this member's profile
   useEffect(() => {
@@ -238,27 +284,42 @@ export function MemberCardModal({
                 ) : null}
               </div>
 
-              {/* Points Summary (Strictly NO phone, email, or address) */}
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl border border-[#E9D3A1] bg-[#FFF8EB] px-3 py-3 shadow-xs">
-                  <p className="text-[11px] font-semibold text-[#8A6520]">Available Points</p>
-                  <p className="mt-0.5 font-display text-[20px] font-bold text-[#B8142C] tabular-nums">
+              {/* Points & Coins Summary (Strictly NO phone, email, or address) */}
+              <div
+                className={`mt-4 grid gap-2.5 ${
+                  card.coins_balance !== null && card.coins_balance !== undefined
+                    ? 'grid-cols-3'
+                    : 'grid-cols-2'
+                }`}
+              >
+                <div className="rounded-2xl border border-[#E9D3A1] bg-[#FFF8EB] px-2.5 py-3 shadow-xs">
+                  <p className="text-[10px] font-semibold text-[#8A6520]">Available Pts</p>
+                  <p className="mt-0.5 font-display text-[18px] font-bold text-[#B8142C] tabular-nums">
                     {card.available_points.toLocaleString()}
                   </p>
-                  <p className="mt-0.5 text-[10px] font-medium text-[#8A6520]/90">
-                    Leaderboard score
+                  <p className="mt-0.5 text-[9px] font-medium text-[#8A6520]/90">
+                    Leaderboard
                   </p>
                 </div>
-                <div className="rounded-2xl border border-[#EFE5D8] bg-[#FFFBF5] px-3 py-3">
-                  <p className="text-[11px] font-medium text-[#827874] inline-flex items-center gap-1">
+                <div className="rounded-2xl border border-[#EFE5D8] bg-[#FFFBF5] px-2.5 py-3">
+                  <p className="text-[10px] font-medium text-[#827874] inline-flex items-center gap-0.5">
                     <Award className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
-                    Lifetime Points
+                    Lifetime
                   </p>
-                  <p className="mt-0.5 font-display text-[19px] font-bold text-[#1A1615] tabular-nums">
+                  <p className="mt-0.5 font-display text-[18px] font-bold text-[#1A1615] tabular-nums">
                     {card.lifetime_points.toLocaleString()}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-[#827874]">Tier progress</p>
+                  <p className="mt-0.5 text-[9px] text-[#827874]">Tier progress</p>
                 </div>
+                {card.coins_balance !== null && card.coins_balance !== undefined ? (
+                  <div className="rounded-2xl border border-[#E9D3A1] bg-[#FFFDF2] px-2.5 py-3">
+                    <p className="text-[10px] font-semibold text-[#8E6514]">Coins</p>
+                    <p className="mt-0.5 font-display text-[18px] font-bold text-[#7A4D05] tabular-nums">
+                      {card.coins_balance.toLocaleString()}
+                    </p>
+                    <p className="mt-0.5 text-[9px] text-[#8E6514]/90">Piso Deals</p>
+                  </div>
+                ) : null}
               </div>
 
               {/* Bio */}

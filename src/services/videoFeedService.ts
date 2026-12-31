@@ -13,6 +13,9 @@ import {
   type VideoFeedPost,
   type VideoFeedPostType,
   type VideoFeedSettings,
+  type VideoPostReactionSummary,
+  type VideoPostReactor,
+  type VideoReactionType,
   type VideoWatchClaimResult,
 } from '../types/domain';
 import { sanitizeExternalUrl } from '../utils/urlSafety';
@@ -248,7 +251,11 @@ export async function fetchVideoFeedPosts(): Promise<ServiceResult<VideoFeedPost
             .filter((u): u is string => Boolean(u))
         : [];
       const postType: VideoFeedPostType =
-        rawType === 'photos' || rawType === 'photo' ? 'photos' : 'video';
+        rawType === 'photos' || rawType === 'photo'
+          ? 'photos'
+          : rawType === 'text' || rawType === 'message'
+            ? 'text'
+            : 'video';
 
       return {
         id: String(r.id),
@@ -423,7 +430,7 @@ export async function createVideoFeedPost(params: {
         message: 'Upload a video or paste a valid https:// video URL before posting.',
       };
     }
-  } else {
+  } else if (params.postType === 'photos') {
     safePhotoUrls = (params.photoUrls ?? [])
       .map((u) => sanitizeExternalUrl(u, { httpsOnly: true }))
       .filter((u): u is string => Boolean(u))
@@ -435,11 +442,25 @@ export async function createVideoFeedPost(params: {
         message: 'Upload at least 1 photo (max 5) before posting.',
       };
     }
+  } else {
+    if (!cleanCaption) {
+      return {
+        status: 'error',
+        data: null,
+        message: 'Write a message before publishing your text post.',
+      };
+    }
   }
 
   try {
     const mediaUrls =
-      params.postType === 'video' ? (safeVideoUrl ? [safeVideoUrl] : []) : safePhotoUrls;
+      params.postType === 'video'
+        ? safeVideoUrl
+          ? [safeVideoUrl]
+          : []
+        : params.postType === 'photos'
+          ? safePhotoUrls
+          : [];
 
     const { data, error: dbError } = await supabase
       .from('video_feed_posts')
@@ -559,6 +580,179 @@ export async function claimVideoWatchReward(
       status: 'error',
       data: null,
       message: err instanceof Error ? err.message : 'Could not claim video watch reward.',
+    };
+  }
+}
+
+const VALID_REACTION_TYPES = new Set<VideoReactionType>([
+  'like',
+  'heart',
+  'care',
+  'wow',
+  'sad',
+  'angry',
+]);
+
+function normalizeReactionType(raw: unknown): VideoReactionType | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase() as VideoReactionType;
+  return VALID_REACTION_TYPES.has(cleaned) ? cleaned : null;
+}
+
+export async function fetchPostReactions(
+  postIds: string[],
+  currentUserId: string,
+): Promise<Map<string, VideoPostReactionSummary>> {
+  const result = new Map<string, VideoPostReactionSummary>();
+  const { supabase } = requireClient();
+  if (!supabase || postIds.length === 0) return result;
+
+  try {
+    const { data, error } = await supabase
+      .from('video_post_reactions')
+      .select('post_id, user_id, reaction_type')
+      .in('post_id', postIds);
+
+    if (error || !Array.isArray(data)) {
+      return result;
+    }
+
+    for (const rawRow of data as Record<string, unknown>[]) {
+      const postId = String(rawRow.post_id ?? '');
+      const reaction = normalizeReactionType(rawRow.reaction_type);
+      const userId = String(rawRow.user_id ?? '');
+      if (!postId || !reaction) continue;
+
+      let summary = result.get(postId);
+      if (!summary) {
+        summary = { total: 0, counts: {}, myReaction: null };
+        result.set(postId, summary);
+      }
+      summary.total += 1;
+      summary.counts[reaction] = (summary.counts[reaction] ?? 0) + 1;
+      if (userId === currentUserId) {
+        summary.myReaction = reaction;
+      }
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+
+  return result;
+}
+
+export async function setPostReaction(
+  postId: string,
+  userId: string,
+  reactionType: VideoReactionType | null,
+): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    if (reactionType === null) {
+      const { error: dbError } = await supabase
+        .from('video_post_reactions')
+        .delete()
+        .eq('post_id', postId)
+        .eq('user_id', userId);
+      if (dbError) {
+        return {
+          status: 'error',
+          data: null,
+          message: isMissingTableError(dbError)
+            ? 'Table public.video_post_reactions is not created yet in Supabase.'
+            : formatSupabaseError(dbError, 'Could not remove reaction.'),
+        };
+      }
+      return { status: 'success', data: null };
+    }
+
+    const { error: dbError } = await supabase.from('video_post_reactions').upsert(
+      {
+        post_id: postId,
+        user_id: userId,
+        reaction_type: reactionType,
+      },
+      { onConflict: 'post_id,user_id' },
+    );
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message: isMissingTableError(dbError)
+          ? 'Table public.video_post_reactions is not created yet in Supabase.'
+          : formatSupabaseError(dbError, 'Could not save reaction.'),
+      };
+    }
+    return { status: 'success', data: null };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not update reaction.',
+    };
+  }
+}
+
+export async function fetchPostReactors(
+  postId: string,
+): Promise<ServiceResult<VideoPostReactor[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('get_post_reactors', {
+      p_post_id: postId,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: [],
+        message: isMissingTableError(rpcError)
+          ? 'Table public.video_post_reactions is not created yet in Supabase.'
+          : formatSupabaseError(rpcError, 'Could not load reactions.'),
+      };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    const reactors: VideoPostReactor[] = [];
+    for (const item of rows) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const reaction = normalizeReactionType(r.reaction_type ?? r.reaction);
+      if (!reaction) continue;
+      const fullName =
+        (typeof r.full_name === 'string' && r.full_name.trim()) ||
+        (typeof r.display_name === 'string' && r.display_name.trim()) ||
+        [r.first_name, r.last_name]
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          .join(' ')
+          .trim() ||
+        'Member';
+
+      reactors.push({
+        user_id: String(r.user_id ?? r.id ?? ''),
+        full_name: fullName,
+        avatar_url:
+          typeof r.avatar_url === 'string' && r.avatar_url.trim() ? r.avatar_url.trim() : null,
+        avatar_preset:
+          typeof r.avatar_preset === 'string' && r.avatar_preset.trim()
+            ? r.avatar_preset.trim()
+            : null,
+        reaction_type: reaction,
+        created_at:
+          typeof r.created_at === 'string' ? r.created_at : new Date().toISOString(),
+      });
+    }
+
+    return { status: 'success', data: reactors };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load reactions.',
     };
   }
 }

@@ -40,7 +40,7 @@ export function VideoRewardSettingsCard({
       const res = await fetchVideoFeedSettings();
       if (res.data) {
         setRewardPoints(String(res.data.watch_reward_points));
-        setWatchSeconds(res.data.watch_seconds_required || 60);
+        setWatchSeconds(res.data.watch_seconds_required || 30);
         setUpdatedAt(res.data.updated_at ?? null);
       }
       if (res.status === 'error' && res.message) {
@@ -112,7 +112,7 @@ export function VideoRewardSettingsCard({
               Video Watch Reward (Points)
             </h3>
             <p className="text-[11px] text-[#7A6F6B] truncate tabular-nums">
-              1-minute watch ({watchSeconds}s) · Points wallet only
+              30-second watch ({watchSeconds}s) · Points wallet only
             </p>
           </div>
         </div>
@@ -135,7 +135,7 @@ export function VideoRewardSettingsCard({
             htmlFor={compact ? 'feed-reward-pts-compact' : 'feed-reward-pts-admin'}
             className="mb-1 block text-[12px] font-semibold text-[#4C4340]"
           >
-            Points per 1-Min Watch
+            Points per 30s Watch
           </label>
           <input
             id={compact ? 'feed-reward-pts-compact' : 'feed-reward-pts-admin'}
@@ -156,14 +156,14 @@ export function VideoRewardSettingsCard({
             Required Watch Time
           </span>
           <div className="flex h-11 items-center rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] px-3 text-[13px] font-bold text-[#7A5416] tabular-nums">
-            {watchSeconds}s (1:00)
+            {watchSeconds}s (0:{String(watchSeconds % 60).padStart(2, '0')})
           </div>
         </div>
       </div>
 
       <p className="text-[11px] leading-relaxed text-[#6D6360]">
         Auto-credits <strong className="text-[#1A1615]">available_points</strong> only once per
-        video post when a member actively watches for 1 minute. Coins balance is never modified.
+        video post when a member actively watches for 30 seconds. Coins balance is never modified.
         {updatedAt
           ? ` Last updated ${new Date(updatedAt).toLocaleString('en-PH', {
               month: 'short',

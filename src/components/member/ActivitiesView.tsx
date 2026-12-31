@@ -140,72 +140,110 @@ export function ActivitiesView({
             const Icon = isVideoTask ? Video : Camera;
             const existing = submissionByActivityId.get(activity.id);
 
+            const statusMeta = !existing
+              ? {
+                  label: 'Available',
+                  className: 'border-[#E9D3A1] bg-[#FFF8EB] text-[#7A4D05]',
+                }
+              : existing.status === 'Approved'
+                ? {
+                    label: 'Completed',
+                    className: 'border-[#A9DFC9] bg-[#EAF7F1] text-[#0F7B55]',
+                  }
+                : existing.status === 'Rejected'
+                  ? {
+                      label: 'Rejected',
+                      className: 'border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]',
+                    }
+                  : {
+                      label: 'Under Review',
+                      className: 'border-[#F3D89A] bg-[#FEF5E1] text-[#8E5D08]',
+                    };
+
             return (
               <article
                 key={activity.id}
-                className="flex flex-col rounded-2xl border border-[#E9E4E1] bg-white p-5"
+                className="flex flex-col rounded-2xl border border-[#E9D3A1]/90 bg-white p-4 shadow-[0_6px_20px_-14px_rgba(90,20,28,0.22)]"
               >
+                {/* Header row: Crimson/Gold Icon + Task Type/Status + Gold Reward Badge */}
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2 text-[12px] font-medium text-[#827874]">
-                    <Icon className="h-4 w-4 text-[#A97E2F]" aria-hidden="true" />
-                    <span>{isVideoTask ? 'Video Task' : 'Photo Task'}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E9D3A1] text-[#FFE59B] shadow-xs"
+                      style={{
+                        background:
+                          'linear-gradient(145deg, #7A0918 0%, #B8142C 70%, #8C0C1F 100%)',
+                      }}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C6D32]">
+                        {isVideoTask ? 'Video Task' : 'Photo Task'}
+                      </p>
+                      <span
+                        className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold leading-none ${statusMeta.className}`}
+                      >
+                        {statusMeta.label}
+                      </span>
+                    </div>
                   </div>
-                  <span className="font-display text-[15px] font-bold text-[#B8142C] tabular-nums">
+
+                  <span className="inline-flex shrink-0 items-center rounded-xl border border-[#E6C782] bg-gradient-to-br from-[#FFF7DF] to-[#FAE8B8] px-3 py-1.5 font-display text-[13px] font-extrabold text-[#7A4D05] tabular-nums shadow-xs">
                     +{activity.reward_points.toLocaleString()} pts
                   </span>
                 </div>
 
-                <h3 className="mt-2 font-display text-[16px] font-bold text-[#1A1615]">
-                  {activity.title}
-                </h3>
-                {activity.description ? (
-                  <p className="mt-1 text-[13px] text-[#5E5552] leading-relaxed">
-                    {activity.description}
-                  </p>
-                ) : null}
+                {/* Title & Description */}
+                <div className="mt-3.5 min-w-0">
+                  <h3 className="font-display text-[16px] font-bold leading-snug text-[#1A1615] break-words line-clamp-2">
+                    {activity.title}
+                  </h3>
+                  {activity.description ? (
+                    <p className="mt-1.5 text-[13px] leading-relaxed text-[#5E5552] break-words line-clamp-3">
+                      {activity.description}
+                    </p>
+                  ) : null}
+                </div>
 
-                <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#F0EBE8] pt-4 mt-4">
+                {/* Subtle Divider + Helper / Status + Full-Width CTA */}
+                <div className="mt-4 border-t border-[#F0E6DA] pt-3.5">
                   {existing ? (
-                    <div className="w-full space-y-1.5 text-[12px]">
+                    <div className="space-y-1.5 text-[12px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                            existing.status === 'Approved'
-                              ? 'border-[#B7E2D2] bg-[#EAF7F2] text-[#1F7A5A]'
-                              : existing.status === 'Rejected'
-                                ? 'border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
-                                : 'border-[#F3D89A] bg-[#FEF5E1] text-[#8E5D08]'
-                          }`}
-                        >
-                          {existing.status === 'Submitted' || existing.status === 'Under Review'
-                            ? 'Under Review'
-                            : existing.status}
+                        <span className="font-medium text-[#5E5552]">
+                          {existing.reward_paid
+                            ? 'Reward credited to Points wallet'
+                            : existing.status === 'Rejected'
+                              ? 'Submission was not approved'
+                              : 'Pending Seller review'}
                         </span>
                         {existing.reward_paid ? (
-                          <span className="font-semibold text-[#1F7A5A] tabular-nums">
-                            +{existing.reward_points_awarded} pts paid
+                          <span className="font-display font-bold text-[#0F7B55] tabular-nums">
+                            +{existing.reward_points_awarded.toLocaleString()} pts paid
                           </span>
-                        ) : existing.status === 'Rejected' ? (
-                          <span className="text-[#827874]">Not approved</span>
-                        ) : (
-                          <span className="text-[#827874]">Pending Seller review</span>
-                        )}
+                        ) : null}
                       </div>
                       {existing.review_note ? (
-                        <p className="text-[#5E5552]">{existing.review_note}</p>
+                        <p className="rounded-lg bg-[#FAF7F3] px-3 py-2 text-[12px] leading-relaxed text-[#5E5552] break-words">
+                          {existing.review_note}
+                        </p>
                       ) : null}
                     </div>
                   ) : (
-                    <>
-                      <span className="text-[12px] text-[#827874]">Gallery upload · 1× reward</span>
+                    <div className="space-y-2.5">
+                      <p className="text-[11px] font-medium text-[#7A6F6B]">
+                        Accepted: clear gallery photo or short video • 1× reward
+                      </p>
                       <button
                         type="button"
                         onClick={() => openActivity(activity)}
-                        className="min-h-[40px] rounded-xl bg-[#B8142C] px-4 text-[13px] font-semibold text-white hover:bg-[#990F23] transition-colors cursor-pointer"
+                        className="press-tactile flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[13px] font-bold text-white shadow-[0_8px_18px_-10px_rgba(153,15,35,0.65)] transition-all hover:brightness-105 cursor-pointer"
                       >
-                        Upload Proof
+                        <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Upload Proof</span>
                       </button>
-                    </>
+                    </div>
                   )}
                 </div>
               </article>

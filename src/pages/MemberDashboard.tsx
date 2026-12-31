@@ -92,6 +92,7 @@ import {
   type OrderWithItems,
   type PointsLedgerRow,
   type ProductWithDetails,
+  type PublicMemberCard,
   type ReferralInvite,
   type ShippingAddress,
   type StoreMaintenanceSettings,
@@ -149,7 +150,7 @@ const MEMBER_HEADER_COPY: Record<
   video: {
     eyebrow: 'COMMUNITY REELS & POSTS',
     title: 'Video Feed',
-    subtitle: 'Watch short updates for 1 minute to earn bonus Points directly into your wallet.',
+    subtitle: 'Watch short updates for 30 seconds to earn bonus Points directly into your wallet.',
   },
   orders: {
     eyebrow: 'ORDER TRACKING',
@@ -268,6 +269,7 @@ export function MemberDashboard({
   const [selectedMemberCard, setSelectedMemberCard] = useState<{
     userId: string;
     name: string;
+    initialCard?: Partial<PublicMemberCard>;
     openNonce: number;
   } | null>(null);
   const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
@@ -731,7 +733,7 @@ export function MemberDashboard({
           id: `video-watch-${postId}-${Date.now()}`,
           user_id: profile.id,
           title: 'Video Watch Reward!',
-          body: `You earned +${pointsAwarded} Points for watching a video for 1 minute.`,
+          body: `You earned +${pointsAwarded} Points for watching a video for 30 seconds.`,
           type: 'wallet_award',
           ref_id: postId,
           is_read: false,
@@ -785,115 +787,129 @@ export function MemberDashboard({
   }
 
   return (
-    <div className="min-h-dvh w-full overflow-x-clip app-canvas-texture text-[#1A1615] flex flex-col">
+    <div
+      className={`min-h-dvh w-full overflow-x-clip flex flex-col ${
+        activeTab === 'video' ? 'bg-black text-white' : 'app-canvas-texture text-[#1A1615]'
+      }`}
+    >
       {/* Main Content (Strictly Mobile-Only Layout) */}
       <div className="relative flex flex-1 flex-col min-w-0">
-        {/* Compact Sticky Top App Bar */}
-        <header className="sticky top-0 z-30 h-14 border-b border-white/15 bg-[#7A0918]/95 backdrop-blur-md text-white">
-          <div className="flex h-full items-center justify-between gap-2 px-3">
-            <div className="flex items-center gap-2 min-w-0">
-              {activeTab !== 'home' ? (
-                <>
+        {activeTab !== 'video' ? (
+          <>
+            {/* Compact Sticky Top App Bar */}
+            <header className="sticky top-0 z-30 h-14 border-b border-white/15 bg-[#7A0918]/95 backdrop-blur-md text-white">
+              <div className="flex h-full items-center justify-between gap-2 px-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  {activeTab !== 'home' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home')}
+                        aria-label="Back to Home"
+                        className="press-tactile inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1 rounded-full border border-white/85 bg-white px-3 text-[13px] font-bold text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] transition-colors cursor-pointer"
+                      >
+                        <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Back</span>
+                      </button>
+                      <span className="font-display text-[15px] font-bold text-white truncate">
+                        {currentTitle}
+                      </span>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('home')}
+                      className="shrink-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B]"
+                      aria-label={BRAND_CONFIG.fullName}
+                    >
+                      <BrandLogo tone="light" size="sm" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <SoundToggleButton tone="light" />
                   <button
                     type="button"
-                    onClick={() => setActiveTab('home')}
-                    aria-label="Back to Home"
-                    className="press-tactile inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1 rounded-full border border-white/85 bg-white px-3 text-[13px] font-bold text-[#7A0918] shadow-sm hover:bg-[#FFF8EB] transition-colors cursor-pointer"
+                    onClick={() => void loadMemberData()}
+                    aria-label="Refresh member data"
+                    className="press-tactile flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
                   >
-                    <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Back</span>
+                    <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
                   </button>
-                  <span className="font-display text-[15px] font-bold text-white truncate">
-                    {currentTitle}
-                  </span>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('home')}
-                  className="shrink-0 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B]"
-                  aria-label={BRAND_CONFIG.fullName}
-                >
-                  <BrandLogo tone="light" size="sm" />
-                </button>
-              )}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsOpen(true)}
+                    aria-label="Open notifications"
+                    className="press-tactile relative flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
+                  >
+                    <Bell className="h-5 w-5" aria-hidden="true" />
+                    {unreadCount > 0 ? (
+                      <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#7A0918] bg-[#FFE59B] px-1 text-[10px] font-bold text-[#7A0918] tabular-nums">
+                        {unreadCount > 9 ? '9+' : unreadCount}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              </div>
+            </header>
 
-            <div className="flex items-center gap-0.5 shrink-0">
-              <SoundToggleButton tone="light" />
-              <button
-                type="button"
-                onClick={() => void loadMemberData()}
-                aria-label="Refresh member data"
-                className="press-tactile flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
-              >
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setNotificationsOpen(true)}
-                aria-label="Open notifications"
-                className="press-tactile relative flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
-              >
-                <Bell className="h-5 w-5" aria-hidden="true" />
-                {unreadCount > 0 ? (
-                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#7A0918] bg-[#FFE59B] px-1 text-[10px] font-bold text-[#7A0918] tabular-nums">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
-                ) : null}
-              </button>
-            </div>
-          </div>
-        </header>
+            {/* Dedicated Curved Crimson Header Hero Band (high-contrast white/ivory text) */}
+            <section
+              className="relative overflow-hidden rounded-b-[28px] text-white"
+              style={{
+                background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 60%, #8C0C1F 100%)',
+                boxShadow: '0 10px 26px -14px rgba(122, 9, 24, 0.5)',
+              }}
+            >
+              <div
+                className="pointer-events-none absolute -right-14 -top-12 h-44 w-44 rounded-full"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(255,229,155,0.22) 0%, rgba(212,175,55,0.06) 50%, transparent 72%)',
+                }}
+                aria-hidden="true"
+              />
+              <div className="relative z-10 px-4 pt-3.5 pb-9">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F5D487]">
+                  {activeTab === 'home' && currentRank
+                    ? `${currentRank.name} Member`
+                    : MEMBER_HEADER_COPY[activeTab].eyebrow}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-[21px] font-bold leading-tight text-white">
+                    {activeTab === 'home'
+                      ? `Hello, ${displayName}`
+                      : MEMBER_HEADER_COPY[activeTab].title}
+                  </h1>
+                  {activeTab === 'home' && myLeadership ? (
+                    <LeadershipBadge info={myLeadership} size="xs" />
+                  ) : null}
+                </div>
+                <p className="mt-1 text-[12px] leading-relaxed text-[#FFF5E4]/90">
+                  {MEMBER_HEADER_COPY[activeTab].subtitle}
+                </p>
+              </div>
+              <div
+                className="h-[3px] w-full"
+                style={{
+                  background:
+                    'linear-gradient(90deg, transparent 0%, #D4AF37 22%, #FFE59B 50%, #D4AF37 78%, transparent 100%)',
+                }}
+                aria-hidden="true"
+              />
+            </section>
+          </>
+        ) : null}
 
-        {/* Dedicated Curved Crimson Header Hero Band (high-contrast white/ivory text) */}
-        <section
-          className="relative overflow-hidden rounded-b-[28px] text-white"
-          style={{
-            background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 60%, #8C0C1F 100%)',
-            boxShadow: '0 10px 26px -14px rgba(122, 9, 24, 0.5)',
-          }}
+        <main
+          className={
+            activeTab === 'video'
+              ? 'relative z-10 w-full flex-1 p-0 m-0'
+              : 'relative z-10 -mt-4 w-full flex-1 px-3.5 pb-32 touch-pan-y'
+          }
         >
-          <div
-            className="pointer-events-none absolute -right-14 -top-12 h-44 w-44 rounded-full"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(255,229,155,0.22) 0%, rgba(212,175,55,0.06) 50%, transparent 72%)',
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 px-4 pt-3.5 pb-9">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F5D487]">
-              {activeTab === 'home' && currentRank
-                ? `${currentRank.name} Member`
-                : MEMBER_HEADER_COPY[activeTab].eyebrow}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-[21px] font-bold leading-tight text-white">
-                {activeTab === 'home'
-                  ? `Hello, ${displayName}`
-                  : MEMBER_HEADER_COPY[activeTab].title}
-              </h1>
-              {activeTab === 'home' && myLeadership ? (
-                <LeadershipBadge info={myLeadership} size="xs" />
-              ) : null}
-            </div>
-            <p className="mt-1 text-[12px] leading-relaxed text-[#FFF5E4]/90">
-              {MEMBER_HEADER_COPY[activeTab].subtitle}
-            </p>
-          </div>
-          <div
-            className="h-[3px] w-full"
-            style={{
-              background:
-                'linear-gradient(90deg, transparent 0%, #D4AF37 22%, #FFE59B 50%, #D4AF37 78%, transparent 100%)',
-            }}
-            aria-hidden="true"
-          />
-        </section>
-
-        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-32 touch-pan-y">
-          {dataError ? (
+          {dataError && activeTab !== 'video' ? (
             <div className="mb-4">
               <StatusNotice tone="warning" title="Database notice" message={dataError} />
             </div>
@@ -1116,7 +1132,21 @@ export function MemberDashboard({
                           onClick={() =>
                             setSelectedMemberCard({
                               userId: entry.user_id as string,
-                              name: entry.display_name,
+                              name: entryDisplayName,
+                              initialCard: {
+                                user_id: entry.user_id as string,
+                                full_name: entryDisplayName,
+                                avatar_url: entry.avatar_url ?? null,
+                                avatar_preset: entry.avatar_preset ?? null,
+                                rank_name: entry.rank_name,
+                                badge_color: entry.badge_color,
+                                leaderboard_rank: entry.rank_position,
+                                available_points: entry.available_points,
+                                lifetime_points: entry.lifetime_points,
+                                coins_balance: entry.coins_balance ?? null,
+                                phone_number: entry.phone_number ?? null,
+                                updated_at: entry.updated_at ?? null,
+                              },
                               openNonce: Date.now(),
                             })
                           }
@@ -1240,6 +1270,7 @@ export function MemberDashboard({
           {activeTab === 'video' ? (
             <VideoFeedView
               profile={profile}
+              onBack={() => setActiveTab('home')}
               onOverlayChange={setVideoOverlayOpen}
               onRewardClaimed={handleVideoRewardClaimed}
             />
@@ -1357,6 +1388,7 @@ export function MemberDashboard({
       <MemberCardModal
         userId={selectedMemberCard?.userId ?? null}
         fallbackName={selectedMemberCard?.name}
+        initialCard={selectedMemberCard?.initialCard ?? null}
         openNonce={selectedMemberCard?.openNonce}
         refreshNonce={profilesSyncNonce}
         onClose={() => setSelectedMemberCard(null)}
@@ -1385,6 +1417,7 @@ export function MemberDashboard({
 
       {!(
         activeTab === 'chat' ||
+        activeTab === 'video' ||
         rewardsOverlayOpen ||
         videoOverlayOpen ||
         ordersOverlayOpen ||

@@ -15,6 +15,7 @@ import {
   type MembershipRank,
   type MyLeaderboardRank,
   type PointsLedgerRow,
+  type PublicMemberCard,
 } from '../../types/domain';
 
 interface PointsAndRanksViewProps {
@@ -46,6 +47,7 @@ export function PointsAndRanksView({
   const [selectedMember, setSelectedMember] = useState<{
     userId: string;
     name: string;
+    initialCard: Partial<PublicMemberCard>;
     openNonce: number;
   } | null>(null);
 
@@ -379,7 +381,21 @@ export function PointsAndRanksView({
                     onClick={() =>
                       setSelectedMember({
                         userId: entry.user_id as string,
-                        name: entry.display_name,
+                        name: entryDisplayName,
+                        initialCard: {
+                          user_id: entry.user_id as string,
+                          full_name: entryDisplayName,
+                          avatar_url: entry.avatar_url ?? null,
+                          avatar_preset: entry.avatar_preset ?? null,
+                          rank_name: entry.rank_name,
+                          badge_color: entry.badge_color,
+                          leaderboard_rank: entry.rank_position,
+                          available_points: entry.available_points,
+                          lifetime_points: entry.lifetime_points,
+                          coins_balance: entry.coins_balance ?? null,
+                          phone_number: entry.phone_number ?? null,
+                          updated_at: entry.updated_at ?? null,
+                        },
                         openNonce: Date.now(),
                       })
                     }
@@ -408,6 +424,7 @@ export function PointsAndRanksView({
       <MemberCardModal
         userId={selectedMember?.userId ?? null}
         fallbackName={selectedMember?.name}
+        initialCard={selectedMember?.initialCard ?? null}
         openNonce={selectedMember?.openNonce}
         refreshNonce={leaderboardRefreshNonce}
         onClose={() => setSelectedMember(null)}

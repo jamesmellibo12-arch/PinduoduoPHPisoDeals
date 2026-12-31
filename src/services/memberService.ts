@@ -169,6 +169,10 @@ function normalizeLeaderboardEntry(
         : '#B07D56',
     available_points: Number.isFinite(available) ? available : 0,
     lifetime_points: Number.isFinite(lifetime) ? lifetime : 0,
+    coins_balance:
+      raw.coins_balance !== undefined && raw.coins_balance !== null && Number.isFinite(Number(raw.coins_balance))
+        ? Number(raw.coins_balance)
+        : undefined,
     avatar_url: typeof raw.avatar_url === 'string' && raw.avatar_url.trim() ? raw.avatar_url.trim() : null,
     avatar_preset:
       typeof raw.avatar_preset === 'string' && raw.avatar_preset.trim()

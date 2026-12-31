@@ -121,6 +121,10 @@ function normalizeMemberCard(raw: Record<string, unknown>, fallbackUserId: strin
     leaderboard_rank: parsedRank,
     available_points: Number(raw.available_points ?? 0) || 0,
     lifetime_points: Number(raw.lifetime_points ?? 0) || 0,
+    coins_balance:
+      raw.coins_balance !== undefined && raw.coins_balance !== null && Number.isFinite(Number(raw.coins_balance))
+        ? Number(raw.coins_balance)
+        : null,
     bio: typeof raw.bio === 'string' && raw.bio.trim() ? raw.bio.trim() : null,
     favorite_verse:
       typeof raw.favorite_verse === 'string' && raw.favorite_verse.trim()

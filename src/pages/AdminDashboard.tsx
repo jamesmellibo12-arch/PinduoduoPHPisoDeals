@@ -154,7 +154,7 @@ const ADMIN_HEADER_COPY: Record<
   video_feed: {
     eyebrow: 'VIDEO FEED REWARDS',
     title: 'Video Watch Reward',
-    subtitle: 'Set the Points awarded when a member watches a feed video for 1 minute (Points only).',
+    subtitle: 'Set the Points awarded when a member watches a feed video for 30 seconds (Points only).',
   },
   gift_codes: {
     eyebrow: 'PROMO REWARDS',

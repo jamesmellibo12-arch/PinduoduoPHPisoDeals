@@ -350,6 +350,7 @@ export interface LeaderboardEntry {
   badge_color: string;
   available_points: number;
   lifetime_points: number;
+  coins_balance?: number;
   avatar_url?: string | null;
   avatar_preset?: string | null;
   phone_number?: string | null;
@@ -406,6 +407,7 @@ export interface PublicMemberCard {
   leaderboard_rank: number | null;
   available_points: number;
   lifetime_points: number;
+  coins_balance?: number | null;
   bio: string | null;
   favorite_verse: string | null;
   updated_at?: string | null;
@@ -548,11 +550,44 @@ export interface ProductReview {
   reviewed_at?: string | null;
 }
 
-export type VideoFeedPostType = 'video' | 'photos';
+export type VideoFeedPostType = 'video' | 'photos' | 'text';
 
 export const MAX_FEED_PHOTOS = 5;
 export const DEFAULT_WATCH_REWARD_POINTS = 3;
-export const DEFAULT_WATCH_SECONDS_REQUIRED = 60;
+export const DEFAULT_WATCH_SECONDS_REQUIRED = 30;
+
+export type VideoReactionType = 'like' | 'heart' | 'care' | 'wow' | 'sad' | 'angry';
+
+export interface VideoReactionMeta {
+  type: VideoReactionType;
+  emoji: string;
+  label: string;
+  color: string;
+}
+
+export const VIDEO_REACTIONS: VideoReactionMeta[] = [
+  { type: 'like', emoji: '👍', label: 'Like', color: '#3B82F6' },
+  { type: 'heart', emoji: '❤️', label: 'Heart', color: '#F43F5E' },
+  { type: 'care', emoji: '🤗', label: 'Care', color: '#F59E0B' },
+  { type: 'wow', emoji: '😮', label: 'Wow', color: '#EAB308' },
+  { type: 'sad', emoji: '😢', label: 'Sad', color: '#38BDF8' },
+  { type: 'angry', emoji: '😡', label: 'Angry', color: '#EF4444' },
+];
+
+export interface VideoPostReactionSummary {
+  total: number;
+  counts: Partial<Record<VideoReactionType, number>>;
+  myReaction: VideoReactionType | null;
+}
+
+export interface VideoPostReactor {
+  user_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  avatar_preset: string | null;
+  reaction_type: VideoReactionType;
+  created_at: string;
+}
 
 export interface VideoFeedSettings {
   id: number;
