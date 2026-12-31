@@ -547,3 +547,39 @@ export interface ProductReview {
   created_at: string;
   reviewed_at?: string | null;
 }
+
+export type VideoFeedPostType = 'video' | 'photos';
+
+export const MAX_FEED_PHOTOS = 5;
+export const DEFAULT_WATCH_REWARD_POINTS = 3;
+export const DEFAULT_WATCH_SECONDS_REQUIRED = 60;
+
+export interface VideoFeedSettings {
+  id: number;
+  watch_reward_points: number;
+  watch_seconds_required: number;
+  updated_at?: string;
+}
+
+export interface VideoFeedPost {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_phone: string | null;
+  author_avatar_url?: string | null;
+  author_avatar_preset?: string | null;
+  author_updated_at?: string | null;
+  post_type: VideoFeedPostType;
+  caption: string;
+  video_url: string | null;
+  photo_urls: string[];
+  created_at: string;
+}
+
+export interface VideoWatchClaimResult {
+  post_id: string;
+  points_awarded: number;
+  new_balance: number;
+  already_claimed?: boolean;
+}
+

@@ -703,3 +703,217 @@ grant insert, update, delete on public.app_audio_settings to authenticated;
 -- ============================================================================
 alter table public.orders
   add column if not exists tracking_timeline jsonb not null default '[]'::jsonb;
+
+-- ============================================================================
+-- Incremental Migration: Facebook/Reels-Style Video Feed & 1-Min Watch Reward
+-- Strictly publisher-only for 09916127800 & 09618768471
+-- ============================================================================
+
+create or replace function public.is_feed_publisher()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.status = 'active'
+      and regexp_replace(coalesce(p.phone_number, ''), '\D', '', 'g')
+        in ('09916127800', '639916127800', '09618768471', '639618768471')
+  );
+$$;
+
+grant execute on function public.is_feed_publisher() to authenticated;
+
+create table if not exists public.video_feed_settings (
+  id integer primary key default 1 check (id = 1),
+  watch_reward_points integer not null default 3 check (watch_reward_points >= 0 and watch_reward_points <= 500),
+  watch_seconds_required integer not null default 60 check (watch_seconds_required >= 10 and watch_seconds_required <= 600),
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.video_feed_settings (id, watch_reward_points, watch_seconds_required)
+values (1, 3, 60)
+on conflict (id) do nothing;
+
+alter table public.video_feed_settings enable row level security;
+
+drop policy if exists "video_feed_settings_read_all" on public.video_feed_settings;
+create policy "video_feed_settings_read_all"
+  on public.video_feed_settings for select
+  using (true);
+
+drop policy if exists "video_feed_settings_write_admin_or_publisher" on public.video_feed_settings;
+create policy "video_feed_settings_write_admin_or_publisher"
+  on public.video_feed_settings for all
+  using (
+    public.is_feed_publisher()
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin' and p.status = 'active'
+    )
+  )
+  with check (
+    public.is_feed_publisher()
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin' and p.status = 'active'
+    )
+  );
+
+grant select on public.video_feed_settings to anon, authenticated;
+grant insert, update on public.video_feed_settings to authenticated;
+
+create table if not exists public.video_feed_posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  author_name text not null default 'Founder',
+  author_phone text,
+  post_type text not null check (post_type in ('video', 'photos')),
+  caption text not null default '',
+  video_url text,
+  photo_urls text[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+alter table public.video_feed_posts enable row level security;
+
+drop policy if exists "video_feed_posts_read_auth" on public.video_feed_posts;
+create policy "video_feed_posts_read_auth"
+  on public.video_feed_posts for select
+  using (auth.uid() is not null);
+
+drop policy if exists "video_feed_posts_insert_publisher" on public.video_feed_posts;
+create policy "video_feed_posts_insert_publisher"
+  on public.video_feed_posts for insert
+  with check (public.is_feed_publisher() and author_id = auth.uid());
+
+drop policy if exists "video_feed_posts_delete_publisher" on public.video_feed_posts;
+create policy "video_feed_posts_delete_publisher"
+  on public.video_feed_posts for delete
+  using (public.is_feed_publisher());
+
+grant select, insert, delete on public.video_feed_posts to authenticated;
+
+create table if not exists public.video_watch_claims (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.video_feed_posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  points_awarded integer not null default 0,
+  claimed_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+alter table public.video_watch_claims enable row level security;
+
+drop policy if exists "video_watch_claims_select_own" on public.video_watch_claims;
+create policy "video_watch_claims_select_own"
+  on public.video_watch_claims for select
+  using (user_id = auth.uid());
+
+grant select on public.video_watch_claims to authenticated;
+
+create or replace function public.claim_video_watch_reward(p_post_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_post public.video_feed_posts%rowtype;
+  v_profile public.profiles%rowtype;
+  v_reward integer := 3;
+  v_prev_balance integer;
+  v_new_balance integer;
+begin
+  if v_user_id is null then
+    raise exception 'Please sign in to claim watch rewards.';
+  end if;
+
+  select * into v_post
+  from public.video_feed_posts
+  where id = p_post_id and post_type = 'video';
+
+  if not found then
+    raise exception 'Video post not found.';
+  end if;
+
+  select * into v_profile
+  from public.profiles
+  where id = v_user_id
+  for update;
+
+  if not found or v_profile.status <> 'active' then
+    raise exception 'Account is not active.';
+  end if;
+
+  if exists (
+    select 1 from public.video_watch_claims
+    where post_id = p_post_id and user_id = v_user_id
+  ) then
+    return jsonb_build_object(
+      'post_id', p_post_id,
+      'points_awarded', 0,
+      'new_balance', coalesce(v_profile.available_points, 0),
+      'already_claimed', true
+    );
+  end if;
+
+  select coalesce(watch_reward_points, 3) into v_reward
+  from public.video_feed_settings
+  where id = 1;
+
+  v_reward := greatest(0, coalesce(v_reward, 3));
+  v_prev_balance := coalesce(v_profile.available_points, 0);
+  v_new_balance := v_prev_balance + v_reward;
+
+  -- Credits available_points ONLY (never coins_balance)
+  update public.profiles
+  set available_points = v_new_balance,
+      lifetime_points = coalesce(lifetime_points, 0) + v_reward,
+      updated_at = now()
+  where id = v_user_id;
+
+  insert into public.video_watch_claims (post_id, user_id, points_awarded)
+  values (p_post_id, v_user_id, v_reward);
+
+  insert into public.points_ledger (
+    user_id, type, amount, prev_balance, new_balance, status, reason, ref_id
+  ) values (
+    v_user_id,
+    'bonus',
+    v_reward,
+    v_prev_balance,
+    v_new_balance,
+    'completed',
+    'Video Watch Reward (1 min)',
+    p_post_id::text
+  );
+
+  insert into public.notifications (user_id, title, body, type, ref_id, is_read)
+  values (
+    v_user_id,
+    'Video Watch Reward!',
+    'You earned +' || v_reward::text || ' Points for watching a community video for 1 minute.',
+    'wallet_award',
+    p_post_id::text,
+    false
+  );
+
+  return jsonb_build_object(
+    'post_id', p_post_id,
+    'points_awarded', v_reward,
+    'new_balance', v_new_balance,
+    'already_claimed', false
+  );
+end;
+$$;
+
+revoke all on function public.claim_video_watch_reward(uuid) from public;
+grant execute on function public.claim_video_watch_reward(uuid) to authenticated;
+

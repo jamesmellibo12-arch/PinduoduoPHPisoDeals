@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Music,
   Package,
+  PlaySquare,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -53,6 +54,7 @@ import {
   AdminLogsView,
   AdminRanksView,
 } from '../components/admin/AdminSettingsView';
+import { VideoRewardSettingsCard } from '../components/video/VideoRewardSettingsCard';
 import { BRAND_CONFIG } from '../config/brand';
 import {
   resolveDisplayNameWithLeadership,
@@ -90,6 +92,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'reviews', label: 'Buyer Reviews', icon: Star },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
+  { id: 'video_feed', label: 'Video Watch Reward', icon: PlaySquare },
   { id: 'gift_codes', label: 'Gift Codes', icon: Ticket },
   { id: 'welcome_voucher', label: 'Welcome Voucher', icon: Gift },
   { id: 'maintenance', label: 'Store Maintenance / Pause', icon: Wrench },
@@ -147,6 +150,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'TASK MANAGEMENT',
     title: 'Activities',
     subtitle: 'Publish photo and video tasks and review member gallery submissions.',
+  },
+  video_feed: {
+    eyebrow: 'VIDEO FEED REWARDS',
+    title: 'Video Watch Reward',
+    subtitle: 'Set the Points awarded when a member watches a feed video for 1 minute (Points only).',
   },
   gift_codes: {
     eyebrow: 'PROMO REWARDS',
@@ -524,6 +532,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               submissions={bundle?.submissions ?? []}
               onChanged={loadData}
             />
+          ) : null}
+
+          {section === 'video_feed' ? (
+            <VideoRewardSettingsCard userId={profile.id} />
           ) : null}
 
           {section === 'gift_codes' ? (

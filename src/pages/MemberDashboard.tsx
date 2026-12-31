@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageCircle,
   Package,
+  PlaySquare,
   RefreshCw,
   ShoppingBag,
   Trophy,
@@ -37,6 +38,7 @@ import { OrdersView } from '../components/member/OrdersView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
 import { StorePausedScreen } from '../components/member/StorePausedScreen';
+import { VideoFeedView } from '../components/member/VideoFeedView';
 import {
   WELCOME_VOUCHER_POPUP_KEY,
   WelcomeVoucherPopupModal,
@@ -97,7 +99,7 @@ import {
   type WelcomeVoucherSettings,
 } from '../types/domain';
 
-type MemberTab = 'home' | 'chat' | 'rewards' | 'orders' | 'activities' | 'points' | 'profile';
+type MemberTab = 'home' | 'chat' | 'rewards' | 'video' | 'orders' | 'activities' | 'points' | 'profile';
 
 interface MemberDashboardProps {
   profile: UserProfile;
@@ -109,16 +111,18 @@ const DESKTOP_NAV: Array<{ id: MemberTab; label: string; icon: typeof Home }> = 
   { id: 'home', label: 'Home', icon: Home },
   { id: 'chat', label: 'Freedom Chat', icon: MessageCircle },
   { id: 'rewards', label: 'Rewards Shop', icon: ShoppingBag },
+  { id: 'video', label: 'Video', icon: PlaySquare },
   { id: 'orders', label: 'My Orders', icon: Package },
   { id: 'activities', label: 'Photo & Video Tasks', icon: CheckCircle2 },
   { id: 'points', label: 'Points & Ranks', icon: Award },
   { id: 'profile', label: 'Profile & Addresses', icon: User },
 ];
 
-// Strictly fixed 4-tab mobile bottom nav as requested
+// Strictly fixed 5-tab mobile bottom nav (Home | Rewards | Video | Orders | Profile)
 const MOBILE_BOTTOM_NAV: Array<{ id: MemberTab; label: string; icon: typeof Home }> = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'rewards', label: 'Rewards', icon: ShoppingBag },
+  { id: 'video', label: 'Video', icon: PlaySquare },
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'profile', label: 'Profile', icon: User },
 ];
@@ -141,6 +145,11 @@ const MEMBER_HEADER_COPY: Record<
     eyebrow: 'REWARDS MARKETPLACE',
     title: 'Rewards Shop',
     subtitle: 'Redeem your points for Piso Deals, Freebies, and exclusive rewards.',
+  },
+  video: {
+    eyebrow: 'COMMUNITY REELS & POSTS',
+    title: 'Video Feed',
+    subtitle: 'Watch short updates for 1 minute to earn bonus Points directly into your wallet.',
   },
   orders: {
     eyebrow: 'ORDER TRACKING',
@@ -262,6 +271,7 @@ export function MemberDashboard({
     openNonce: number;
   } | null>(null);
   const [rewardsOverlayOpen, setRewardsOverlayOpen] = useState(false);
+  const [videoOverlayOpen, setVideoOverlayOpen] = useState(false);
   const [ordersOverlayOpen, setOrdersOverlayOpen] = useState(false);
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
@@ -271,6 +281,7 @@ export function MemberDashboard({
   const [profilesSyncNonce, setProfilesSyncNonce] = useState(0);
   const prevUnreadRef = useRef<number | null>(null);
   const shownAwardIdsRef = useRef<Set<string>>(new Set());
+  const shownVideoAwardPostIdsRef = useRef<Set<string>>(new Set());
   const activeAwardModalRef = useRef<NotificationItem | null>(null);
   const hasMountedTabRef = useRef(false);
 
@@ -285,7 +296,8 @@ export function MemberDashboard({
       (n) =>
         (n.type === 'activity_award' || n.type === 'wallet_award') &&
         !n.is_read &&
-        !shownAwardIdsRef.current.has(n.id),
+        !shownAwardIdsRef.current.has(n.id) &&
+        !(n.type === 'wallet_award' && n.ref_id && shownVideoAwardPostIdsRef.current.has(n.ref_id)),
     );
     if (!nextUnreadAward || activeAwardModalRef.current) {
       return false;
@@ -641,7 +653,9 @@ export function MemberDashboard({
   const handleAcknowledgeAward = async (notif: NotificationItem) => {
     setAcknowledgingAward(true);
     try {
-      await markNotificationRead(notif.id);
+      if (!notif.id.startsWith('video-watch-')) {
+        await markNotificationRead(notif.id);
+      }
       const remaining = notifications.map((n) =>
         n.id === notif.id ? { ...n, is_read: true } : n,
       );
@@ -661,7 +675,8 @@ export function MemberDashboard({
         (n) =>
           (n.type === 'activity_award' || n.type === 'wallet_award') &&
           !n.is_read &&
-          !shownAwardIdsRef.current.has(n.id),
+          !shownAwardIdsRef.current.has(n.id) &&
+          !(n.type === 'wallet_award' && n.ref_id && shownVideoAwardPostIdsRef.current.has(n.ref_id)),
       );
       if (nextQueued) {
         shownAwardIdsRef.current.add(nextQueued.id);
@@ -672,6 +687,65 @@ export function MemberDashboard({
       setAcknowledgingAward(false);
     }
   };
+
+  const handleVideoRewardClaimed = useCallback(
+    async ({
+      postId,
+      pointsAwarded,
+      newBalance,
+    }: {
+      postId: string;
+      pointsAwarded: number;
+      newBalance: number;
+    }) => {
+      shownVideoAwardPostIdsRef.current.add(postId);
+
+      // Update live available_points immediately (never touch coins_balance)
+      const currentAvailable = Number(profile?.available_points ?? 0);
+      const safeNewBalance = Number(newBalance);
+      const resolvedBalance =
+        Number.isFinite(safeNewBalance) && safeNewBalance >= currentAvailable
+          ? safeNewBalance
+          : currentAvailable + Math.max(0, pointsAwarded);
+      onProfileChange({
+        ...profile,
+        available_points: resolvedBalance,
+      });
+
+      playCheckInSound();
+
+      // Fetch real DB notification if available so acknowledging marks it read cleanly
+      let awardNotif: NotificationItem | null = null;
+      const notifRes = await fetchNotifications(profile.id);
+      if (notifRes.status === 'success' && notifRes.data) {
+        setNotifications(notifRes.data);
+        prevUnreadRef.current = notifRes.data.filter((n) => !n.is_read).length;
+        awardNotif =
+          notifRes.data.find(
+            (n) => n.type === 'wallet_award' && n.ref_id === postId && !n.is_read,
+          ) ?? null;
+      }
+
+      if (!activeAwardModalRef.current) {
+        const modalItem: NotificationItem = awardNotif ?? {
+          id: `video-watch-${postId}-${Date.now()}`,
+          user_id: profile.id,
+          title: 'Video Watch Reward!',
+          body: `You earned +${pointsAwarded} Points for watching a video for 1 minute.`,
+          type: 'wallet_award',
+          ref_id: postId,
+          is_read: false,
+          read_at: null,
+          created_at: new Date().toISOString(),
+        };
+        shownAwardIdsRef.current.add(modalItem.id);
+        setActiveAwardModal(modalItem);
+      }
+
+      await refreshLeaderboardOnly();
+    },
+    [onProfileChange, profile, refreshLeaderboardOnly],
+  );
 
   const handleMarkAllRead = async () => {
     const res = await markAllNotificationsRead(profile.id);
@@ -1163,6 +1237,14 @@ export function MemberDashboard({
             />
           ) : null}
 
+          {activeTab === 'video' ? (
+            <VideoFeedView
+              profile={profile}
+              onOverlayChange={setVideoOverlayOpen}
+              onRewardClaimed={handleVideoRewardClaimed}
+            />
+          ) : null}
+
           {activeTab === 'orders' ? (
             <OrdersView
               userId={profile.id}
@@ -1220,10 +1302,11 @@ export function MemberDashboard({
         </main>
       </div>
 
-      {/* Fixed 4-Tab Mobile Bottom Navigation — hidden during full-screen chats, modals, address form, or checkout */}
+      {/* Fixed 5-Tab Mobile Bottom Navigation — hidden during full-screen chats, modals, address form, or checkout */}
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        videoOverlayOpen ||
         ordersOverlayOpen ||
         addressFormOpen ||
         notificationsOpen ||
@@ -1234,7 +1317,7 @@ export function MemberDashboard({
           aria-label="Member mobile navigation"
           className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 border-t border-[#E9D3A1]/80 bg-[#FFFDF9]/92 backdrop-blur-lg shadow-[0_-6px_24px_-12px_rgba(90,20,28,0.18)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid h-16 grid-cols-4 items-center">
+          <div className="grid h-16 grid-cols-5 items-center">
             {MOBILE_BOTTOM_NAV.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -1246,7 +1329,7 @@ export function MemberDashboard({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`press-tactile flex min-h-[48px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`press-tactile flex min-h-[48px] flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors cursor-pointer ${
                     isActive ? 'text-[#B8142C] font-semibold' : 'text-[#6D6360]'
                   }`}
                 >
@@ -1303,6 +1386,7 @@ export function MemberDashboard({
       {!(
         activeTab === 'chat' ||
         rewardsOverlayOpen ||
+        videoOverlayOpen ||
         ordersOverlayOpen ||
         addressFormOpen ||
         notificationsOpen ||

@@ -10,6 +10,7 @@ export type AdminSection =
   | 'orders'
   | 'reviews'
   | 'activities'
+  | 'video_feed'
   | 'gift_codes'
   | 'welcome_voucher'
   | 'maintenance'
@@ -166,6 +167,7 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
               { id: 'reviews', label: 'Buyer Reviews' },
               { id: 'members', label: 'Members Wallet' },
               { id: 'activities', label: 'Activities Review' },
+              { id: 'video_feed', label: 'Video Watch Reward' },
               { id: 'referrals', label: 'Referral Invites' },
               { id: 'gift_codes', label: 'Gift Codes (6)' },
               { id: 'welcome_voucher', label: 'Welcome Voucher' },
