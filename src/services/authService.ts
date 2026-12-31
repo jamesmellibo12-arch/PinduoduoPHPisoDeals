@@ -32,7 +32,7 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
   }
 
   const fullSelect =
-    'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, welcome_voucher_claimed, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
+    '*, coins_balance, available_points, lifetime_points, welcome_voucher_claimed';
   const legacySelect =
     'id, phone_number, first_name, last_name, role, status, available_points, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at';
 
@@ -87,11 +87,18 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
   }
 
   const normalized = data as unknown as UserProfile;
+  const coercedCoins = Number(normalized.coins_balance ?? 0);
+  const coercedAvailable = Number(normalized.available_points ?? 0);
+  const coercedLifetime = Number(normalized.lifetime_points ?? 0);
+  const coercedRedeemed = Number(normalized.redeemed_points ?? 0);
   return {
     status: 'success',
     data: {
       ...normalized,
-      coins_balance: typeof normalized.coins_balance === 'number' ? normalized.coins_balance : 0,
+      available_points: Number.isFinite(coercedAvailable) ? coercedAvailable : 0,
+      coins_balance: Number.isFinite(coercedCoins) ? coercedCoins : 0,
+      lifetime_points: Number.isFinite(coercedLifetime) ? coercedLifetime : 0,
+      redeemed_points: Number.isFinite(coercedRedeemed) ? coercedRedeemed : 0,
       referral_code: normalized.referral_code ?? null,
       welcome_voucher_claimed: Boolean(normalized.welcome_voucher_claimed),
     },

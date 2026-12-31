@@ -10,6 +10,7 @@ import {
   fetchMemberDetailBundle,
   getMemberRankName,
 } from '../../services/adminService';
+import { fetchFreshProfileRow } from '../../services/memberService';
 import {
   type MembershipRank,
   type OrderWithItems,
@@ -197,13 +198,20 @@ export function AdminMembersView({
         message: `Updated ${selectedMember.first_name || 'Member'} ${adjustCurrency} balance to ${res.data.new_balance.toLocaleString()} ${unit}.`,
       });
       await onChanged();
-      await openMember({
-        ...selectedMember,
-        available_points:
-          adjustCurrency === 'points' ? res.data.new_balance : selectedMember.available_points,
-        coins_balance:
-          adjustCurrency === 'coins' ? res.data.new_balance : (selectedMember.coins_balance ?? 0),
-      });
+      const freshProfileRes = await fetchFreshProfileRow(selectedMember.id);
+      const nextMember: UserProfile =
+        freshProfileRes.status === 'success' && freshProfileRes.data
+          ? freshProfileRes.data
+          : {
+              ...selectedMember,
+              available_points:
+                adjustCurrency === 'points' ? res.data.new_balance : selectedMember.available_points,
+              coins_balance:
+                adjustCurrency === 'coins'
+                  ? res.data.new_balance
+                  : Number(selectedMember.coins_balance ?? 0),
+            };
+      await openMember(nextMember);
     } catch (err) {
       setAdjustError(
         err instanceof Error ? err.message : `Could not adjust member ${adjustCurrency}.`,

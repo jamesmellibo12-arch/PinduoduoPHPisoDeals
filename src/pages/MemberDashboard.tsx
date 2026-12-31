@@ -411,13 +411,13 @@ export function MemberDashboard({
     void loadMemberData();
   }, [loadMemberData]);
 
-  // Always re-fetch fresh profile & leaderboard when switching back to Home or Points & Ranks
+  // Always re-fetch fresh profile & leaderboard when switching back to Home, Points & Ranks, or Profile
   useEffect(() => {
     if (!hasMountedTabRef.current) {
       hasMountedTabRef.current = true;
       return;
     }
-    if (activeTab === 'home' || activeTab === 'points') {
+    if (activeTab === 'home' || activeTab === 'points' || activeTab === 'profile') {
       void refreshLeaderboardOnly();
     }
   }, [activeTab, refreshLeaderboardOnly]);
@@ -579,17 +579,21 @@ export function MemberDashboard({
       playCheckInSound();
       setVoucherPopupOpen(false);
 
-      const pts = res.data.points_awarded;
-      const coins = res.data.coins_awarded;
+      const pts = Number(res.data.points_awarded ?? 0);
+      const coins = Number(res.data.coins_awarded ?? 0);
+      const currentAvailable = Number(profile?.available_points ?? 0);
+      const currentCoins = Number(profile?.coins_balance ?? 0);
+      const nextAvailable = Number(res.data.new_balance);
+      const nextCoins = Number(res.data.new_coins_balance);
       const updatedProfile: UserProfile = {
         ...profile,
         welcome_voucher_claimed: true,
-        available_points:
-          res.data.new_balance > 0 ? res.data.new_balance : profile.available_points + pts,
-        coins_balance:
-          res.data.new_coins_balance > 0
-            ? res.data.new_coins_balance
-            : (profile.coins_balance ?? 0) + coins,
+        available_points: Number.isFinite(nextAvailable) && nextAvailable >= currentAvailable
+          ? nextAvailable
+          : currentAvailable + pts,
+        coins_balance: Number.isFinite(nextCoins) && nextCoins >= currentCoins
+          ? nextCoins
+          : currentCoins + coins,
       };
       onProfileChange(updatedProfile);
 
@@ -816,7 +820,7 @@ export function MemberDashboard({
                         Points
                       </p>
                       <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.25)]">
-                        {profile.available_points.toLocaleString()}
+                        {Number(profile?.available_points ?? 0).toLocaleString()}
                       </p>
                       <p className="mt-1 text-[10px] text-white/80">
                         For Rewards (100 pts)
@@ -827,7 +831,7 @@ export function MemberDashboard({
                         Coins
                       </p>
                       <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-[#FFFDF5] drop-shadow-[0_2px_10px_rgba(255,229,155,0.3)]">
-                        {(profile.coins_balance ?? 0).toLocaleString()}
+                        {Number(profile?.coins_balance ?? 0).toLocaleString()}
                       </p>
                       <p className="mt-1 text-[10px] text-[#FFF5E4]/85">
                         For ₱40 Deals (40 coins)

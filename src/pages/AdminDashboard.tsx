@@ -229,11 +229,21 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
       const res = await fetchAdminDashboardBundle();
       if (res.status === 'success' && res.data) {
         setBundle(res.data);
+        const ownFreshRow = res.data.profiles.find((p) => p.id === profile.id);
+        if (ownFreshRow) {
+          onProfileChange({
+            ...ownFreshRow,
+            available_points: Number(ownFreshRow.available_points ?? 0),
+            coins_balance: Number(ownFreshRow.coins_balance ?? 0),
+            lifetime_points: Number(ownFreshRow.lifetime_points ?? 0),
+            redeemed_points: Number(ownFreshRow.redeemed_points ?? 0),
+          });
+        }
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onProfileChange, profile.id]);
 
   useEffect(() => {
     void loadData();

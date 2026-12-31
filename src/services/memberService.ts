@@ -835,7 +835,26 @@ export async function deleteShippingAddress(addressId: string): Promise<ServiceR
 }
 
 const PROFILE_FRESH_SELECT =
+  '*, coins_balance, available_points, lifetime_points, welcome_voucher_claimed';
+const PROFILE_FRESH_LEGACY_SELECT =
   'id, phone_number, first_name, last_name, avatar_url, avatar_preset, bio, favorite_verse, available_points, lifetime_points, redeemed_points, role, status, created_at, updated_at';
+
+function normalizeFreshProfile(raw: unknown): UserProfile {
+  const row = raw as UserProfile;
+  const coercedCoins = Number(row.coins_balance ?? 0);
+  const coercedAvailable = Number(row.available_points ?? 0);
+  const coercedLifetime = Number(row.lifetime_points ?? 0);
+  const coercedRedeemed = Number(row.redeemed_points ?? 0);
+  return {
+    ...row,
+    available_points: Number.isFinite(coercedAvailable) ? coercedAvailable : 0,
+    coins_balance: Number.isFinite(coercedCoins) ? coercedCoins : 0,
+    lifetime_points: Number.isFinite(coercedLifetime) ? coercedLifetime : 0,
+    redeemed_points: Number.isFinite(coercedRedeemed) ? coercedRedeemed : 0,
+    referral_code: row.referral_code ?? null,
+    welcome_voucher_claimed: Boolean(row.welcome_voucher_claimed),
+  };
+}
 
 function formatProfileDbError(
   error: { code?: string; message?: string },
@@ -849,11 +868,21 @@ export async function fetchFreshProfileRow(userId: string): Promise<ServiceResul
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { data, error: dbError } = await supabase
+  let { data, error: dbError } = await supabase
     .from('profiles')
     .select(PROFILE_FRESH_SELECT)
     .eq('id', userId)
     .single();
+
+  if (dbError && (dbError.code === '42703' || dbError.message.toLowerCase().includes('column'))) {
+    const retry = await supabase
+      .from('profiles')
+      .select(PROFILE_FRESH_LEGACY_SELECT)
+      .eq('id', userId)
+      .single();
+    data = retry.data;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -869,7 +898,7 @@ export async function fetchFreshProfileRow(userId: string): Promise<ServiceResul
       message: '[NO_ROW] Your profile row could not be found in public.profiles.',
     };
   }
-  return { status: 'success', data: data as UserProfile };
+  return { status: 'success', data: normalizeFreshProfile(data) };
 }
 
 export async function updateOwnProfileAvatar(
@@ -879,7 +908,7 @@ export async function updateOwnProfileAvatar(
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { data, error: dbError } = await supabase
+  let { data, error: dbError } = await supabase
     .from('profiles')
     .update({
       avatar_preset: avatar.avatar_preset ? avatar.avatar_preset.trim() : null,
@@ -888,6 +917,20 @@ export async function updateOwnProfileAvatar(
     .eq('id', userId)
     .select(PROFILE_FRESH_SELECT)
     .single();
+
+  if (dbError && (dbError.code === '42703' || dbError.message.toLowerCase().includes('column'))) {
+    const retry = await supabase
+      .from('profiles')
+      .update({
+        avatar_preset: avatar.avatar_preset ? avatar.avatar_preset.trim() : null,
+        avatar_url: avatar.avatar_url ? avatar.avatar_url.trim() : null,
+      })
+      .eq('id', userId)
+      .select(PROFILE_FRESH_LEGACY_SELECT)
+      .single();
+    data = retry.data;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -903,7 +946,7 @@ export async function updateOwnProfileAvatar(
       message: '[0_ROWS] No profile row was updated. Please check database permissions.',
     };
   }
-  return { status: 'success', data: data as UserProfile };
+  return { status: 'success', data: normalizeFreshProfile(data) };
 }
 
 export async function updateOwnProfileNames(
@@ -937,12 +980,23 @@ export async function updateOwnProfileNames(
     favorite_verse: updates.favorite_verse ? updates.favorite_verse.trim() : null,
   };
 
-  const { data, error: dbError } = await supabase
+  let { data, error: dbError } = await supabase
     .from('profiles')
     .update(payload)
     .eq('id', userId)
     .select(PROFILE_FRESH_SELECT)
     .single();
+
+  if (dbError && (dbError.code === '42703' || dbError.message.toLowerCase().includes('column'))) {
+    const retry = await supabase
+      .from('profiles')
+      .update(payload)
+      .eq('id', userId)
+      .select(PROFILE_FRESH_LEGACY_SELECT)
+      .single();
+    data = retry.data;
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return {
@@ -958,7 +1012,7 @@ export async function updateOwnProfileNames(
       message: '[0_ROWS] No profile row was updated. Please check database permissions.',
     };
   }
-  return { status: 'success', data: data as UserProfile };
+  return { status: 'success', data: normalizeFreshProfile(data) };
 }
 
 export async function uploadProfileAvatar(

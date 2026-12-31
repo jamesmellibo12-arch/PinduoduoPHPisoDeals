@@ -251,7 +251,7 @@ export function MemberProfileView({
             Points Balance
           </p>
           <p className="mt-1 font-display text-[22px] font-bold leading-none tabular-nums">
-            {profile.available_points.toLocaleString()}
+            {Number(profile?.available_points ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-[10px] text-[#FFF5E4]/80">For Rewards items</p>
         </div>
@@ -261,7 +261,7 @@ export function MemberProfileView({
             Coins Balance
           </p>
           <p className="mt-1 font-display text-[22px] font-bold leading-none tabular-nums text-[#7A4D05]">
-            {(profile.coins_balance ?? 0).toLocaleString()}
+            {Number(profile?.coins_balance ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-[10px] text-[#7A5416]/90">₱40 Piso Deals (40 Coins)</p>
         </div>

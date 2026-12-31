@@ -23,6 +23,11 @@ import {
 const MESSENGER_GROUP_URL =
   'https://www.messenger.com/j/I-k73-0jRI5vkR-Q/?send_source=gc%3Acopy_invite_link_t';
 
+const AGENT_NAME = 'Samantha';
+const AGENT_SUBTITLE = 'Customer Service Support';
+const TYPING_MIN_MS = 10000;
+const TYPING_MAX_EXTRA_MS = 5000;
+
 interface ChatMessage {
   id: string;
   sender: 'bot' | 'member';
@@ -53,10 +58,12 @@ export interface CustomerServiceContext {
 }
 
 const QUICK_TOPICS = [
+  'My Points & Coins',
+  'Top 5 Leaderboard',
   'Piso Deals (₱40)',
   'Rewards (100 pts)',
   'Daily Check-In',
-  'My Points & Top 5',
+  'Welcome Voucher',
   'Gift Codes',
   'Track My Order',
   'Who are the Founders?',
@@ -67,10 +74,167 @@ const GUEST_QUICK_TOPICS = [
   'Piso Deals (₱40)',
   'Rewards (100 pts)',
   'Daily Check-In',
+  'Welcome Voucher',
   'Who are the Founders?',
   'How to Register',
   'Forgot Password',
 ];
+
+/**
+ * Lightweight high-DPI circular cartoon/anime-style SVG avatar for Samantha.
+ * Zero external image dependencies so it always renders crisply on every device.
+ */
+function SamanthaAvatar({ sizeClass = 'h-9 w-9', ringClass = 'ring-2 ring-[#FFE59B]' }: {
+  sizeClass?: string;
+  ringClass?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#FFF4D6] via-[#FFE9DC] to-[#FFD6C2] ${sizeClass} ${ringClass} shadow-xs`}
+    >
+      <svg
+        viewBox="0 0 80 80"
+        className="h-full w-full"
+        role="img"
+        aria-label="Samantha Customer Service avatar"
+      >
+        <defs>
+          <radialGradient id="samBg" cx="50%" cy="35%" r="65%">
+            <stop offset="0%" stopColor="#FFFDF5" />
+            <stop offset="65%" stopColor="#FFEBD9" />
+            <stop offset="100%" stopColor="#F9CFC2" />
+          </radialGradient>
+          <linearGradient id="samHair" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#3B2322" />
+            <stop offset="55%" stopColor="#2A1718" />
+            <stop offset="100%" stopColor="#1D0F10" />
+          </linearGradient>
+          <linearGradient id="samBlouse" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="100%" stopColor="#F4EBE4" />
+          </linearGradient>
+        </defs>
+
+        {/* Backdrop */}
+        <circle cx="40" cy="40" r="40" fill="url(#samBg)" />
+
+        {/* Back hair silhouette */}
+        <path
+          d="M17 44 C15 24, 24 12, 40 12 C56 12, 65 24, 63 44 C64 56, 61 65, 57 67 L23 67 C19 65, 16 56, 17 44 Z"
+          fill="url(#samHair)"
+        />
+
+        {/* Shoulders & crisp collared blouse */}
+        <path
+          d="M16 80 C18 65, 27 59, 40 59 C53 59, 62 65, 64 80 Z"
+          fill="url(#samBlouse)"
+        />
+        {/* Crimson scarf / collar tie */}
+        <path d="M35 61 L40 70 L45 61 L42.5 59.5 L40 63.5 L37.5 59.5 Z" fill="#B8142C" />
+        <path d="M37.5 64 L40 76 L42.5 64 Z" fill="#990F23" />
+        {/* Tiny gold pin */}
+        <circle cx="40" cy="63.5" r="1.4" fill="#E6C782" />
+
+        {/* Neck */}
+        <rect x="35" y="51" width="10" height="11" rx="4" fill="#FAD7C3" />
+        <path d="M35 53 C38 56, 42 56, 45 53 L45 51 L35 51 Z" fill="#EABBA4" />
+
+        {/* Face */}
+        <path
+          d="M23 36 C23 23, 30 18, 40 18 C50 18, 57 23, 57 36 C57 48, 49 55, 40 55 C31 55, 23 48, 23 36 Z"
+          fill="#FFE2CF"
+        />
+
+        {/* Rosy cheeks */}
+        <ellipse cx="29.5" cy="43.5" rx="4.2" ry="2.4" fill="#F49A9A" opacity="0.45" />
+        <ellipse cx="50.5" cy="43.5" rx="4.2" ry="2.4" fill="#F49A9A" opacity="0.45" />
+
+        {/* Anime eyes */}
+        <g>
+          {/* Left eye */}
+          <ellipse cx="32" cy="38" rx="4.2" ry="4.9" fill="#2A1718" />
+          <ellipse cx="32" cy="39.2" rx="3.4" ry="2.9" fill="#6F3733" />
+          <circle cx="30.6" cy="36.3" r="1.6" fill="#FFFFFF" />
+          <circle cx="33.5" cy="40.4" r="0.85" fill="#FFF7E2" />
+          <path d="M26.8 34.4 C29 31.8, 34.6 31.8, 36.8 34.5" fill="none" stroke="#1D0F10" strokeWidth="1.9" strokeLinecap="round" />
+
+          {/* Right eye */}
+          <ellipse cx="48" cy="38" rx="4.2" ry="4.9" fill="#2A1718" />
+          <ellipse cx="48" cy="39.2" rx="3.4" ry="2.9" fill="#6F3733" />
+          <circle cx="46.6" cy="36.3" r="1.6" fill="#FFFFFF" />
+          <circle cx="49.5" cy="40.4" r="0.85" fill="#FFF7E2" />
+          <path d="M43.2 34.5 C45.4 31.8, 51 31.8, 53.2 34.4" fill="none" stroke="#1D0F10" strokeWidth="1.9" strokeLinecap="round" />
+        </g>
+
+        {/* Soft eyebrows */}
+        <path d="M27.5 30.2 C30 28.8, 33.5 29, 35.5 30.2" fill="none" stroke="#3B2322" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M44.5 30.2 C46.5 29, 50 28.8, 52.5 30.2" fill="none" stroke="#3B2322" strokeWidth="1.2" strokeLinecap="round" />
+
+        {/* Subtle nose */}
+        <path d="M39.5 42.2 L40.5 43.3" stroke="#E0A990" strokeWidth="1.1" strokeLinecap="round" />
+
+        {/* Warm gentle smile */}
+        <path
+          d="M35 46.8 C37.2 50, 42.8 50, 45 46.8"
+          fill="none"
+          stroke="#B84B55"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+
+        {/* Hair bangs & glossy shine */}
+        <path
+          d="M21 34 C21 20, 29 14, 40 14 C51 14, 59 20, 59 34 C56 26, 52 24, 49 28 C47 22, 41 21, 38 28 C35 23, 30 23, 27 29 C24.5 26, 22.5 28, 21 34 Z"
+          fill="url(#samHair)"
+        />
+        <path
+          d="M29 20.5 C34 17.5, 44 17.5, 50 20.5"
+          fill="none"
+          stroke="#7A4C47"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          opacity="0.6"
+        />
+
+        {/* Side hair strands framing cheeks */}
+        <path d="M21.5 32 C20 42, 21 52, 25 58 C23.5 50, 23.5 41, 24.5 33 Z" fill="url(#samHair)" />
+        <path d="M58.5 32 C60 42, 59 52, 55 58 C56.5 50, 56.5 41, 55.5 33 Z" fill="url(#samHair)" />
+
+        {/* Customer Service Headset headband */}
+        <path
+          d="M19 37 C19 18, 28 11, 40 11 C52 11, 61 18, 61 37"
+          fill="none"
+          stroke="#8E0E22"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M21.5 29 C24 17, 31 12.5, 40 12.5 C49 12.5, 56 17, 58.5 29"
+          fill="none"
+          stroke="#FFE59B"
+          strokeWidth="0.9"
+          strokeLinecap="round"
+          opacity="0.85"
+        />
+
+        {/* Headset earcups */}
+        <rect x="14.5" y="33.5" width="7.2" height="12.5" rx="3.6" fill="#B8142C" stroke="#FFE59B" strokeWidth="1.2" />
+        <rect x="58.3" y="33.5" width="7.2" height="12.5" rx="3.6" fill="#B8142C" stroke="#FFE59B" strokeWidth="1.2" />
+
+        {/* Microphone boom */}
+        <path
+          d="M18.5 45 C19.5 51, 25 52.5, 31.5 50.8"
+          fill="none"
+          stroke="#4A3C3B"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <ellipse cx="32.5" cy="50.6" rx="2.4" ry="1.6" fill="#7A0918" stroke="#FFE59B" strokeWidth="0.7" />
+      </svg>
+    </span>
+  );
+}
 
 function nowTimeLabel(): string {
   try {
@@ -254,7 +418,20 @@ function isPisoDealQuery(q: string): boolean {
     q.includes('peso') ||
     q.includes('manila') ||
     q.includes('5-7') ||
-    q.includes('5–7')
+    q.includes('5–7') ||
+    q.includes('flash express')
+  );
+}
+
+function isWelcomeVoucherQuery(q: string): boolean {
+  return (
+    q.includes('welcome voucher') ||
+    q.includes('welcome bonus') ||
+    q.includes('welcome gift') ||
+    q.includes('voucher') ||
+    q.includes('new member bonus') ||
+    q.includes('sign up bonus') ||
+    q.includes('signup bonus')
   );
 }
 
@@ -263,35 +440,44 @@ function isGiftCodeQuery(q: string): boolean {
     q.includes('gift code') ||
     q.includes('giftcode') ||
     q.includes('promo') ||
-    q.includes('voucher') ||
     q.includes('coupon') ||
     q.includes('code')
   );
+}
+
+function getLiveCoins(profile: UserProfile): number {
+  const n = Number(profile?.coins_balance ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function getLivePoints(profile: UserProfile): number {
+  const n = Number(profile?.available_points ?? 0);
+  return Number.isFinite(n) ? n : 0;
 }
 
 function buildPasswordRecoveryReply(
   lang: ReplyLanguage,
   displayName?: string,
 ): { text: string; showMessengerCta: boolean } {
-  const greetingName = displayName ? `, ${displayName}` : '';
+  const hi = displayName ? `, ${displayName}` : '';
 
   if (lang === 'bis') {
     return {
       showMessengerCta: true,
-      text: `Maayong adlaw${greetingName}! Panalanginan ka sa Ginoo! 🙏\n\nAyaw kabalaka kung nakalimot ka sa imong password. Para matabangan ka namo og luwas nga password reset, palihog i-message ang atoang Seller sa Messenger Group Chat sa ubos ug ihatag ang:\n• Imong registered full name\n• Imong registered mobile number\n\n🔒 Pahinumdom sa seguridad: Ayaw gyud i-post ang imong bag-ong password sa public chat. Ang atoang Seller ang mo-verify sa imong account ug motabang nimo sa luwas nga pag-reset.\n\nI-tap lang ang button sa ubos aron mo-open diretso sa atoang Messenger Group Chat!`,
+      text: `Maayong adlaw${hi} ug God bless! Ako si Samantha. 🙏\n\nAyaw gyud kabalaka kung nakalimot ka sa imong password—tabangan ka namo nga luwas. Palihog i-message ang atoang Admin sa Messenger pinaagi sa button sa ubos ug ihatag ang:\n• Imong registered full name\n• Imong registered mobile number\n\n🔒 Pahinumdom: Ayaw gyud i-post ang imong bag-ong password sa public chat. Ang atoang Admin ang mo-verify sa imong account ug motabang nimo sa luwas nga password reset.`,
     };
   }
 
   if (lang === 'tl') {
     return {
       showMessengerCta: true,
-      text: `Magandang araw${greetingName}! God bless you! 🙏\n\nHuwag po mag-alala kung nakalimutan mo ang iyong password. Para matulungan ka sa ligtas na pag-reset, pakisuyong i-message ang aming Seller sa Messenger Group Chat sa ibaba at ibigay ang:\n• Iyong registered full name\n• Iyong registered mobile number\n\n🔒 Seguridad: Huwag kailanman i-post ang bago mong password sa public chat. Ive-verify ng Seller ang iyong account at tutulungan ka sa ligtas na pag-reset.\n\nI-tap ang button sa ibaba para direktang buksan ang aming Messenger Group Chat!`,
+      text: `Magandang araw${hi} at God bless! Ako si Samantha. 🙏\n\nHuwag po mag-alala kung nakalimutan mo ang iyong password. Pakisuyong i-message ang ating Admin sa Messenger sa ibaba at ibigay ang:\n• Iyong registered full name\n• Iyong registered mobile number\n\n🔒 Seguridad: Huwag i-post ang iyong bagong password sa public chat. Ive-verify ng Admin ang iyong account at tutulungan ka sa ligtas na password reset.`,
     };
   }
 
   return {
     showMessengerCta: true,
-    text: `God bless you${greetingName}! 🙏\n\nNo worries if you forgot your password—we're happy to help! Please kindly message our Seller in the Messenger Group Chat below with your:\n• Registered full name\n• Registered mobile number\n\n🔒 Safety reminder: Please never post a new password publicly. Our Seller will verify your account first and assist you with resetting your password safely.\n\nTap the button below to open our Messenger Group Chat!`,
+    text: `God bless you${hi}! This is Samantha. 🙏\n\nNo worries at all if you forgot your password—we're happy to help safely! Please message our Admin on Messenger using the button below and share:\n• Your registered full name\n• Your registered mobile number\n\n🔒 Safety reminder: Please never post your password publicly. Our Admin will verify your account first and assist with your password reset.`,
   };
 }
 
@@ -299,42 +485,51 @@ function buildLeadershipReply(
   lang: ReplyLanguage,
   displayName?: string,
 ): { text: string; showMessengerCta?: boolean } {
-  const greetingName = displayName ? `, ${displayName}` : '';
+  const hi = displayName ? `, ${displayName}` : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${greetingName}! Panalanginan ka sa Ginoo! 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies gipangulohan sa atoang opisyal nga mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nSila ang nagdumala ug nag-atiman sa atoang komunidad aron magpadayon ang tinuod nga Piso Deals (${PISO_DEAL_PRICE_LABEL}), Freebies, ug Rewards para sa tanan. God bless!`,
+      text: `Maayong adlaw${hi} ug God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies gipangulohan sa atoang opisyal nga mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nSila ang matinud-anon nga nagdumala sa atoang komunidad aron magpadayon ang tinuod nga Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, ug Rewards para sa tanan. Panalanginan ka sa Ginoo!`,
     };
   }
 
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${greetingName}! God bless you! 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies ay pinamumunuan ng ating opisyal na mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nSila ang nangangalaga at nagpapatakbo ng ating komunidad para patuloy na makapaghatid ng Piso Deals (${PISO_DEAL_PRICE_LABEL}), Freebies, at Rewards para sa lahat. God bless!`,
+      text: `Magandang araw${hi} at God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies ay pinamumunuan ng ating opisyal na mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nTapat silang nangangalaga sa ating komunidad para maghatid ng Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, at Rewards para sa lahat. God bless!`,
     };
   }
 
   return {
-    text: `God bless you${greetingName}! 🙏\n\nPINDUODUO PH – Piso Deals & Freebies is led by our official founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nThey lead and care for our community so everyone can enjoy genuine Piso Deals (${PISO_DEAL_PRICE_LABEL}), Freebies, and Rewards with Free Delivery via J&T Express.`,
+    text: `God bless you${hi}! This is Samantha. 🙏\n\nPINDUODUO PH – Piso Deals & Freebies is faithfully led by our official founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nThey lead our community so everyone can enjoy genuine Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, and Rewards with honest service.`,
   };
 }
 
 function buildPisoDealsReply(
   lang: ReplyLanguage,
   displayName?: string,
+  ctx?: CustomerServiceContext,
 ): { text: string; showMessengerCta?: boolean } {
   const hi = displayName ? `, ${displayName}` : '';
+  const coinsLine = ctx
+    ? lang === 'bis'
+      ? `\n\nImong live Coins balance karon: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+      : lang === 'tl'
+        ? `\n\nLive Coins balance mo ngayon: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+        : `\n\nYour live Coins balance right now: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+    : '';
+
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi}! Nia ang details sa atoang Piso Deals: 🛍️\n• Presyo: ${PISO_DEAL_PRICE_LABEL} lang\n• Shipping: Free Delivery via J&T Express\n• Gikan sa: ${PISO_DEAL_ORIGIN}\n• Gibanabana nga pag-abot: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nAblihi lang ang Rewards tab → pilia ang "Piso Deals" aron makita ang mga available items. Pwede ra pud ka mag-search! 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Nia ang honest details sa atoang Piso Deals: 🛍️\n• Kinahanglan nga Coins: 40 Coins (separate gikan sa imong Points balance)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD bayaran sa rider\n• Courier: J&T Express or Flash Express\n• Gikan sa: ${PISO_DEAL_ORIGIN}\n• Estimated delivery: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nAblihi lang ang Rewards tab → pilia ang "Piso Deals", pilia ang Color/Size, ug tap Proceed!${coinsLine} 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi}! Narito ang details ng aming Piso Deals: 🛍️\n• Presyo: ${PISO_DEAL_PRICE_LABEL} lang\n• Shipping: Free Delivery via J&T Express\n• Pinagmulan: ${PISO_DEAL_ORIGIN}\n• Tinatayang pagdating: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nBuksan lang ang Rewards tab → piliin ang "Piso Deals" para makita ang mga available na items. 🙏`,
+      text: `Magandang araw${hi} at God bless! Narito ang malinaw na details ng ating Piso Deals: 🛍️\n• Kailangang Coins: 40 Coins (hiwalay sa iyong Points balance)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD babayaran sa rider\n• Courier: J&T Express or Flash Express\n• Pinagmulan: ${PISO_DEAL_ORIGIN}\n• Tinatayang pagdating: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nBuksan ang Rewards tab → piliin ang "Piso Deals", at tap Proceed!${coinsLine} 🙏`,
     };
   }
   return {
-    text: `Hi${hi}! Here's everything about our Piso Deals: 🛍️\n• Price: ${PISO_DEAL_PRICE_LABEL}\n• Shipping: Free Delivery via J&T Express\n• Origin: ${PISO_DEAL_ORIGIN}\n• Delivery ETA: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nOpen the Rewards tab and tap "Piso Deals" to browse items—and your list order stays locked in place when you tap Back! 🙏`,
+    text: `God bless you${hi}! Here's the clear breakdown for Piso Deals: 🛍️\n• Required Coins: 40 Coins (deducted strictly from your Coins wallet, separate from Points)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD payable to the rider\n• Couriers: J&T Express or Flash Express\n• Origin: ${PISO_DEAL_ORIGIN}\n• Estimated delivery: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nOpen the Rewards tab → select "Piso Deals", choose your Color/Size, and tap Proceed!${coinsLine} 🙏`,
   };
 }
 
@@ -346,33 +541,68 @@ function buildRewardsOverviewReply(
   const hi = displayName ? `, ${displayName}` : '';
   const balLine = ctx
     ? lang === 'bis'
-      ? `\n\nAng imong live balance karon kay ${ctx.profile.available_points.toLocaleString()} pts.`
+      ? `\n\nImong live wallets karon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
       : lang === 'tl'
-        ? `\n\nAng live balance mo ngayon ay ${ctx.profile.available_points.toLocaleString()} pts.`
-        : `\n\nYour live balance right now is ${ctx.profile.available_points.toLocaleString()} pts.`
+        ? `\n\nLive wallets mo ngayon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
+        : `\n\nYour live wallets right now:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
     : '';
   const addrLine = ctx
     ? ctx.savedAddressesCount > 0
       ? ''
       : lang === 'bis'
-        ? ' Pahinumdom: pag-add una og shipping address sa Profile.'
+        ? '\nTip: Palihog pag-add una og shipping address sa imong Profile.'
         : lang === 'tl'
-          ? ' Paalala: magdagdag muna ng shipping address sa Profile.'
-          : ' Tip: please add a shipping address in Profile first.'
+          ? '\nTip: Magdagdag muna ng shipping address sa iyong Profile.'
+          : '\nTip: Please add a shipping address in your Profile first.'
     : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi}! Nia ang comparison sa atoang mga items: 🎁\n• Rewards: 100 pts (o ang nakabutang nga puntos) · Free Delivery via J&T Express · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: ${PISO_DEAL_PRICE_LABEL} · Free Delivery via J&T Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, pilia ang Color/Size sa bottom sheet, ug i-tap ang Proceed.${balLine}${addrLine} 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Nia ang kalainan sa atoang duha ka wallets ug items: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, pilia ang Color/Size sa confirmation sheet, ug tap Proceed.${balLine}${addrLine} 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi}! Narito ang details ng aming items: 🎁\n• Rewards: 100 pts (o ang nakalistang points) · Free Delivery via J&T Express · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: ${PISO_DEAL_PRICE_LABEL} · Free Delivery via J&T Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, piliin ang Color/Size sa bottom sheet, at i-tap ang Proceed.${balLine}${addrLine} 🙏`,
+      text: `Magandang araw${hi} at God bless! Narito ang malinaw na pagkakaiba ng ating items: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, piliin ang Color/Size, at tap Proceed.${balLine}${addrLine} 🙏`,
     };
   }
   return {
-    text: `Hi${hi}! Here's how our catalog works: 🎁\n• Rewards: 100 pts (or the item's listed points) · Free Delivery via J&T Express · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: ${PISO_DEAL_PRICE_LABEL} · Free Delivery via J&T Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nTap any item, choose your Color/Size in the confirmation sheet, and tap Proceed to confirm your delivery details.${balLine}${addrLine}`,
+    text: `God bless you${hi}! Here's how our two wallets and catalog work: 🎁\n• Rewards: 100 pts (from your Points wallet) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nTap any item, confirm your Color/Size, and tap Proceed to complete checkout.${balLine}${addrLine} 🙏`,
+  };
+}
+
+function buildWelcomeVoucherReply(
+  lang: ReplyLanguage,
+  displayName?: string,
+  ctx?: CustomerServiceContext,
+): { text: string } {
+  const hi = displayName ? `, ${displayName}` : '';
+  const statusLine = ctx
+    ? ctx.profile.welcome_voucher_claimed
+      ? lang === 'bis'
+        ? '\n\nNakita nako nga na-claim na nimo ang imong one-time Welcome Voucher. Enjoy sa imong live Points ug Coins! 😊'
+        : lang === 'tl'
+          ? '\n\nNakita ko na na-claim mo na ang iyong one-time Welcome Voucher. Enjoy sa iyong live Points at Coins! 😊'
+          : "\n\nI can see you've already claimed your one-time Welcome Voucher! Your bonus is already inside your live Points & Coins balances."
+      : lang === 'bis'
+        ? '\n\nKung visible pa ang Welcome Voucher card ubos sa Daily Check-In sa Home tab, i-tap lang ang "Claim Voucher" aron madugangan dayon ang imong Points ug Coins!'
+        : lang === 'tl'
+          ? '\n\nKung nakikita mo pa ang Welcome Voucher card sa ilalim ng Daily Check-In sa Home tab, i-tap ang "Claim Voucher" para agad madagdagan ang iyong Points at Coins!'
+          : '\n\nIf the Welcome Voucher ticket is showing below Daily Check-In on your Home tab, just tap "Claim Voucher" to credit both Points and Coins straight to your live wallet!'
+    : '';
+
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${hi} ug God bless! Ang Welcome Voucher kay usa ka one-time blessing gift para sa bag-ong members—mohatag kini og bonus Points ug Coins nga diretso mosulod sa imong live balances. Once ma-claim na nimo, permanente na kini mawala sa Home screen.${statusLine} 🙏`,
+    };
+  }
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${hi} at God bless! Ang Welcome Voucher ay one-time gift para sa bagong members na direktang nagdadagdag ng bonus Points at Coins sa iyong live balances. Kapag na-claim na, permanente itong mawawala sa Home screen.${statusLine} 🙏`,
+    };
+  }
+  return {
+    text: `God bless you${hi}! The Welcome Voucher is a one-time starter gift for new members that credits bonus Points and Coins straight into your live wallets. Once claimed, it stays permanently hidden.${statusLine} 🙏`,
   };
 }
 
@@ -380,28 +610,22 @@ function buildGiftCodeReply(lang: ReplyLanguage, displayName?: string): { text: 
   const hi = displayName ? `, ${displayName}` : '';
   if (lang === 'bis') {
     return {
-      text: `Panalanginan ka sa Ginoo${hi}! Para maka-claim og Gift Code, adto lang sa Home tab ug pangitaa ang "Gift Code" card. I-type ang code nga gihatag sa atoang Seller sa community ug i-tap ang Claim aron madugangan dayon ang imong points! 🎁\n\nTip: Bantay lang sa atoang Messenger Group Chat para sa bag-ong Gift Codes.`,
+      text: `Maayong adlaw${hi} ug God bless! Para maka-claim og Gift Code, adto lang sa Home tab ug pangitaa ang "Gift Code" card ubos sa Top 5 Leaderboard. I-type ang active code gikan sa atoang Admin ug i-tap ang Claim aron madugangan dayon ang imong points! 🎁\n\nTip: Bantay lang sa atoang Messenger Group Chat para sa bag-ong Gift Codes.`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `God bless you${hi}! Para mag-claim ng Gift Code, pumunta sa Home tab at hanapin ang "Gift Code" card. I-type ang code mula sa ating Seller at i-tap ang Claim para agad madagdagan ang iyong points! 🎁\n\nTip: Abangan ang Messenger Group Chat para sa bagong Gift Codes.`,
+      text: `Magandang araw${hi} at God bless! Para mag-claim ng Gift Code, pumunta sa Home tab at hanapin ang "Gift Code" card sa ilalim ng Top 5 Leaderboard. I-type ang code mula sa ating Admin at i-tap ang Claim! 🎁\n\nTip: Abangan ang Messenger Group Chat para sa mga bagong Gift Codes.`,
     };
   }
   return {
-    text: `Hi${hi}! To claim a Gift Code, scroll to the Gift Code card on your Home tab, enter a valid code shared by our Seller, and tap Claim to earn instant bonus points! 🎁\n\nKeep an eye on our Messenger Group Chat for fresh drops (each code has limited claims).`,
+    text: `God bless you${hi}! To claim a Gift Code, scroll to the Gift Code card on your Home tab (right below Top 5 Leaderboard), enter a valid code shared by our Admin, and tap Claim to receive instant bonus points! 🎁\n\nKeep an eye on our Messenger Group Chat for fresh drops (each code has limited claims).`,
   };
 }
 
-function formatTop5List(entries: LeaderboardEntry[], lang: ReplyLanguage): string {
+function formatTop5List(entries: LeaderboardEntry[]): string {
   const top5 = entries.slice(0, 5);
   if (top5.length === 0) return '';
-  const heading =
-    lang === 'bis'
-      ? '\n\n🏆 Live Top 5 Leaderboard:'
-      : lang === 'tl'
-        ? '\n\n🏆 Live Top 5 Leaderboard:'
-        : '\n\n🏆 Live Top 5 Leaderboard:';
   const rows = top5.map((entry) => {
     const cleanName = resolveDisplayNameWithLeadership({
       phoneNumber: entry.phone_number,
@@ -409,7 +633,7 @@ function formatTop5List(entries: LeaderboardEntry[], lang: ReplyLanguage): strin
     });
     return `${entry.rank_position}. ${cleanName} (${entry.rank_name}) — ${entry.available_points.toLocaleString()} pts`;
   });
-  return `${heading}\n${rows.join('\n')}`;
+  return `\n\n🏆 Live Top 5 Leaderboard:\n${rows.join('\n')}`;
 }
 
 function isCasualChatOrGreeting(q: string): boolean {
@@ -443,66 +667,66 @@ function buildCasualReply(
   if (q.includes('who are you') || q.includes('what can you do')) {
     if (lang === 'bis') {
       return {
-        text: `Ako ang PINDUODUO PH Customer Service helper${hi}! 🙏 Makatabang ko sa imong live points & Top 5 Leaderboard, Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Gift Codes, J&T Express order tracking, password reset help, ug info sa atoang founders. Pangutana lang bisan unsa!`,
+        text: `Maayong adlaw${hi} ug God bless! Ako si Samantha, imong friendly Customer Service agent sa PINDUODUO PH. 🙏\nMakatabang ko nimo sa live Points ug Coins balance, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T / Flash Express), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, ug info sa atoang founders. Pangutana lang bisan unsa!`,
       };
     }
     return {
-      text: `I'm your friendly PINDUODUO PH Customer Service assistant${hi}! 🙏 I can help with your live points & Top 5 Leaderboard, Piso Deals (${PISO_DEAL_PRICE_LABEL} / Manila ${PISO_DEAL_ESTIMATED_DELIVERY}), Rewards (100 pts / China & Korea ${REWARD_ESTIMATED_DELIVERY}), Daily Check-In (6:00 AM–11:59 PM PH time), Gift Codes, J&T Express tracking, password recovery, and our founders.`,
+      text: `God bless you${hi}! I'm Samantha, your friendly Customer Service agent at PINDUODUO PH. 🙏\nI can help with your live Points & Coins balances, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T / Flash Express), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, and our founders.`,
     };
   }
 
   if (q.includes('salamat') || q.includes('thank') || q.includes('ty')) {
     if (lang === 'bis') {
       return {
-        text: `Walay sapayan${hi}! Panalanginan ka sa Ginoo! 🙏 Naa ra ko diri anytime kung naa pa kay pangutana. Amping ug maayong adlaw!`,
+        text: `Walay sapayan${hi}! Panalanginan ka sa Ginoo! 🙏 Naa ra ko diri anytime kung naa pa kay pangutana. Amping ug maayong adlaw! — Samantha`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Walang anuman${hi}! God bless you! 🙏 Nandito lang ako anytime kung may kailangan ka pang itanong. Ingat at magandang araw!`,
+        text: `Walang anuman${hi}! God bless you! 🙏 Nandito lang ako anytime kung may kailangan ka pang itanong. Ingat at magandang araw! — Samantha`,
       };
     }
     return {
-      text: `You're very welcome${hi}! God bless you! 🙏 I'm right here anytime you need help with Piso Deals, Rewards, Daily Check-In, or your orders.`,
+      text: `You're very welcome${hi}! God bless you! 🙏 I'm right here anytime you need help. Have a blessed day! — Samantha`,
     };
   }
 
   if (q.includes('bye') || q.includes('ingat') || q.includes('amping') || q.includes('ampig')) {
     if (lang === 'bis') {
       return {
-        text: `Amping kanunay${hi}! Panalanginan ka sa Ginoo! 🙏 Balik lang kung naa kay pangutana.`,
+        text: `Amping kanunay${hi}! Panalanginan ka sa Ginoo! 🙏 Balik lang diri kay Samantha kung naa kay pangutana.`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Ingat ka palagi${hi}! God bless you! 🙏 Balik ka lang kung may kailangan ka.`,
+        text: `Ingat ka palagi${hi}! God bless you! 🙏 Balik ka lang kay Samantha kung may kailangan ka.`,
       };
     }
     return {
-      text: `Take care and have a blessed day${hi}! 🙏 Feel free to message anytime you need help.`,
+      text: `Take care and have a blessed day${hi}! 🙏 Feel free to chat with Samantha anytime.`,
     };
   }
 
   const quickStatus = ctx
     ? lang === 'bis'
-      ? ` Naa kay ${ctx.profile.available_points.toLocaleString()} available pts karon.`
+      ? ` Naa kay ${getLivePoints(ctx.profile).toLocaleString()} pts ug ${getLiveCoins(ctx.profile).toLocaleString()} Coins karon.`
       : lang === 'tl'
-        ? ` Mayroon kang ${ctx.profile.available_points.toLocaleString()} available pts ngayon.`
-        : ` You currently have ${ctx.profile.available_points.toLocaleString()} available pts.`
+        ? ` Mayroon kang ${getLivePoints(ctx.profile).toLocaleString()} pts at ${getLiveCoins(ctx.profile).toLocaleString()} Coins ngayon.`
+        : ` You currently have ${getLivePoints(ctx.profile).toLocaleString()} pts and ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
     : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi}! OK ra kaayo ko ug andam motabang nimo! Panalanginan ka sa Ginoo! 🙏${quickStatus}\n\nUnsay imong pangutana karon? Pwede ka mangutana bahin sa Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In, Gift Codes, orders, o Top 5 Leaderboard.`,
+      text: `Maayong adlaw${hi} ug God bless! OK ra kaayo ko ug malipayon nga motabang nimo. Ako si Samantha! 🙏${quickStatus}\n\nUnsa akong ikatabang karon? Pwede ta mag-storya bahin sa imong Points/Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, o Gift Codes.`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi}! Mabuti naman ako at handang tumulong! God bless you! 🙏${quickStatus}\n\nPaano kita matutulungan ngayon? Pwede mong itanong ang tungkol sa Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In, Gift Codes, orders, o Top 5 Leaderboard.`,
+      text: `Magandang araw${hi} at God bless! Mabuti naman ako at masayang tumulong. Ako si Samantha! 🙏${quickStatus}\n\nPaano kita matutulungan ngayon? Pwede mong itanong ang tungkol sa Points/Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, o Gift Codes.`,
     };
   }
   return {
-    text: `Hello${hi}! I'm doing great and happy to help! God bless you! 🙏${quickStatus}\n\nHow can I assist you today? Feel free to ask about Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In, Gift Codes, order tracking, or the Top 5 Leaderboard!`,
+    text: `Hello${hi} and God bless! I'm Samantha and I'm happy to help! 🙏${quickStatus}\n\nWhat can I assist you with today? Feel free to ask about your Points & Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, or Gift Codes.`,
   };
 }
 
@@ -521,17 +745,21 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
   if (q.includes('register') || q.includes('sign up') || q.includes('join')) {
     if (lang === 'bis') {
       return {
-        text: `Maayong adlaw! Panalanginan ka sa Ginoo! 🙏\n\nAron maka-register, i-tap lang ang "Register as a Member" sa Sign In screen, ibutang ang imong full name, active mobile number, ug password (minimum 6 characters). Pwede na dayon ka mag-Daily Check-In (6:00 AM–11:59 PM PH time) ug mo-redeem og rewards!`,
+        text: `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nAron maka-register, i-tap lang ang "Register as a Member" sa Sign In screen, ibutang ang imong full name, active Philippine mobile number, ug password (minimum 6 characters). Human nimo maka-register, makita nimo ang imong Welcome Voucher ug makasugod dayon ka sa Daily Check-In (6:00 AM–11:59 PM PH time)!`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Magandang araw! God bless you! 🙏\n\nPara mag-register, i-tap lang ang "Register as a Member" sa Sign In screen, ilagay ang iyong buong pangalan, active mobile number, at password (minimum 6 characters).`,
+        text: `Magandang araw at God bless! Ako si Samantha. 🙏\n\nPara mag-register, i-tap ang "Register as a Member" sa Sign In screen, ilagay ang buong pangalan, active mobile number, at password (minimum 6 characters). Pagkatapos, pwede mo nang i-claim ang iyong Welcome Voucher at mag-Daily Check-In (6:00 AM–11:59 PM PH time)!`,
       };
     }
     return {
-      text: `God bless you! 🙏 To create an account, tap "Register as a Member" on the Sign In screen and enter your full name, active Philippine mobile number, and a password (at least 6 characters).`,
+      text: `God bless you! This is Samantha. 🙏 To create an account, tap "Register as a Member" on the Sign In screen and enter your full name, active Philippine mobile number, and a password (at least 6 characters). You'll also unlock your one-time Welcome Voucher and Daily Check-In!`,
     };
+  }
+
+  if (isWelcomeVoucherQuery(q)) {
+    return buildWelcomeVoucherReply(lang);
   }
 
   if (isPisoDealQuery(q)) {
@@ -545,11 +773,11 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
   if (q.includes('check') || q.includes('daily') || q.includes('2-10') || q.includes('2–10')) {
     if (lang === 'bis') {
       return {
-        text: `Panalanginan ka sa Ginoo! 🙏 Human ka maka-Sign In, pwede ka mo-claim sa Daily Check-In (2–10 random pts) kausa matag adlaw sulod sa 6:00 AM–11:59 PM PH time. Kung 12:00 AM–5:59 AM pa, naa siyay live countdown paingon sa 6:00 AM!`,
+        text: `Maayong adlaw ug God bless! 🙏 Human ka maka-Sign In, pwede ka mo-claim sa Daily Check-In (2–10 random pts) kausa matag adlaw sulod sa 6:00 AM–11:59 PM PH time. Kung 12:00 AM–5:59 AM pa, naa siyay live countdown paingon sa 6:00 AM PH time!`,
       };
     }
     return {
-      text: `God bless you! 🙏 Once signed in, you can claim Daily Check-In (2–10 random pts) once per day during the 6:00 AM–11:59 PM PH time window. Between 12:00 AM–5:59 AM PH time, a live countdown shows when it opens at 6:00 AM!`,
+      text: `God bless you! 🙏 Once signed in, you can claim Daily Check-In (2–10 random pts) once per day from 6:00 AM–11:59 PM PH time. Between 12:00 AM–5:59 AM PH time, a live countdown shows when it opens at 6:00 AM!`,
     };
   }
 
@@ -573,10 +801,10 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
     showMessengerCta: true,
     text:
       lang === 'bis'
-        ? `Maayong adlaw! Panalanginan ka sa Ginoo! 🙏\n\nMakatabang ko sa password recovery, pag-register, Daily Check-In (6:00 AM–11:59 PM PH time), Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Gift Codes, ug founder info. Kung kinahanglan nimo og tabang gikan sa Seller, i-tap lang ang Messenger Group Chat sa ubos (ayaw i-post ang imong password sa public chat).`
+        ? `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, ug founder info. Kung kinahanglan nimo og account check o diretso nga tabang gikan sa Admin, i-tap lang ang "Message Admin on Messenger" sa ubos (ayaw i-post ang imong password sa public chat).`
         : lang === 'tl'
-          ? `Magandang araw! God bless you! 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Gift Codes, at founder info. Kung kailangan mo ng tulong mula sa Seller, i-tap ang Messenger Group Chat sa ibaba (huwag i-post ang password sa public chat).`
-          : `God bless you! 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Gift Codes, and founder info. For direct assistance from our Seller, tap the Messenger Group Chat button below (never post your password publicly).`,
+          ? `Magandang araw at God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, at founder info. Para sa direktang tulong mula sa Admin, i-tap ang "Message Admin on Messenger" sa ibaba (huwag i-post ang password sa public chat).`
+          : `God bless you! This is Samantha. 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, and founder info. For account checks or direct help from our Admin, tap "Message Admin on Messenger" below (never post your password publicly).`,
   };
 }
 
@@ -588,6 +816,8 @@ function buildVerifiedReply(
   const lang = detectLanguage(query);
   const displayName =
     [ctx.profile.first_name, ctx.profile.last_name].filter(Boolean).join(' ').trim() || 'Friend';
+  const livePoints = getLivePoints(ctx.profile);
+  const liveCoins = getLiveCoins(ctx.profile);
   const sortedRanks = [...ctx.ranks].sort((a, b) => a.min_points - b.min_points);
   const nextRank = sortedRanks.find((r) => r.min_points > ctx.profile.lifetime_points) ?? null;
 
@@ -596,14 +826,19 @@ function buildVerifiedReply(
     return buildLeadershipReply(lang, displayName);
   }
 
+  // Welcome Voucher
+  if (isWelcomeVoucherQuery(q)) {
+    return buildWelcomeVoucherReply(lang, displayName, ctx);
+  }
+
   // Gift Codes
   if (isGiftCodeQuery(q)) {
     return buildGiftCodeReply(lang, displayName);
   }
 
-  // Piso Deals (₱40 / Ships from Manila / Estimated 5–7 days)
+  // Piso Deals (40 Coins + ₱40 COD via J&T / Flash Express, Manila 5–7 days)
   if (isPisoDealQuery(q) && !q.includes('order')) {
-    return buildPisoDealsReply(lang, displayName);
+    return buildPisoDealsReply(lang, displayName, ctx);
   }
 
   // Daily Check-In (6:00 AM–11:59 PM PH time + 12:00 AM–5:59 AM countdown)
@@ -622,16 +857,16 @@ function buildVerifiedReply(
     if (state === 'overnight') {
       if (lang === 'bis') {
         return {
-          text: `Maayong kadlawon, ${displayName}! Panalanginan ka sa Ginoo! 🙏\n\nSirado pa ang Daily Check-In gikan 12:00 AM–5:59 AM PH time. Mo-open kini sa 6:00 AM PH time!\nLive countdown: ${ctx.checkInCountdown} na lang.`,
+          text: `Maayong kadlawon, ${displayName} ug God bless! 🙏\n\nSirado pa ang Daily Check-In gikan 12:00 AM–5:59 AM PH time. Mo-open kini sa 6:00 AM PH time!\nLive countdown: ${ctx.checkInCountdown} na lang.`,
         };
       }
       if (lang === 'tl') {
         return {
-          text: `Magandang madaling araw, ${displayName}! God bless you! 🙏\n\nSarado pa ang Daily Check-In mula 12:00 AM–5:59 AM PH time. Magbubukas ito ng 6:00 AM PH time!\nLive countdown: ${ctx.checkInCountdown} na lang.`,
+          text: `Magandang madaling araw, ${displayName} at God bless! 🙏\n\nSarado pa ang Daily Check-In mula 12:00 AM–5:59 AM PH time. Magbubukas ito ng 6:00 AM PH time!\nLive countdown: ${ctx.checkInCountdown} na lang.`,
         };
       }
       return {
-        text: `Hi ${displayName}, God bless you! 🙏 Daily Check-In is closed during the overnight window (12:00 AM–5:59 AM PH time). It automatically opens at 6:00 AM PH time!\nLive countdown: ${ctx.checkInCountdown} remaining.`,
+        text: `Hi ${displayName}, God bless you! 🙏 Daily Check-In is closed overnight (12:00 AM–5:59 AM PH time) and opens automatically at 6:00 AM PH time.\nLive countdown: ${ctx.checkInCountdown} remaining.`,
       };
     }
 
@@ -639,35 +874,35 @@ function buildVerifiedReply(
       const rewardNote = ctx.lastCheckInPoints !== null ? ` (+${ctx.lastCheckInPoints} pts)` : '';
       if (lang === 'bis') {
         return {
-          text: `Maayong adlaw, ${displayName}! Panalanginan ka sa Ginoo! 🙏\n\nChecked In Today na ka${rewardNote}! Kausa matag adlaw ra ang Daily Check-In (6:00 AM–11:59 PM PH time). Mo-open na pud kini ugma sa 6:00 AM PH time!`,
+          text: `Maayong adlaw, ${displayName} ug God bless! 🙏\n\nChecked In Today na ka${rewardNote}! Kausa matag adlaw ra ang Daily Check-In (6:00 AM–11:59 PM PH time). Mo-open na pud kini ugma sa 6:00 AM PH time!`,
         };
       }
       if (lang === 'tl') {
         return {
-          text: `Magandang araw, ${displayName}! God bless you! 🙏\n\nChecked In Today ka na${rewardNote}! Isang beses lang bawat araw ang Daily Check-In (6:00 AM–11:59 PM PH time). Magbubukas muli ito bukas ng 6:00 AM PH time!`,
+          text: `Magandang araw, ${displayName} at God bless! 🙏\n\nChecked In Today ka na${rewardNote}! Isang beses lang bawat araw ang Daily Check-In (6:00 AM–11:59 PM PH time). Magbubukas muli ito bukas ng 6:00 AM PH time!`,
         };
       }
       return {
-        text: `Hi ${displayName}, God bless you! 🙏 You've already Checked In Today${rewardNote}! Daily Check-In is open once per day from 6:00 AM–11:59 PM PH time, and unlocks again tomorrow at 6:00 AM PH time.`,
+        text: `Hi ${displayName}, God bless you! 🙏 You've already Checked In Today${rewardNote}! Daily Check-In is open once per day from 6:00 AM–11:59 PM PH time and unlocks again tomorrow at 6:00 AM PH time.`,
       };
     }
 
     if (lang === 'bis') {
       return {
-        text: `Maayong adlaw, ${displayName}! Panalanginan ka sa Ginoo! 🙏\n\nBukas na ang imong Daily Check-In karon (6:00 AM–11:59 PM PH time)! I-tap lang ang "Daily Check-In (2–10 random pts)" sa Home tab aron makakuha og surprise bonus points! 🎉`,
+        text: `Maayong adlaw, ${displayName} ug God bless! 🙏\n\nBukas na ang imong Daily Check-In karon (6:00 AM–11:59 PM PH time)! I-tap lang ang "Daily Check-In (2–10 random pts)" sa Home tab aron makakuha og surprise bonus points!`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Magandang araw, ${displayName}! God bless you! 🙏\n\nBukas na ang iyong Daily Check-In ngayon (6:00 AM–11:59 PM PH time)! I-tap lang ang "Daily Check-In (2–10 random pts)" sa Home tab para makakuha ng surprise bonus points! 🎉`,
+        text: `Magandang araw, ${displayName} at God bless! 🙏\n\nBukas na ang iyong Daily Check-In ngayon (6:00 AM–11:59 PM PH time)! I-tap lang ang "Daily Check-In (2–10 random pts)" sa Home tab para makakuha ng surprise bonus points!`,
       };
     }
     return {
-      text: `Hi ${displayName}, God bless you! 🙏 Your Daily Check-In is OPEN right now (6:00 AM–11:59 PM PH time)! Tap "Daily Check-In (2–10 random pts)" on your Home tab to claim your surprise bonus! 🎉`,
+      text: `Hi ${displayName}, God bless you! 🙏 Your Daily Check-In is OPEN right now (6:00 AM–11:59 PM PH time)! Tap "Daily Check-In (2–10 random pts)" on your Home tab to claim your surprise bonus!`,
     };
   }
 
-  // Orders, Tracking, J&T Express & Delivery ETA
+  // Orders, Tracking, J&T / Flash Express & Delivery ETA
   if (
     q.includes('order') ||
     q.includes('track') ||
@@ -676,6 +911,7 @@ function buildVerifiedReply(
     q.includes('courier') ||
     q.includes('j&t') ||
     q.includes('jnt') ||
+    q.includes('flash') ||
     q.includes('cancel') ||
     q.includes('refund') ||
     q.includes('abot') ||
@@ -697,21 +933,21 @@ function buildVerifiedReply(
     q.includes('adlaw') ||
     q.includes('araw')
   ) {
-    const etaGuideEn = `• Piso Deals (${PISO_DEAL_PRICE_LABEL}): ${PISO_DEAL_ORIGIN}, ${PISO_DEAL_ESTIMATED_DELIVERY} (Free Delivery via J&T Express)\n• Rewards: ${REWARD_ORIGIN}, ${REWARD_ESTIMATED_DELIVERY} (Free Delivery via J&T Express)`;
+    const etaGuide = `• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD): ${PISO_DEAL_ORIGIN}, ${PISO_DEAL_ESTIMATED_DELIVERY} via J&T Express / Flash Express\n• Rewards (100 pts): ${REWARD_ORIGIN}, ${REWARD_ESTIMATED_DELIVERY}`;
 
     if (ctx.orders.length === 0) {
       if (lang === 'bis') {
         return {
-          text: `Panalanginan ka sa Ginoo, ${displayName}! Wala pa kay order nga narekord karon.\n\nDelivery guide:\n${etaGuideEn}\n\nKung maka-redeem na ka, makita nimo ang live tracking ug Seller-entered waybill sulod sa My Orders! 🙏`,
+          text: `Maayong adlaw, ${displayName} ug God bless! Wala pa kay order nga narekord karon.\n\nDelivery guide:\n${etaGuide}\n\nKung maka-redeem na ka, makita nimo ang live tracking ug Admin-verified waybill sulod sa My Orders! 🙏`,
         };
       }
       if (lang === 'tl') {
         return {
-          text: `God bless you, ${displayName}! Wala ka pang order na naitala sa ngayon.\n\nDelivery guide:\n${etaGuideEn}\n\nKapag nag-order ka na, makikita mo ang live tracking at Seller-entered waybill sa My Orders! 🙏`,
+          text: `Magandang araw, ${displayName} at God bless! Wala ka pang order na naitala ngayon.\n\nDelivery guide:\n${etaGuide}\n\nKapag nag-redeem ka na, makikita mo ang live tracking at order verification sa My Orders! 🙏`,
         };
       }
       return {
-        text: `God bless you, ${displayName}! You have 0 orders recorded right now.\n\nDelivery guide:\n${etaGuideEn}\n\nOnce you place an order, you can follow live J&T Express tracking updates from our Seller inside My Orders.`,
+        text: `God bless you, ${displayName}! You have 0 orders recorded right now.\n\nDelivery guide:\n${etaGuide}\n\nOnce you place an order, you can follow live tracking inside My Orders (and reach our Admin on Messenger for verification anytime).`,
       };
     }
 
@@ -723,32 +959,34 @@ function buildVerifiedReply(
     const trackingInfo = latest.tracking_number
       ? `${latest.courier || 'J&T Express'} · ${latest.tracking_number}`
       : lang === 'bis'
-        ? 'Wala pay gi-enter nga tracking number ang Seller.'
+        ? 'Naghuwat pa sa Admin/order verification waybill update.'
         : lang === 'tl'
-          ? 'Wala pang nailalagay na tracking number ang Seller.'
-          : 'Waiting for Seller update on the waybill number.';
+          ? 'Naghihintay pa ng order verification waybill update mula sa Admin.'
+          : 'Waiting for Admin order verification and waybill update.';
 
     if (lang === 'bis') {
       return {
         showMessengerCta: !latest.tracking_number,
-        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa kay ${ctx.orders.length} ka order.\n\nPinakabag-ong order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuideEn}\n\nI-tap lang ang order card sa "My Orders" para makita ang full live Parcel Tracking timeline! 🙏`,
+        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa kay ${ctx.orders.length} ka order.\n\nPinakabag-ong order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuide}\n\nI-tap lang ang order card sa "My Orders" para sa full live Parcel Tracking timeline! Pwede pud nimo i-message ang Admin sa ubos para sa order verification. 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
         showMessengerCta: !latest.tracking_number,
-        text: `God bless you, ${displayName}! Mayroon kang ${ctx.orders.length} order.\n\nPinakabagong order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuideEn}\n\nI-tap lang ang order card sa "My Orders" para makita ang buong live Parcel Tracking timeline! 🙏`,
+        text: `God bless you, ${displayName}! Mayroon kang ${ctx.orders.length} order.\n\nPinakabagong order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuide}\n\nI-tap ang order card sa "My Orders" para sa live tracking, o i-message ang Admin sa ibaba para sa verification! 🙏`,
       };
     }
     return {
       showMessengerCta: !latest.tracking_number,
-      text: `God bless you, ${displayName}! You have ${ctx.orders.length} order${ctx.orders.length === 1 ? '' : 's'}.\n\nLatest order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuideEn}\n\nTap your order inside "My Orders" anytime to view the full live Parcel Tracking timeline!`,
+      text: `God bless you, ${displayName}! You have ${ctx.orders.length} order${ctx.orders.length === 1 ? '' : 's'}.\n\nLatest order: ${latest.order_number}\nStatus: ${latest.status} (${latestStep})\nTracking: ${trackingInfo}\n\n${etaGuide}\n\nTap your order inside "My Orders" anytime to follow live tracking, or message our Admin below for order verification.`,
     };
   }
 
-  // Points Balance & Top 5 Leaderboard
+  // Points, Coins & Top 5 Leaderboard
   if (
     q.includes('point') ||
+    q.includes('coin') ||
+    q.includes('wallet') ||
     q.includes('puntos') ||
     q.includes('balance') ||
     q.includes('balanse') ||
@@ -787,22 +1025,22 @@ function buildVerifiedReply(
           : 'You are at the highest membership tier!';
 
     const lbPosLine = ctx.myRank
-      ? `\n• Your leaderboard rank: #${ctx.myRank.rank_position} of ${ctx.myRank.total_ranked_members}`
+      ? `\n• Leaderboard rank: #${ctx.myRank.rank_position} of ${ctx.myRank.total_ranked_members}`
       : '';
-    const top5Block = formatTop5List(ctx.leaderboard ?? [], lang);
+    const top5Block = formatTop5List(ctx.leaderboard ?? []);
 
     if (lang === 'bis') {
       return {
-        text: `Panalanginan ka sa Ginoo, ${displayName}! Nia ang imong live points summary:\n• Available points: ${ctx.profile.available_points.toLocaleString()} pts\n• Lifetime earned: ${ctx.profile.lifetime_points.toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${ctx.profile.redeemed_points.toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
+        text: `Maayong adlaw, ${displayName} ug God bless! Nia ang imong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (para sa Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `God bless you, ${displayName}! Narito ang iyong live points summary:\n• Available points: ${ctx.profile.available_points.toLocaleString()} pts\n• Lifetime earned: ${ctx.profile.lifetime_points.toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${ctx.profile.redeemed_points.toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
+        text: `Magandang araw, ${displayName} at God bless! Narito ang iyong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (para sa Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
       };
     }
     return {
-      text: `God bless you, ${displayName}! Here's your live points summary:\n• Available points: ${ctx.profile.available_points.toLocaleString()} pts\n• Lifetime earned: ${ctx.profile.lifetime_points.toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Redeemed total: ${ctx.profile.redeemed_points.toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block}`,
+      text: `God bless you, ${displayName}! Here's your live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (for Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (for Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Redeemed total: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block}`,
     };
   }
 
@@ -832,18 +1070,18 @@ function buildVerifiedReply(
   ) {
     if (lang === 'bis') {
       return {
-        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa tay ${ctx.activeActivitiesCount} ka active photo/video task karon. Pagpili lang og litrato o video gikan sa imong device gallery (max 1 MB photo; max 15 MB video). Ang reward points madawat kausa human i-review ug i-approve sa Seller. 🙏`,
+        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa tay ${ctx.activeActivitiesCount} ka active photo/video task karon. Pagpili lang og litrato o video gikan sa imong gallery (max 1 MB photo; max 15 MB video). Ang reward madawat kausa human ma-review ug ma-approve sa atoang Admin. 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `God bless you, ${displayName}! Mayroon tayong ${ctx.activeActivitiesCount} active photo/video task ngayon. Pumili lang ng larawan o video mula sa iyong device gallery (max 1 MB photo; max 15 MB video). Ibinibigay ang reward points isang beses pagkatapos i-review at i-approve ng Seller. 🙏`,
+        text: `God bless you, ${displayName}! Mayroon tayong ${ctx.activeActivitiesCount} active photo/video task ngayon. Pumili lang ng larawan o video mula sa gallery (max 1 MB photo; max 15 MB video). Ibinibigay ang reward isang beses pagkatapos ma-approve ng ating Admin. 🙏`,
       };
     }
     return {
       text: `God bless you, ${displayName}! There ${ctx.activeActivitiesCount === 1 ? 'is' : 'are'} currently ${ctx.activeActivitiesCount} active photo/video task${
         ctx.activeActivitiesCount === 1 ? '' : 's'
-      }. Pick a photo or video from your gallery (1 MB max photo; 15 MB max video). Rewards are paid once after Seller Review and approval.`,
+      }. Pick a photo or video from your gallery (1 MB max photo; 15 MB max video). Rewards are credited once after Admin review and approval.`,
     };
   }
 
@@ -856,18 +1094,18 @@ function buildVerifiedReply(
   if (q.includes('notif') || q.includes('bell') || q.includes('alert') || q.includes('message')) {
     if (lang === 'bis') {
       return {
-        text: `Naa kay ${ctx.unreadNotifications} ka unread notification karon, ${displayName}. I-tap lang ang bell icon sa taas nga tuo aron makita ang mga updates gikan sa Seller. God bless you! 🙏`,
+        text: `Naa kay ${ctx.unreadNotifications} ka unread notification karon, ${displayName}. I-tap lang ang bell icon sa taas nga tuo aron makita ang mga updates gikan sa atoang Admin. God bless you! 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Mayroon kang ${ctx.unreadNotifications} unread notification ngayon, ${displayName}. I-tap lang ang bell icon sa itaas na kanan para makita ang mga updates mula sa Seller. God bless you! 🙏`,
+        text: `Mayroon kang ${ctx.unreadNotifications} unread notification ngayon, ${displayName}. I-tap ang bell icon sa itaas na kanan para makita ang mga updates mula sa Admin. God bless you! 🙏`,
       };
     }
     return {
       text: `You currently have ${ctx.unreadNotifications} unread notification${
         ctx.unreadNotifications === 1 ? '' : 's'
-      }, ${displayName}. Tap the bell icon in the top-right header to view Seller updates and announcements. God bless you!`,
+      }, ${displayName}. Tap the bell icon in the top-right header to view Admin updates and announcements. God bless you!`,
     };
   }
 
@@ -876,22 +1114,22 @@ function buildVerifiedReply(
     return buildCasualReply(query, lang, displayName, ctx);
   }
 
-  // Warm helpful fallback with Messenger Group Chat link
+  // Warm helpful fallback with Admin Messenger CTA
   if (lang === 'bis') {
     return {
       showMessengerCta: true,
-      text: `Salamat sa imong mensahe, ${displayName}! Panalanginan ka sa Ginoo! 🙏\n\nMakatabang ko sa:\n• Piso Deals (${PISO_DEAL_PRICE_LABEL} · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time)\n• Gift Codes, live points (${ctx.profile.available_points.toLocaleString()} pts), Top 5 Leaderboard, & order tracking\n\nKung kinahanglan nimo og diretso nga tabang gikan sa Seller, i-tap lang ang "Open Messenger Group Chat" sa ubos!`,
+      text: `Salamat kaayo sa imong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) & Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap lang ang "Message Admin on Messenger" sa ubos!`,
     };
   }
   if (lang === 'tl') {
     return {
       showMessengerCta: true,
-      text: `Salamat sa iyong mensahe, ${displayName}! God bless you! 🙏\n\nMakakatulong ako sa:\n• Piso Deals (${PISO_DEAL_PRICE_LABEL} · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time)\n• Gift Codes, live points (${ctx.profile.available_points.toLocaleString()} pts), Top 5 Leaderboard, at order tracking\n\nKung kailangan mo ng direktang tulong mula sa Seller, i-tap lang ang "Open Messenger Group Chat" sa ibaba!`,
+      text: `Maraming salamat sa iyong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) at Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, at Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap ang "Message Admin on Messenger" sa ibaba!`,
     };
   }
   return {
     showMessengerCta: true,
-    text: `Thank you for reaching out, ${displayName}! God bless you! 🙏\n\nI can help with:\n• Piso Deals (${PISO_DEAL_PRICE_LABEL} · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time)\n• Gift Codes, live points (${ctx.profile.available_points.toLocaleString()} pts), Top 5 Leaderboard, & J&T Express tracking\n\nFor account changes or direct assistance from our Seller, tap "Open Messenger Group Chat" below!`,
+    text: `Thank you for reaching out, ${displayName}! God bless! This is Samantha. 🙏\n\nI can help with:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) & Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nFor account checks, password resets, or order verification, tap "Message Admin on Messenger" below!`,
   };
 }
 
@@ -935,8 +1173,8 @@ export function CustomerServiceWidget({
       id: 'welcome',
       sender: 'bot',
       text: isGuest
-        ? `God bless you! Welcome to PINDUODUO PH Customer Service. 🙏\nPwede ka mangutana sa Bisaya, Tagalog, or English about Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), registration, or password recovery.`
-        : `God bless you! Welcome to PINDUODUO PH Customer Service. 🙏\nAsk me anything in Bisaya, Tagalog, or English—Piso Deals (${PISO_DEAL_PRICE_LABEL}), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Gift Codes, live points & Top 5 Leaderboard, order tracking, or Seller support!`,
+        ? `Maayong adlaw ug God bless! Ako si Samantha, imong Customer Service agent sa PINDUODUO PH. Unsa akong ikatabang nimo karon? Pwede ka mangutana bahin sa Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, o Forgot Password!`
+        : 'Maayong adlaw ug God bless! Ako si Samantha, imong Customer Service agent sa PINDUODUO PH. Unsa akong ikatabang nimo karon?',
       timestamp: nowTimeLabel(),
     },
   ]);
@@ -997,8 +1235,8 @@ export function CustomerServiceWidget({
     setTyping(true);
     typingRef.current = true;
 
-    // Snappy natural typing indicator (900ms–1400ms)
-    const delayMs = 900 + Math.random() * 500;
+    // Realistic human typing indicator: randomized 10–15 seconds (10000–15000 ms)
+    const delayMs = TYPING_MIN_MS + Math.floor(Math.random() * (TYPING_MAX_EXTRA_MS + 1));
     if (replyTimerRef.current !== null) {
       window.clearTimeout(replyTimerRef.current);
     }
@@ -1058,7 +1296,8 @@ export function CustomerServiceWidget({
           }
         } catch {
           reply = {
-            text: 'Sorry, something went wrong while preparing a reply. Please try again or tap "Open Messenger Group Chat" below to reach our Seller directly. 🙏',
+            showMessengerCta: true,
+            text: 'Pasensya na ug God bless! Naa lay gamay nga problema pag-prepare sa reply. Palihog sulayi pag-usab o i-tap ang "Message Admin on Messenger" sa ubos para makatabang ang atoang Admin diretso. 🙏',
           };
         }
 
@@ -1108,7 +1347,7 @@ export function CustomerServiceWidget({
           <button
             type="button"
             onClick={() => setOpen(true)}
-            aria-label="Open Customer Service chat"
+            aria-label="Open Customer Service chat with Samantha"
             aria-expanded={open}
             className="pointer-events-auto press-tactile inline-flex h-13 w-13 items-center justify-center rounded-full border-2 border-[#E6C782] bg-gradient-to-br from-[#C71A34] via-[#990F23] to-[#6B0816] text-white shadow-[0_12px_28px_-8px_rgba(122,9,24,0.65)] hover:brightness-105 cursor-pointer"
           >
@@ -1122,12 +1361,12 @@ export function CustomerServiceWidget({
         <section
           role="dialog"
           aria-modal="true"
-          aria-label="PINDUODUO PH Customer Service"
+          aria-label="Samantha — Customer Service Support"
           className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
         >
-          {/* Sticky Crimson Header (High-Contrast White Text) */}
+          {/* Sticky Crimson Header with Samantha's Avatar on the LEFT */}
           <div
-            className="sticky top-0 z-10 flex items-center gap-3 px-3.5 py-3 text-white border-b border-[#D4AF37]/40 shrink-0"
+            className="sticky top-0 z-10 flex items-center gap-2.5 px-3.5 py-3 text-white border-b border-[#D4AF37]/40 shrink-0"
             style={{
               background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 65%, #6E0816 100%)',
             }}
@@ -1140,56 +1379,90 @@ export function CustomerServiceWidget({
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </button>
+            <SamanthaAvatar sizeClass="h-10 w-10" ringClass="ring-2 ring-[#FFE59B]" />
             <div className="min-w-0 flex-1">
               <p className="font-display text-[15px] font-bold leading-tight text-white truncate">
-                Customer Service
+                {AGENT_NAME}
               </p>
               <p className="text-[11px] text-[#FFF5E4]/85 truncate">
-                {isGuest ? 'Password & store helper · Free support' : 'Live Seller helper · Free support'}
+                {AGENT_SUBTITLE}
               </p>
             </div>
           </div>
 
           {/* Scrollable Messages Area */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${
-                  msg.sender === 'member' ? 'items-end' : 'items-start'
-                }`}
-              >
-                <div
-                  className={`max-w-[86%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                    msg.sender === 'member'
-                      ? 'bg-[#B8142C] text-white rounded-br-md'
-                      : 'border border-[#E9D3A1] bg-white text-[#1A1615] rounded-bl-md shadow-xs'
-                  }`}
-                >
-                  <p>{msg.text}</p>
+            {messages.map((msg) =>
+              msg.sender === 'member' ? (
+                <div key={msg.id} className="flex flex-col items-end">
+                  <div className="max-w-[84%] whitespace-pre-line rounded-2xl rounded-br-md bg-[#B8142C] px-3.5 py-2.5 text-[13px] leading-relaxed text-white">
+                    <p>{msg.text}</p>
+                  </div>
+                  {msg.timestamp ? (
+                    <span className="mt-1 px-1 text-[10px] text-[#827874]">{msg.timestamp}</span>
+                  ) : null}
                 </div>
-                {msg.timestamp ? (
-                  <span className="mt-1 px-1 text-[10px] text-[#827874]">{msg.timestamp}</span>
-                ) : null}
-              </div>
-            ))}
+              ) : (
+                <div key={msg.id} className="flex items-start gap-2">
+                  <SamanthaAvatar
+                    sizeClass="h-8 w-8 mt-4"
+                    ringClass="ring-1 ring-[#D4AF37]"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col items-start">
+                    <span className="mb-1 px-1 text-[10px] font-semibold text-[#7A0918]">
+                      {AGENT_NAME}
+                    </span>
+                    <div className="max-w-[92%] whitespace-pre-line rounded-2xl rounded-bl-md border border-[#E9D3A1] bg-white px-3.5 py-2.5 text-[13px] leading-relaxed text-[#1A1615] shadow-xs">
+                      <p>{msg.text}</p>
+                      {msg.showMessengerCta ? (
+                        <a
+                          href={MESSENGER_GROUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="press-tactile mt-2.5 flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37] bg-[#FFF9EE] px-2.5 text-[11px] font-semibold text-[#7A0918] hover:bg-[#FDF2E0] transition-colors"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
+                          <span>Message Admin on Messenger</span>
+                        </a>
+                      ) : null}
+                    </div>
+                    {msg.timestamp ? (
+                      <span className="mt-1 px-1 text-[10px] text-[#827874]">{msg.timestamp}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ),
+            )}
 
             {typing ? (
-              <div className="flex items-start" aria-live="polite">
-                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-[#E9D3A1] bg-white px-3.5 py-2.5 text-[12px] text-[#5E5552]">
+              <div className="flex items-start gap-2" aria-live="polite">
+                <SamanthaAvatar
+                  sizeClass="h-8 w-8"
+                  ringClass="ring-1 ring-[#D4AF37]"
+                />
+                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-[#E9D3A1] bg-white px-3.5 py-2.5 text-[12px] text-[#5E5552] shadow-xs">
                   <span className="inline-flex items-center gap-1" aria-hidden="true">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#B8142C] animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF37] animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#B8142C] animate-bounce" style={{ animationDelay: '300ms' }} />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#B8142C] animate-bounce"
+                      style={{ animationDelay: '0ms' }}
+                    />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#D4AF37] animate-bounce"
+                      style={{ animationDelay: '150ms' }}
+                    />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#B8142C] animate-bounce"
+                      style={{ animationDelay: '300ms' }}
+                    />
                   </span>
-                  <span>Customer Service is typing…</span>
+                  <span>{AGENT_NAME} is typing…</span>
                 </div>
               </div>
             ) : null}
 
             {/* Quick topic chips */}
             {!typing ? (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex flex-wrap gap-1.5 pt-1 pl-10">
                 {quickTopics.map((topic) => (
                   <button
                     key={topic}
@@ -1206,7 +1479,7 @@ export function CustomerServiceWidget({
             <div ref={endRef} />
           </div>
 
-          {/* Sticky Bottom Input & Messenger Group Chat CTA */}
+          {/* Sticky Bottom Input & Admin Messenger Handoff CTA */}
           <div className="shrink-0 border-t border-[#E9DFD5] bg-white px-3.5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] space-y-2.5">
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <input
@@ -1214,7 +1487,11 @@ export function CustomerServiceWidget({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={typing}
-                placeholder={typing ? 'Waiting for reply…' : 'Ask anything (Bisaya, Tagalog, English)…'}
+                placeholder={
+                  typing
+                    ? `${AGENT_NAME} is typing…`
+                    : 'Ask Samantha (Bisaya, Tagalog, English)…'
+                }
                 className="h-10 min-w-0 flex-1 rounded-xl border border-[#DDD6D2] bg-[#FFFDF9] px-3 text-[13px] text-[#1A1615] placeholder:text-[#9A908C] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15 disabled:opacity-60"
               />
               <button
@@ -1234,7 +1511,7 @@ export function CustomerServiceWidget({
               className="press-tactile flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37] bg-[#FFF9EE] px-3 text-[12px] font-semibold text-[#7A0918] hover:bg-[#FDF2E0] transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
-              <span>Open Messenger Group Chat</span>
+              <span>Message Admin on Messenger</span>
             </a>
           </div>
         </section>
