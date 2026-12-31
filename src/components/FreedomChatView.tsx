@@ -213,7 +213,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
   const latestPinned = pinnedMessages[pinnedMessages.length - 1] ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl">
+    <div className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl">
       {/* Sticky Full-Screen Crimson Header */}
       <div
         className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2.5 px-3.5 py-3 text-white"
@@ -339,7 +339,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       {/* Scrollable Chat Thread */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 py-4 space-y-3.5"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 space-y-3.5"
         style={{
           background:
             'radial-gradient(circle at top right, rgba(245,212,135,0.14) 0%, transparent 46%), linear-gradient(180deg, #FFFBF6 0%, #F7F1E9 100%)',

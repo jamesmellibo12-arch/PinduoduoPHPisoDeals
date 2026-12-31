@@ -424,7 +424,7 @@ export function AdminActivitiesView({
 
       {editorOpen ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -448,7 +448,7 @@ export function AdminActivitiesView({
             </h3>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-3.5">
 
             <input
               type="text"

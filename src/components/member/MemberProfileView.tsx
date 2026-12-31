@@ -358,7 +358,7 @@ export function MemberProfileView({
       {addressFormOpen ? (
         <form
           onSubmit={handleSaveAddress}
-          className="fixed inset-0 z-50 mx-auto flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -386,7 +386,7 @@ export function MemberProfileView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-28 space-y-3.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 pt-3 pb-28 space-y-3.5">
 
             <div className="grid grid-cols-1 gap-3">
               <input

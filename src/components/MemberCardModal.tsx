@@ -106,7 +106,7 @@ export function MemberCardModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+      className="fixed inset-0 z-[60] mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label="Member Profile Card"
@@ -137,7 +137,7 @@ export function MemberCardModal({
       </div>
 
       {/* Scrollable Profile Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y pb-28">
         <div
           className="relative h-20 w-full"
           style={{

@@ -202,6 +202,10 @@ export const PLANNED_SUPABASE_TABLES = [
     purpose: 'Festive Admin-editable pop-up announcement modal shown after the splash screen (id = 1).',
   },
   {
+    name: 'app_audio_settings',
+    purpose: 'Admin-editable background music settings, preset key, custom audio URL, and volume (id = 1).',
+  },
+  {
     name: 'admin_logs',
     purpose: 'Immutable audit trail of Admin actions.',
   },

@@ -195,7 +195,7 @@ export function ProductDetailView({
       </header>
 
       {/* Scrollable Body */}
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-28">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y pb-28">
         {/* Edge-to-Edge Swipeable Gallery */}
         <div
           className="relative aspect-square w-full overflow-hidden bg-[#F2ECE6]"

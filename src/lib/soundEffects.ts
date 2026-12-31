@@ -1,15 +1,55 @@
 /**
- * Zero-dependency Web Audio API engine for:
- * 1) Gentle warm ambient soundtrack loop (~0.06 master gain, pentatonic music-box + warm pad chords)
- * 2) Short crisp UI action chimes
+ * Zero-dependency audio engine for:
+ * 1) Admin-editable background music supporting 4 gentle Web Audio ambient presets
+ *    AND an optional custom HTTPS audio file (.mp3, .ogg, .wav) with silent fallback.
+ * 2) Short crisp UI action chimes.
  *
- * Strictly synced to the header Sound On/Off toggle and paused automatically
- * when the tab or app moves to the background via `visibilitychange`.
+ * Respects:
+ * - Admin `is_enabled`, `preset_key`, `custom_audio_url`, and `volume` (0–100)
+ * - Member/user header Sound On/Off toggle (`localStorage`)
+ * - Tab/app visibility (`visibilitychange` pauses automatically when backgrounded)
  */
 
+import { type AppAudioSettings, type AudioPresetKey } from '../types/domain';
+
 const STORAGE_KEY = 'pdd_sound_enabled';
-const AMBIENT_TARGET_GAIN = 0.058;
-const STEP_INTERVAL_MS = 1050;
+
+export interface AudioPresetOption {
+  key: AudioPresetKey;
+  label: string;
+  description: string;
+}
+
+export const AUDIO_PRESETS: AudioPresetOption[] = [
+  {
+    key: 'warm_chime',
+    label: 'Warm Music Box',
+    description: 'Gentle pentatonic chimes over a soft warm pad.',
+  },
+  {
+    key: 'soft_piano',
+    label: 'Soft Ambient Keys',
+    description: 'Mellow electric-piano chords with a calm melody.',
+  },
+  {
+    key: 'joyful_harp',
+    label: 'Bright Festive Pluck',
+    description: 'Light, uplifting harp arpeggios for celebrations.',
+  },
+  {
+    key: 'peaceful_pad',
+    label: 'Calm Worship Pad',
+    description: 'Slow, soothing harmonic swells with zero sharp notes.',
+  },
+];
+
+export const DEFAULT_AUDIO_SETTINGS: AppAudioSettings = {
+  id: 1,
+  is_enabled: true,
+  preset_key: 'warm_chime',
+  custom_audio_url: null,
+  volume: 15,
+};
 
 type SoundListener = (enabled: boolean) => void;
 
@@ -20,35 +60,134 @@ let ambientFilter: BiquadFilterNode | null = null;
 let ambientTimer: number | null = null;
 let ambientStep = 0;
 let ambientRunning = false;
+
+let activeSettings: AppAudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
+let previewSettingsOverride: AppAudioSettings | null = null;
+let customAudioEl: HTMLAudioElement | null = null;
+let customAudioFailedUrl: string | null = null;
+
 const listeners = new Set<SoundListener>();
 
-// Warm C-major pentatonic music-box notes (gentle, uplifting, non-fatiguing)
-const PENTATONIC_MELODY: Array<number | null> = [
-  523.25, // C5
-  659.25, // E5
-  783.99, // G5
-  null,
-  659.25, // E5
-  587.33, // D5
-  523.25, // C5
-  null,
-  659.25, // E5
-  783.99, // G5
-  880.0,  // A5
-  null,
-  783.99, // G5
-  659.25, // E5
-  587.33, // D5
-  null,
-];
+interface PresetConfig {
+  stepMs: number;
+  filterHz: number;
+  melody: Array<number | null>;
+  chords: number[][];
+  chordEverySteps: number;
+  padGain: number;
+  pluckGain: number;
+  pluckDuration: number;
+  pluckWave: OscillatorType;
+  overtoneRatio: number;
+  overtoneLevel: number;
+}
 
-// Gentle warm pad chords every 8 steps (Fmaj7 → Cmaj7 → Dm7 → Cmaj7)
-const WARM_PAD_CHORDS: number[][] = [
-  [174.61, 220.0, 261.63, 329.63], // Fmaj7
-  [130.81, 196.0, 246.94, 329.63], // Cmaj7
-  [146.83, 220.0, 261.63, 349.23], // Dm7
-  [130.81, 196.0, 246.94, 329.63], // Cmaj7
-];
+const PRESET_CONFIGS: Record<AudioPresetKey, PresetConfig> = {
+  warm_chime: {
+    stepMs: 1050,
+    filterHz: 1400,
+    melody: [523.25, 659.25, 783.99, null, 659.25, 587.33, 523.25, null, 659.25, 783.99, 880.0, null, 783.99, 659.25, 587.33, null],
+    chords: [
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [130.81, 196.0, 246.94, 329.63], // Cmaj7
+      [146.83, 220.0, 261.63, 349.23], // Dm7
+      [130.81, 196.0, 246.94, 329.63], // Cmaj7
+    ],
+    chordEverySteps: 8,
+    padGain: 0.16,
+    pluckGain: 0.42,
+    pluckDuration: 1.65,
+    pluckWave: 'sine',
+    overtoneRatio: 2,
+    overtoneLevel: 0.14,
+  },
+  soft_piano: {
+    stepMs: 1200,
+    filterHz: 1100,
+    melody: [392.0, null, 440.0, null, 523.25, null, 493.88, null, 392.0, null, 329.63, null, 349.23, null, 392.0, null],
+    chords: [
+      [130.81, 164.81, 196.0, 246.94], // Cmaj7
+      [110.0, 164.81, 196.0, 261.63],  // Am7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [196.0, 246.94, 293.66, 349.23], // G7sus
+    ],
+    chordEverySteps: 4,
+    padGain: 0.14,
+    pluckGain: 0.44,
+    pluckDuration: 2.1,
+    pluckWave: 'triangle',
+    overtoneRatio: 2,
+    overtoneLevel: 0.06,
+  },
+  joyful_harp: {
+    stepMs: 620,
+    filterHz: 1950,
+    melody: [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 587.33, 783.99, 880.0, 1046.5, 880.0, 659.25, 523.25, 659.25, 783.99, null],
+    chords: [
+      [261.63, 329.63, 392.0], // C
+      [196.0, 246.94, 293.66], // G
+      [220.0, 261.63, 329.63], // Am
+      [174.61, 220.0, 261.63], // F
+    ],
+    chordEverySteps: 8,
+    padGain: 0.1,
+    pluckGain: 0.34,
+    pluckDuration: 1.25,
+    pluckWave: 'sine',
+    overtoneRatio: 3,
+    overtoneLevel: 0.09,
+  },
+  peaceful_pad: {
+    stepMs: 1850,
+    filterHz: 780,
+    melody: [261.63, null, null, null, 329.63, null, null, null, 293.66, null, null, null, 246.94, null, null, null],
+    chords: [
+      [130.81, 196.0, 246.94, 329.63], // Cmaj7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [110.0, 164.81, 196.0, 246.94],  // Am9
+      [146.83, 196.0, 246.94, 293.66], // G/D
+    ],
+    chordEverySteps: 4,
+    padGain: 0.22,
+    pluckGain: 0.2,
+    pluckDuration: 3.1,
+    pluckWave: 'sine',
+    overtoneRatio: 2,
+    overtoneLevel: 0.04,
+  },
+};
+
+export function isValidCustomAudioUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    return /\.(mp3|ogg|wav)(\?.*)?$/i.test(parsed.pathname + parsed.search);
+  } catch {
+    return false;
+  }
+}
+
+function getEffectiveSettings(): AppAudioSettings {
+  return previewSettingsOverride ?? activeSettings;
+}
+
+function clampVolume(vol: number): number {
+  if (!Number.isFinite(vol)) return 15;
+  return Math.max(0, Math.min(100, Math.round(vol)));
+}
+
+function volumeToAmbientGain(volumePct: number): number {
+  const normalized = clampVolume(volumePct) / 100;
+  // Gentle curve: 15% ≈ 0.058 gain (soft & pleasant), 100% ≈ 0.36 gain (never harsh)
+  return Math.max(0.0001, normalized * 0.38);
+}
+
+function volumeToHtmlAudioGain(volumePct: number): number {
+  return Math.max(0, Math.min(1, clampVolume(volumePct) / 100));
+}
 
 function getWindowAudioContext(): (typeof AudioContext) | null {
   if (typeof window === 'undefined') return null;
@@ -74,6 +213,10 @@ export function getSoundEnabled(): boolean {
   }
 }
 
+function getPresetConfig(key: AudioPresetKey): PresetConfig {
+  return PRESET_CONFIGS[key] ?? PRESET_CONFIGS.warm_chime;
+}
+
 function ensureAmbientBus(ctx: AudioContext): { master: GainNode; filter: BiquadFilterNode } {
   if (!ambientMasterGain || !ambientFilter || ambientMasterGain.context !== ctx) {
     const master = ctx.createGain();
@@ -93,24 +236,29 @@ function ensureAmbientBus(ctx: AudioContext): { master: GainNode; filter: Biquad
   return { master: ambientMasterGain, filter: ambientFilter };
 }
 
-function triggerPluckNote(ctx: AudioContext, dest: AudioNode, frequency: number): void {
+function triggerPluckNote(
+  ctx: AudioContext,
+  dest: AudioNode,
+  frequency: number,
+  cfg: PresetConfig,
+): void {
   const now = ctx.currentTime;
-  const duration = 1.65;
+  const duration = cfg.pluckDuration;
 
   const osc = ctx.createOscillator();
   const overtone = ctx.createOscillator();
   const noteGain = ctx.createGain();
   const overtoneGain = ctx.createGain();
 
-  osc.type = 'sine';
+  osc.type = cfg.pluckWave;
   osc.frequency.setValueAtTime(frequency, now);
 
   overtone.type = 'triangle';
-  overtone.frequency.setValueAtTime(frequency * 2, now);
-  overtoneGain.gain.setValueAtTime(0.14, now);
+  overtone.frequency.setValueAtTime(frequency * cfg.overtoneRatio, now);
+  overtoneGain.gain.setValueAtTime(cfg.overtoneLevel, now);
 
   noteGain.gain.setValueAtTime(0.0001, now);
-  noteGain.gain.linearRampToValueAtTime(0.42, now + 0.025);
+  noteGain.gain.linearRampToValueAtTime(cfg.pluckGain, now + 0.03);
   noteGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   osc.connect(noteGain);
@@ -120,70 +268,53 @@ function triggerPluckNote(ctx: AudioContext, dest: AudioNode, frequency: number)
 
   osc.start(now);
   overtone.start(now);
-  osc.stop(now + duration + 0.05);
-  overtone.stop(now + duration + 0.05);
+  osc.stop(now + duration + 0.06);
+  overtone.stop(now + duration + 0.06);
 }
 
-function triggerWarmPadChord(ctx: AudioContext, dest: AudioNode, frequencies: number[]): void {
+function triggerWarmPadChord(
+  ctx: AudioContext,
+  dest: AudioNode,
+  frequencies: number[],
+  cfg: PresetConfig,
+): void {
   const now = ctx.currentTime;
-  const duration = (STEP_INTERVAL_MS * 8) / 1000 + 1.4;
+  const duration = (cfg.stepMs * cfg.chordEverySteps) / 1000 + 1.8;
 
   const padFilter = ctx.createBiquadFilter();
   padFilter.type = 'lowpass';
-  padFilter.frequency.setValueAtTime(560, now);
+  padFilter.frequency.setValueAtTime(Math.min(620, cfg.filterHz), now);
   padFilter.connect(dest);
 
   const chordGain = ctx.createGain();
   chordGain.gain.setValueAtTime(0.0001, now);
-  chordGain.gain.linearRampToValueAtTime(0.16, now + 1.4);
-  chordGain.gain.setValueAtTime(0.14, now + duration - 2.0);
+  chordGain.gain.linearRampToValueAtTime(cfg.padGain, now + 1.4);
+  chordGain.gain.setValueAtTime(cfg.padGain * 0.88, now + Math.max(1.6, duration - 2.0));
   chordGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   chordGain.connect(padFilter);
 
   frequencies.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
     osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-    // Gentle micro-detune for warm analog shimmer
     osc.detune.setValueAtTime(idx % 2 === 0 ? -3.5 : 3.5, now);
     osc.frequency.setValueAtTime(freq, now);
     osc.connect(chordGain);
     osc.start(now);
-    osc.stop(now + duration + 0.05);
+    osc.stop(now + duration + 0.06);
   });
 }
 
-function scheduleAmbientStep(): void {
-  if (!ambientRunning || !audioCtx || audioCtx.state !== 'running') return;
-  if (!getSoundEnabled() || !isDocumentVisible()) {
-    stopAmbientLoop(false);
-    return;
-  }
-
+function stopCustomAudioElement(): void {
+  if (!customAudioEl) return;
   try {
-    const { filter } = ensureAmbientBus(audioCtx);
-    const step = ambientStep;
-
-    if (step % 8 === 0) {
-      const chordIdx = Math.floor(step / 8) % WARM_PAD_CHORDS.length;
-      triggerWarmPadChord(audioCtx, filter, WARM_PAD_CHORDS[chordIdx]);
-    }
-
-    const noteFreq = PENTATONIC_MELODY[step % PENTATONIC_MELODY.length];
-    if (noteFreq) {
-      triggerPluckNote(audioCtx, filter, noteFreq);
-    }
-
-    ambientStep = (step + 1) % 32;
+    customAudioEl.pause();
   } catch {
-    // Ignore transient Web Audio errors in restricted WebViews
+    // Ignore pause errors
   }
 }
 
-export function startAmbientLoop(): void {
-  if (typeof window === 'undefined') return;
-  if (!getSoundEnabled() || !isDocumentVisible()) return;
+function startWebAudioPresetLoop(settings: AppAudioSettings): void {
   if (!audioCtx || audioCtx.state === 'closed') return;
-
   if (audioCtx.state === 'suspended') {
     void audioCtx.resume().catch(() => {
       // Ignore autoplay blocks until next gesture
@@ -191,19 +322,140 @@ export function startAmbientLoop(): void {
   }
 
   try {
-    const { master } = ensureAmbientBus(audioCtx);
+    const cfg = getPresetConfig(settings.preset_key);
+    const { master, filter } = ensureAmbientBus(audioCtx);
     const now = audioCtx.currentTime;
+    filter.frequency.setTargetAtTime(cfg.filterHz, now, 0.2);
     master.gain.cancelScheduledValues(now);
-    master.gain.setTargetAtTime(AMBIENT_TARGET_GAIN, now, 0.35);
+    master.gain.setTargetAtTime(volumeToAmbientGain(settings.volume), now, 0.3);
 
-    if (ambientRunning) return;
+    if (ambientTimer !== null) {
+      window.clearInterval(ambientTimer);
+      ambientTimer = null;
+    }
+
     ambientRunning = true;
+    const runStep = () => {
+      if (!ambientRunning || !audioCtx || audioCtx.state !== 'running') return;
+      const effective = getEffectiveSettings();
+      if (!isDocumentVisible() || (!previewSettingsOverride && (!getSoundEnabled() || !effective.is_enabled))) {
+        stopAmbientLoop(false);
+        return;
+      }
 
-    scheduleAmbientStep();
-    ambientTimer = window.setInterval(scheduleAmbientStep, STEP_INTERVAL_MS);
+      try {
+        const liveCfg = getPresetConfig(effective.preset_key);
+        const bus = ensureAmbientBus(audioCtx);
+        bus.filter.frequency.setTargetAtTime(liveCfg.filterHz, audioCtx.currentTime, 0.15);
+
+        if (ambientStep % liveCfg.chordEverySteps === 0) {
+          const chordIdx = Math.floor(ambientStep / liveCfg.chordEverySteps) % liveCfg.chords.length;
+          triggerWarmPadChord(audioCtx, bus.filter, liveCfg.chords[chordIdx], liveCfg);
+        }
+
+        const noteFreq = liveCfg.melody[ambientStep % liveCfg.melody.length];
+        if (noteFreq) {
+          triggerPluckNote(audioCtx, bus.filter, noteFreq, liveCfg);
+        }
+
+        ambientStep = (ambientStep + 1) % 32;
+      } catch {
+        // Ignore transient Web Audio errors in restricted WebViews
+      }
+    };
+
+    runStep();
+    ambientTimer = window.setInterval(runStep, cfg.stepMs);
   } catch {
     // Ignore audio errors
   }
+}
+
+function tryStartCustomAudio(settings: AppAudioSettings, isPreview: boolean): boolean {
+  const rawUrl = settings.custom_audio_url?.trim() ?? '';
+  if (!isValidCustomAudioUrl(rawUrl) || customAudioFailedUrl === rawUrl) {
+    return false;
+  }
+
+  try {
+    if (!customAudioEl) {
+      customAudioEl = new Audio();
+      customAudioEl.loop = true;
+      customAudioEl.preload = 'auto';
+    }
+
+    if (customAudioEl.src !== rawUrl) {
+      customAudioEl.src = rawUrl;
+    }
+    customAudioEl.volume = volumeToHtmlAudioGain(settings.volume);
+
+    customAudioEl.onerror = () => {
+      customAudioFailedUrl = rawUrl;
+      stopCustomAudioElement();
+      // Fall back cleanly to built-in Web Audio preset with zero console errors
+      const effective = getEffectiveSettings();
+      if (isDocumentVisible() && (isPreview || (getSoundEnabled() && effective.is_enabled))) {
+        startWebAudioPresetLoop(effective);
+      }
+    };
+
+    const playPromise = customAudioEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Only mark failed & fall back if playback rejected for media/network error
+        if (customAudioEl && customAudioEl.error) {
+          customAudioFailedUrl = rawUrl;
+          stopCustomAudioElement();
+          const effective = getEffectiveSettings();
+          if (isDocumentVisible() && (isPreview || (getSoundEnabled() && effective.is_enabled))) {
+            startWebAudioPresetLoop(effective);
+          }
+        }
+      });
+    }
+    return true;
+  } catch {
+    customAudioFailedUrl = rawUrl;
+    return false;
+  }
+}
+
+export function startAmbientLoop(forcePreview = false): void {
+  if (typeof window === 'undefined') return;
+  if (!isDocumentVisible()) return;
+
+  const effective = getEffectiveSettings();
+  if (!forcePreview && (!getSoundEnabled() || !effective.is_enabled)) {
+    stopAmbientLoop(false);
+    return;
+  }
+
+  if (clampVolume(effective.volume) === 0) {
+    stopAmbientLoop(false);
+    return;
+  }
+
+  // Try custom HTTPS audio URL first; otherwise use Web Audio preset
+  if (tryStartCustomAudio(effective, forcePreview)) {
+    // Stop Web Audio loop so both don't overlap
+    if (ambientTimer !== null) {
+      window.clearInterval(ambientTimer);
+      ambientTimer = null;
+    }
+    ambientRunning = false;
+    if (audioCtx && ambientMasterGain) {
+      try {
+        ambientMasterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+        ambientMasterGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+      } catch {
+        // Ignore errors
+      }
+    }
+    return;
+  }
+
+  stopCustomAudioElement();
+  startWebAudioPresetLoop(effective);
 }
 
 export function stopAmbientLoop(suspendContext = false): void {
@@ -212,6 +464,7 @@ export function stopAmbientLoop(suspendContext = false): void {
     ambientTimer = null;
   }
   ambientRunning = false;
+  stopCustomAudioElement();
 
   if (audioCtx && audioCtx.state !== 'closed' && ambientMasterGain) {
     try {
@@ -230,6 +483,61 @@ export function stopAmbientLoop(suspendContext = false): void {
   }
 }
 
+export function applyAudioSettings(next: AppAudioSettings): void {
+  const prevUrl = activeSettings.custom_audio_url?.trim() ?? '';
+  const nextUrl = next.custom_audio_url?.trim() ?? '';
+  if (prevUrl !== nextUrl) {
+    customAudioFailedUrl = null;
+  }
+
+  activeSettings = {
+    ...DEFAULT_AUDIO_SETTINGS,
+    ...next,
+    volume: clampVolume(next.volume),
+    custom_audio_url: nextUrl || null,
+  };
+
+  if (previewSettingsOverride) return;
+
+  if (!activeSettings.is_enabled || !getSoundEnabled() || !isDocumentVisible()) {
+    stopAmbientLoop(false);
+    return;
+  }
+
+  if (unlocked) {
+    // Restart smoothly so preset/URL/volume updates take effect immediately
+    ambientStep = 0;
+    startAmbientLoop(false);
+  }
+}
+
+export function previewAudioSettings(next: AppAudioSettings): void {
+  const nextUrl = next.custom_audio_url?.trim() ?? '';
+  customAudioFailedUrl = null;
+  previewSettingsOverride = {
+    ...DEFAULT_AUDIO_SETTINGS,
+    ...next,
+    is_enabled: true,
+    volume: clampVolume(next.volume),
+    custom_audio_url: nextUrl || null,
+  };
+  unlocked = true;
+  unlockAudioContext();
+  ambientStep = 0;
+  startAmbientLoop(true);
+}
+
+export function stopAudioPreview(): void {
+  previewSettingsOverride = null;
+  customAudioFailedUrl = null;
+  if (activeSettings.is_enabled && getSoundEnabled() && isDocumentVisible() && unlocked) {
+    ambientStep = 0;
+    startAmbientLoop(false);
+  } else {
+    stopAmbientLoop(false);
+  }
+}
+
 export function setSoundEnabled(enabled: boolean): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, enabled ? 'true' : 'false');
@@ -238,10 +546,11 @@ export function setSoundEnabled(enabled: boolean): void {
   }
   if (enabled) {
     const ctx = unlockAudioContext();
-    if (ctx && isDocumentVisible()) {
-      startAmbientLoop();
+    if (ctx && isDocumentVisible() && activeSettings.is_enabled) {
+      startAmbientLoop(false);
     }
   } else {
+    previewSettingsOverride = null;
     stopAmbientLoop(true);
   }
   listeners.forEach((fn) => fn(enabled));
@@ -263,12 +572,15 @@ export function unlockAudioContext(): AudioContext | null {
     if (!audioCtx) {
       audioCtx = new Ctx();
     }
-    if (audioCtx.state === 'suspended' && getSoundEnabled()) {
+    if (audioCtx.state === 'suspended' && (getSoundEnabled() || previewSettingsOverride)) {
       void audioCtx
         .resume()
         .then(() => {
-          if (getSoundEnabled() && isDocumentVisible()) {
-            startAmbientLoop();
+          if (!isDocumentVisible()) return;
+          if (previewSettingsOverride) {
+            startAmbientLoop(true);
+          } else if (getSoundEnabled() && activeSettings.is_enabled) {
+            startAmbientLoop(false);
           }
         })
         .catch(() => {
@@ -286,11 +598,15 @@ export function initSoundUnlockListeners(): () => void {
   if (typeof window === 'undefined') return () => {};
 
   const handleGesture = () => {
-    if (!getSoundEnabled()) return;
+    if (!getSoundEnabled() && !previewSettingsOverride) return;
     const ctx = unlockAudioContext();
-    if (ctx && ctx.state === 'running' && isDocumentVisible()) {
-      startAmbientLoop();
-      if (unlocked) {
+    if (ctx && isDocumentVisible()) {
+      if (previewSettingsOverride) {
+        startAmbientLoop(true);
+      } else if (activeSettings.is_enabled) {
+        startAmbientLoop(false);
+      }
+      if (ctx.state === 'running') {
         removeGestureListeners();
       }
     }
@@ -299,10 +615,12 @@ export function initSoundUnlockListeners(): () => void {
   const handleVisibilityChange = () => {
     if (document.hidden) {
       stopAmbientLoop(true);
-    } else if (getSoundEnabled() && unlocked) {
+    } else if (previewSettingsOverride) {
+      startAmbientLoop(true);
+    } else if (getSoundEnabled() && unlocked && activeSettings.is_enabled) {
       const ctx = unlockAudioContext();
       if (ctx) {
-        startAmbientLoop();
+        startAmbientLoop(false);
       }
     }
   };

@@ -277,7 +277,7 @@ export function RewardCheckoutView({
       </header>
 
       {/* Scrollable Checkout Body */}
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 py-4 pb-32 space-y-3.5">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 pb-32 space-y-3.5">
         {/* Selected Item Card (Qty: 1 Static) */}
         <section className="flex items-center gap-3 rounded-2xl border border-[#E9D3A1] bg-white p-3.5 card-featured-gold">
           <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#EFE6DC] bg-[#F5F1EE]">

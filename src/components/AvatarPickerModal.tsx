@@ -118,7 +118,7 @@ export function AvatarPickerModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+      className="fixed inset-0 z-[60] mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label="Choose Your Avatar"
@@ -160,7 +160,7 @@ export function AvatarPickerModal({
 
       <div className="h-[2px] w-full shrink-0 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain space-y-5 p-5 pb-[max(24px,env(safe-area-inset-bottom))]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y space-y-5 p-5 pb-28">
           {error ? <StatusNotice tone="warning" message={error} /> : null}
 
           {/* 8 Cartoon Avatars Grid */}

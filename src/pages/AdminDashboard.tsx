@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Music,
   Package,
   RefreshCw,
   ScrollText,
@@ -27,6 +28,7 @@ import { ProfileIdentityEditor } from '../components/ProfileIdentityEditor';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { StatusNotice } from '../components/StatusNotice';
 import { AdminActivitiesView } from '../components/admin/AdminActivitiesView';
+import { AdminAudioSettingsView } from '../components/admin/AdminAudioSettingsView';
 import { AdminGiftCodesView } from '../components/admin/AdminGiftCodesView';
 import { AdminMembersView } from '../components/admin/AdminMembersView';
 import { AdminOrdersView } from '../components/admin/AdminOrdersView';
@@ -80,6 +82,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
   { id: 'gift_codes', label: 'Gift Codes', icon: Ticket },
   { id: 'popup', label: 'Pop-Up Announcement', icon: Sparkles },
+  { id: 'audio', label: 'Background Music', icon: Music },
   { id: 'banners', label: '5-Slot Banners', icon: ImageIcon },
   { id: 'verse', label: 'Daily Verse', icon: BookOpen },
   { id: 'ranks', label: 'Membership Ranks', icon: Award },
@@ -132,6 +135,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'FESTIVE GREETING',
     title: 'Pop-Up Announcement',
     subtitle: 'Edit and toggle the celebratory pop-up shown after the 5-second splash screen.',
+  },
+  audio: {
+    eyebrow: 'SOUNDTRACK & AMBIENCE',
+    title: 'Background Music',
+    subtitle: 'Choose a built-in ambient soundtrack or paste a direct HTTPS audio URL.',
   },
   banners: {
     eyebrow: 'HOME CAROUSEL',
@@ -247,11 +255,11 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
   });
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden app-canvas-texture text-[#1A1615] flex flex-col">
+    <div className="min-h-dvh w-full overflow-x-clip app-canvas-texture text-[#1A1615] flex flex-col">
       {/* Full-Screen Admin Navigation Drawer */}
       {drawerOpen ? (
         <aside
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col bg-[#191615] text-white shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#191615] text-white shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label="Admin navigation"
@@ -269,7 +277,7 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               Admin Menu
             </span>
           </div>
-          <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3 py-3 space-y-0.5">
+          <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3 py-3 space-y-0.5">
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = section === item.id;
@@ -405,7 +413,7 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
           />
         </section>
 
-        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-10">
+        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-28 touch-pan-y">
           {bundle?.warnings && bundle.warnings.length > 0 ? (
             <div className="mb-4 space-y-2">
               {bundle.warnings.map((w, i) => (
@@ -469,6 +477,8 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
           ) : null}
 
           {section === 'popup' ? <AdminPopupAnnouncementView adminId={profile.id} /> : null}
+
+          {section === 'audio' ? <AdminAudioSettingsView adminId={profile.id} /> : null}
 
           {section === 'banners' ? (
             <AdminBannersView

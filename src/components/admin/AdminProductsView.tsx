@@ -513,7 +513,7 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
       {/* Product Editor Modal */}
       {editorOpen ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-labelledby="product-editor-title"
@@ -543,7 +543,7 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 pb-28 space-y-5">
 
             {/* Basic Product Info */}
             <div className="grid grid-cols-1 gap-3">

@@ -4,6 +4,8 @@ import {
   type Activity,
   type ActivitySubmission,
   type ActivityType,
+  type AppAudioSettings,
+  type AudioPresetKey,
   type BannerSlot,
   type DailyVerse,
   type GiftCode,
@@ -1595,4 +1597,86 @@ export async function adminSavePopupAnnouncement(params: {
   });
 
   return { status: 'success', data: data as PopupAnnouncement };
+}
+
+export async function fetchAppAudioSettingsAdmin(): Promise<
+  ServiceResult<AppAudioSettings | null>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { data, error: dbError } = await supabase
+    .from('app_audio_settings')
+    .select('id, is_enabled, preset_key, custom_audio_url, volume, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        dbError.code === 'PGRST205' || dbError.code === '42P01'
+          ? 'Table public.app_audio_settings does not exist yet. Run the Background Music SQL migration in src/lib/supabase/schema.sql.'
+          : formatDbError(dbError, 'Could not load background music settings.'),
+    };
+  }
+
+  return { status: 'success', data: (data ?? null) as AppAudioSettings | null };
+}
+
+export async function adminSaveAppAudioSettings(params: {
+  adminId: string;
+  is_enabled: boolean;
+  preset_key: AudioPresetKey;
+  custom_audio_url: string | null;
+  volume: number;
+}): Promise<ServiceResult<AppAudioSettings>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safeVolume = Math.max(0, Math.min(100, Math.round(params.volume)));
+  const cleanedUrl = params.custom_audio_url?.trim() || null;
+
+  const payload = {
+    id: 1,
+    is_enabled: params.is_enabled,
+    preset_key: params.preset_key,
+    custom_audio_url: cleanedUrl,
+    volume: safeVolume,
+    updated_by: params.adminId,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error: dbError } = await supabase
+    .from('app_audio_settings')
+    .upsert(payload)
+    .select('id, is_enabled, preset_key, custom_audio_url, volume, updated_at')
+    .single();
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        dbError.code === 'PGRST205' || dbError.code === '42P01'
+          ? 'Table public.app_audio_settings does not exist yet. Run the Background Music SQL migration in src/lib/supabase/schema.sql.'
+          : formatDbError(dbError, 'Could not save background music settings.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'update_audio_settings',
+    entityType: 'app_audio_settings',
+    entityId: '1',
+    details: {
+      is_enabled: payload.is_enabled,
+      preset_key: payload.preset_key,
+      has_custom_url: Boolean(payload.custom_audio_url),
+      volume: payload.volume,
+    },
+  });
+
+  return { status: 'success', data: data as AppAudioSettings };
 }

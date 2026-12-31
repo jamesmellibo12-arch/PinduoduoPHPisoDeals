@@ -216,7 +216,7 @@ export function ActivitiesView({
 
       {selectedActivity ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -244,7 +244,7 @@ export function ActivitiesView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
               {selectedActivity.instructions ? (
                 <p className="rounded-xl border border-[#E8DAC0] bg-[#FFF9EE] p-3.5 text-[13px] text-[#4C3E26] leading-relaxed">
                   {selectedActivity.instructions}

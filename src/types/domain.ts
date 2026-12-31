@@ -428,5 +428,20 @@ export interface PopupAnnouncement {
   updated_at?: string;
 }
 
+export type AudioPresetKey =
+  | 'warm_chime'
+  | 'soft_piano'
+  | 'joyful_harp'
+  | 'peaceful_pad';
+
+export interface AppAudioSettings {
+  id: number;
+  is_enabled: boolean;
+  preset_key: AudioPresetKey;
+  custom_audio_url: string | null;
+  volume: number;
+  updated_at?: string;
+}
+
 
 

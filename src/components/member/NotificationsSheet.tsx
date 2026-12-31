@@ -126,7 +126,7 @@ export function NotificationsSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 mx-auto flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+      className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-labelledby="notifications-title"
@@ -173,7 +173,7 @@ export function NotificationsSheet({
       </div>
 
       {selected && selectedMeta ? (
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 py-5 pb-[max(24px,env(safe-area-inset-bottom))]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 py-5 pb-28">
           <div className="rounded-2xl border border-[#E9D3A1] bg-white p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span
@@ -224,7 +224,7 @@ export function NotificationsSheet({
           </div>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain divide-y divide-[#F0EBE8] pb-[env(safe-area-inset-bottom)]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y divide-y divide-[#F0EBE8] pb-28">
           {notifications.length === 0 ? (
             <EmptyState
               icon={<Bell className="h-5 w-5" aria-hidden="true" />}

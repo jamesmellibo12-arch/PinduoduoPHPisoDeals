@@ -11,6 +11,7 @@ export type AdminSection =
   | 'gift_codes'
   | 'banners'
   | 'popup'
+  | 'audio'
   | 'verse'
   | 'ranks'
   | 'announcements'
@@ -159,6 +160,7 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
               { id: 'chat', label: 'Freedom Chat' },
               { id: 'gift_codes', label: 'Gift Codes' },
               { id: 'popup', label: 'Pop-Up Notice' },
+              { id: 'audio', label: 'Background Music' },
               { id: 'banners', label: '5-Slot Banners' },
               { id: 'verse', label: 'Daily Verse' },
               { id: 'ranks', label: 'Rank Thresholds' },

@@ -648,6 +648,51 @@ create policy "popup_announcement_admin_write"
 grant select on public.popup_announcement to anon, authenticated;
 grant insert, update, delete on public.popup_announcement to authenticated;
 
+-- ============================================================================
+-- Incremental Migration: Admin-Editable Background Music (id = 1)
+-- Run these idempotent statements in the Supabase SQL Editor:
+-- ============================================================================
 
+create table if not exists public.app_audio_settings (
+  id integer primary key default 1 check (id = 1),
+  is_enabled boolean not null default true,
+  preset_key text not null default 'warm_chime' check (preset_key in ('warm_chime', 'soft_piano', 'joyful_harp', 'peaceful_pad')),
+  custom_audio_url text,
+  volume integer not null default 15 check (volume >= 0 and volume <= 100),
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
 
+insert into public.app_audio_settings (id, is_enabled, preset_key, custom_audio_url, volume)
+values (1, true, 'warm_chime', null, 15)
+on conflict (id) do nothing;
 
+alter table public.app_audio_settings enable row level security;
+
+drop policy if exists "app_audio_settings_read_all" on public.app_audio_settings;
+create policy "app_audio_settings_read_all"
+  on public.app_audio_settings for select
+  using (true);
+
+drop policy if exists "app_audio_settings_admin_write" on public.app_audio_settings;
+create policy "app_audio_settings_admin_write"
+  on public.app_audio_settings for all
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.status = 'active'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.status = 'active'
+    )
+  );
+
+grant select on public.app_audio_settings to anon, authenticated;
+grant insert, update, delete on public.app_audio_settings to authenticated;

@@ -3,6 +3,7 @@ import { getSupabaseClient } from '../lib/supabase/client';
 import {
   type Activity,
   type ActivitySubmission,
+  type AppAudioSettings,
   type BannerSlot,
   type CheckInRpcResult,
   type DailyCheckInRow,
@@ -20,6 +21,7 @@ import {
   type ShippingAddress,
   type UserProfile,
 } from '../types/domain';
+import { DEFAULT_AUDIO_SETTINGS } from '../lib/soundEffects';
 
 function requireClient() {
   const supabase = getSupabaseClient();
@@ -886,6 +888,26 @@ export async function fetchPopupAnnouncement(): Promise<ServiceResult<PopupAnnou
   }
 
   return { status: 'success', data: (data ?? null) as PopupAnnouncement | null };
+}
+
+export async function fetchAppAudioSettings(): Promise<ServiceResult<AppAudioSettings>> {
+  const { supabase } = requireClient();
+  if (!supabase) {
+    return { status: 'success', data: { ...DEFAULT_AUDIO_SETTINGS } };
+  }
+
+  const { data, error: dbError } = await supabase
+    .from('app_audio_settings')
+    .select('id, is_enabled, preset_key, custom_audio_url, volume, updated_at')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (dbError || !data) {
+    // Gracefully fall back to gentle default soundtrack if table isn't migrated yet
+    return { status: 'success', data: { ...DEFAULT_AUDIO_SETTINGS } };
+  }
+
+  return { status: 'success', data: data as AppAudioSettings };
 }
 
 export async function uploadActivityMedia(

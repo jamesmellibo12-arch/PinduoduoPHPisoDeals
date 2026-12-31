@@ -8,7 +8,7 @@ import { BrandLogo } from './components/BrandLogo';
 import { PopupAnnouncementModal } from './components/PopupAnnouncementModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { SplashScreen } from './components/SplashScreen';
-import { initSoundUnlockListeners } from './lib/soundEffects';
+import { applyAudioSettings, initSoundUnlockListeners } from './lib/soundEffects';
 import { getSupabaseClient } from './lib/supabase/client';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { LoginPage } from './pages/LoginPage';
@@ -19,6 +19,7 @@ import {
   resolveDashboardRouteForRole,
   signOutSession,
 } from './services/authService';
+import { fetchAppAudioSettings } from './services/memberService';
 import { type AppRoute, type UserProfile } from './types/domain';
 
 const VALID_ROUTES = new Set<AppRoute>(['/login', '/register', '/member', '/admin']);
@@ -84,9 +85,18 @@ export default function App() {
     }
   }, []);
 
-  // Unlock Web Audio API & start gentle ambient soundtrack on first user tap
+  // Unlock Web Audio API & hydrate Admin-configured background music on boot
   useEffect(() => {
-    return initSoundUnlockListeners();
+    const cleanup = initSoundUnlockListeners();
+    let active = true;
+    void fetchAppAudioSettings().then((res) => {
+      if (!active || !res.data) return;
+      applyAudioSettings(res.data);
+    });
+    return () => {
+      active = false;
+      cleanup();
+    };
   }, []);
 
   const handleSplashComplete = useCallback(() => {
@@ -235,8 +245,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center overscroll-y-contain">
-      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-hidden overscroll-y-contain shadow-2xl app-canvas-texture flex flex-col">
+    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center">
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-clip shadow-2xl app-canvas-texture flex flex-col">
         <PwaUpdateBanner />
         {renderMainContent()}
         <PopupAnnouncementModal ready={!showSplash && !booting} />

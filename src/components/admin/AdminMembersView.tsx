@@ -376,7 +376,7 @@ export function AdminMembersView({
       {/* Member Detail Drawer */}
       {selectedMember && !adjustOpen ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -406,7 +406,7 @@ export function AdminMembersView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-5">
               <div className="grid grid-cols-3 gap-2.5 text-center">
                 <div className="rounded-xl border border-[#E3DDD9] bg-[#FAF9F8] p-3">
                   <p className="text-[11px] text-[#827874]">Available</p>
@@ -548,7 +548,7 @@ export function AdminMembersView({
       {/* Points Adjustment Modal */}
       {adjustOpen && selectedMember ? (
         <div
-          className="fixed inset-0 z-[60] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-[60] mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
         >
@@ -576,7 +576,7 @@ export function AdminMembersView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
 
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E3DDD9] bg-[#FAF9F8] p-1">
               {(

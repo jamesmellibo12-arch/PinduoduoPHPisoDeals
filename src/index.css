@@ -31,8 +31,8 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: contain;
-    overflow-x: hidden;
+    overscroll-behavior-y: none;
+    overflow-x: clip;
   }
 
   body {
@@ -40,15 +40,17 @@
     background-image:
       linear-gradient(155deg, #fff9f2 0%, #faf0e4 52%, #fffdf9 100%);
     min-height: 100dvh;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: none;
     -webkit-overflow-scrolling: touch;
-    overflow-x: hidden;
+    overflow-x: clip;
+    touch-action: pan-y;
   }
 
   .overflow-y-auto,
   .overflow-auto {
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
   }
 
   h1,

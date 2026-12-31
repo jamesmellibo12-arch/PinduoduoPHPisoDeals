@@ -937,7 +937,7 @@ export function CustomerServiceWidget({
           role="dialog"
           aria-modal="true"
           aria-label="PINDUODUO PH Customer Service"
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
         >
           {/* Sticky Crimson Header (High-Contrast White Text) */}
           <div
@@ -965,7 +965,7 @@ export function CustomerServiceWidget({
           </div>
 
           {/* Scrollable Messages Area */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-3.5 space-y-3 bg-[#FFF9F2]">
             {messages.map((msg) => (
               <div
                 key={msg.id}

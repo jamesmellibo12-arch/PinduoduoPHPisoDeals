@@ -308,7 +308,7 @@ export function AdminOrdersView({ orders, onChanged }: AdminOrdersViewProps) {
       {/* Update Status Modal */}
       {editingOrder ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-order-update-title"
@@ -341,7 +341,7 @@ export function AdminOrdersView({ orders, onChanged }: AdminOrdersViewProps) {
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-5 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
 
             <div>
               <label

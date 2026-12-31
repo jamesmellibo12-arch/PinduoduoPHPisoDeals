@@ -50,7 +50,7 @@ export function AuthShell({
   };
 
   return (
-    <div className="relative min-h-dvh w-full flex flex-col overflow-x-hidden auth-crimson-bg text-[#1A1615]">
+    <div className="relative min-h-dvh w-full flex flex-col overflow-x-clip auth-crimson-bg text-[#1A1615]">
       {/* Subtle floating gold sparkle bokeh particles inside mobile frame */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         {BOKEH_DOTS.map((d, i) => (

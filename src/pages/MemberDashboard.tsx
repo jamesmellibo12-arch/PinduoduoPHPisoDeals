@@ -529,7 +529,7 @@ export function MemberDashboard({
     DESKTOP_NAV.find((i) => i.id === activeTab)?.label ?? 'Home';
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden app-canvas-texture text-[#1A1615] flex flex-col">
+    <div className="min-h-dvh w-full overflow-x-clip app-canvas-texture text-[#1A1615] flex flex-col">
       {/* Main Content (Strictly Mobile-Only Layout) */}
       <div className="relative flex flex-1 flex-col min-w-0">
         {/* Compact Sticky Top App Bar */}
@@ -631,7 +631,7 @@ export function MemberDashboard({
           />
         </section>
 
-        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-32">
+        <main className="relative z-10 -mt-4 w-full flex-1 px-3.5 pb-32 touch-pan-y">
           {dataError ? (
             <div className="mb-4">
               <StatusNotice tone="warning" title="Database notice" message={dataError} />

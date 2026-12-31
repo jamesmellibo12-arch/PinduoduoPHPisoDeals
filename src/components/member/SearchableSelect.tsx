@@ -61,7 +61,7 @@ export function SearchableSelect({
 
       {open ? (
         <div
-          className="fixed inset-0 z-[80] mx-auto flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FFFDF9] shadow-2xl"
+          className="fixed inset-0 z-[80] mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label={`Select ${label}`}
@@ -102,7 +102,7 @@ export function SearchableSelect({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain divide-y divide-[#F4F0ED] pb-[env(safe-area-inset-bottom)]">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y divide-y divide-[#F4F0ED] pb-28">
               {filtered.length === 0 ? (
                 <p className="px-4 py-8 text-center text-[13px] text-[#827874]">
                   No matching {label.toLowerCase()} found.
