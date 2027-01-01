@@ -18,7 +18,7 @@ interface LoginPageProps {
 
 const FORGOT_PASSWORD_MESSAGE = 'Nakalimot ko sa akong password sa akong mobile number.';
 const ANDROID_APK_URL =
-  'https://github.com/jamesmellibo12-arch/pinduoduo-android-apk/releases/download/v1.0.4/PINDUODUO-PH.apk';
+  'https://github.com/jamesmellibo12-arch/pinduoduo-android-apk/releases/download/v.1.0.5/PINDUODUO-PH.apk';
 
 function isStandaloneDisplayMode(): boolean {
   if (typeof window === 'undefined') return false;
