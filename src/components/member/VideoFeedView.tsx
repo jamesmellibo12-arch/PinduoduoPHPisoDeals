@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { LeadershipBadge } from '../LeadershipBadge';
+import { MemberCardModal } from '../MemberCardModal';
 import { StatusNotice } from '../StatusNotice';
 import { ConfirmActionDialog } from '../admin/ConfirmActionDialog';
 import { VideoRewardSettingsCard } from '../video/VideoRewardSettingsCard';
@@ -71,6 +72,7 @@ import {
   type VideoPostReactor,
   type VideoReactionBoost,
   type VideoReactionType,
+  type PublicMemberCard,
 } from '../../types/domain';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
@@ -283,6 +285,7 @@ interface ReelsSlideProps {
   onPlayingChange: (postId: string, isPlaying: boolean) => void;
   onRewardComplete: (postId: string) => Promise<void>;
   onOpenPhoto: (url: string) => void;
+  onOpenAuthorCard: (post: VideoFeedPost, displayName: string) => void;
   onBecomeActive: (postId: string) => void;
 }
 
@@ -307,6 +310,7 @@ function ReelsSlide({
   onPlayingChange,
   onRewardComplete,
   onOpenPhoto,
+  onOpenAuthorCard,
   onBecomeActive,
 }: ReelsSlideProps) {
   const slideRef = useRef<HTMLElement | null>(null);
@@ -538,7 +542,8 @@ function ReelsSlide({
   return (
     <article
       ref={slideRef}
-      className="snap-start snap-always relative h-full w-full shrink-0 overflow-hidden bg-black select-none"
+      style={{ touchAction: 'pan-y' }}
+      className="snap-start snap-always relative h-full w-full shrink-0 overflow-hidden bg-black touch-pan-y"
       onClick={() => {
         if (pickerOpen) onOpenPicker(null);
       }}
@@ -546,7 +551,8 @@ function ReelsSlide({
       {/* MEDIA LAYER */}
       {post.post_type === 'video' && safeVideoUrl ? (
         <div
-          className="relative h-full w-full bg-black"
+          style={{ touchAction: 'pan-y' }}
+          className="relative h-full w-full bg-black touch-pan-y"
           onClick={(e) => {
             e.stopPropagation();
             handleVideoTap();
@@ -560,6 +566,7 @@ function ReelsSlide({
             loop
             preload="metadata"
             muted={effectiveMuted}
+            style={{ touchAction: 'pan-y' }}
             onPlay={() => {
               lastTimeRef.current = videoRef.current?.currentTime ?? null;
               onPlayingChange(post.id, true);
@@ -569,7 +576,7 @@ function ReelsSlide({
               onPlayingChange(post.id, false);
             }}
             onTimeUpdate={handleTimeUpdate}
-            className="h-full w-full bg-black object-cover"
+            className="h-full w-full bg-black object-cover touch-pan-y"
           />
 
           {userPaused ? (
@@ -581,11 +588,12 @@ function ReelsSlide({
           ) : null}
         </div>
       ) : post.post_type === 'photos' && post.photo_urls.length > 0 ? (
-        <div className="relative h-full w-full bg-black">
+        <div style={{ touchAction: 'pan-y' }} className="relative h-full w-full bg-black touch-pan-y">
           <div
             ref={photoCarouselRef}
             onScroll={handlePhotoScroll}
-            className="flex h-full w-full snap-x snap-mandatory overflow-x-auto bg-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={{ touchAction: 'pan-x pan-y' }}
+            className="flex h-full w-full snap-x snap-mandatory overflow-x-auto bg-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden touch-pan-x touch-pan-y"
           >
             {post.photo_urls.map((url, idx) => (
               <div
@@ -673,11 +681,10 @@ function ReelsSlide({
 
       {/* RIGHT ACTION RAIL (TikTok / Reels style) */}
       <div
-        className="absolute bottom-6 right-2.5 z-20 flex flex-col items-center gap-3.5"
-        onClick={(e) => e.stopPropagation()}
+        className="pointer-events-none absolute bottom-6 right-2.5 z-20 flex flex-col items-center gap-3.5"
       >
         {/* Reaction Button + Floating 6-Emoji Picker */}
-        <div className="relative flex flex-col items-center">
+        <div className="pointer-events-auto relative flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
           {pickerOpen ? (
             <div
               role="menu"
@@ -761,7 +768,7 @@ function ReelsSlide({
 
         {/* One-Tap Sound Toggle (Video Slides Only) */}
         {post.post_type === 'video' ? (
-          <div className="flex flex-col items-center">
+          <div className="pointer-events-auto flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => {
@@ -795,7 +802,7 @@ function ReelsSlide({
 
         {/* Publisher-Only Edit Reactions Boost Button */}
         {canDelete ? (
-          <div className="flex flex-col items-center">
+          <div className="pointer-events-auto flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => onRequestEditReactions(post)}
@@ -812,7 +819,7 @@ function ReelsSlide({
 
         {/* Publisher Delete Button */}
         {canDelete ? (
-          <div className="flex flex-col items-center">
+          <div className="pointer-events-auto flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => onRequestDelete(post)}
@@ -829,7 +836,7 @@ function ReelsSlide({
       </div>
 
       {/* BOTTOM-LEFT AUTHOR & CAPTION & 30s WATCH PROGRESS */}
-      <div className="absolute bottom-5 left-3.5 right-[76px] z-20 space-y-2">
+      <div className="pointer-events-none absolute bottom-5 left-3.5 right-[76px] z-20 space-y-2">
         {post.post_type === 'video' && (rewardPoints > 0 || isClaimed) ? (
           <div>
             <WatchProgressPill
@@ -842,7 +849,15 @@ function ReelsSlide({
           </div>
         ) : null}
 
-        <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenAuthorCard(post, authorDisplayName);
+          }}
+          aria-label={`View ${authorDisplayName}'s profile`}
+          className="pointer-events-auto flex items-center gap-2.5 min-w-0 text-left rounded-xl hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFE59B] cursor-pointer"
+        >
           <AvatarDisplay
             name={authorDisplayName}
             avatarUrl={post.author_avatar_url}
@@ -854,7 +869,7 @@ function ReelsSlide({
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <p className="font-display text-[13px] font-bold text-white drop-shadow truncate">
+              <p className="font-display text-[13px] font-bold text-white drop-shadow truncate hover:underline">
                 {authorDisplayName}
               </p>
               {isNewestPinned ? (
@@ -870,7 +885,7 @@ function ReelsSlide({
               </span>
             </div>
           </div>
-        </div>
+        </button>
 
         {post.post_type !== 'text' && post.caption.trim() ? (
           <button
@@ -879,7 +894,7 @@ function ReelsSlide({
               e.stopPropagation();
               if (hasLongCaption) setCaptionExpanded((v) => !v);
             }}
-            className={`block max-w-full text-left text-[13px] leading-snug text-white/95 drop-shadow break-words ${
+            className={`pointer-events-auto block max-w-full text-left text-[13px] leading-snug text-white/95 drop-shadow break-words ${
               hasLongCaption ? 'cursor-pointer' : 'cursor-default'
             }`}
           >
@@ -972,6 +987,14 @@ export function VideoFeedView({
   const [savingBoost, setSavingBoost] = useState(false);
   const [boostError, setBoostError] = useState<string | null>(null);
 
+  // Author profile card modal
+  const [selectedMemberCard, setSelectedMemberCard] = useState<{
+    userId: string;
+    name: string;
+    initialCard: Partial<PublicMemberCard>;
+    openNonce: number;
+  } | null>(null);
+
   const [feedback, setFeedback] = useState<{
     tone: 'neutral' | 'warning';
     message: string;
@@ -996,12 +1019,13 @@ export function VideoFeedView({
       Boolean(deleteTarget) ||
       composerOpen ||
       Boolean(reactorsPostId) ||
-      Boolean(boostTarget);
+      Boolean(boostTarget) ||
+      Boolean(selectedMemberCard);
     onOverlayChange?.(anyOpen);
     return () => {
       onOverlayChange?.(false);
     };
-  }, [boostTarget, composerOpen, deleteTarget, lightboxUrl, onOverlayChange, reactorsPostId]);
+  }, [boostTarget, composerOpen, deleteTarget, lightboxUrl, onOverlayChange, reactorsPostId, selectedMemberCard]);
 
   useBackNavigation(Boolean(lightboxUrl), () => setLightboxUrl(null));
   useBackNavigation(Boolean(reactorsPostId), () => setReactorsPostId(null));
@@ -1043,6 +1067,12 @@ export function VideoFeedView({
           ]);
           setReactionsByPost(reactionMap);
           setBoostsByPost(boostMap);
+          setPosts((current) =>
+            current.map((p) => ({
+              ...p,
+              boost_reactions: boostMap.get(p.id) ?? p.boost_reactions,
+            })),
+          );
         } else {
           setReactionsByPost(new Map());
           setBoostsByPost(new Map());
@@ -1202,17 +1232,39 @@ export function VideoFeedView({
         setBoostError(res.message ?? 'Could not update reaction boost counts.');
         return;
       }
+      const savedBoost = res.data;
       setBoostsByPost((prev) => {
         const next = new Map(prev);
-        next.set(boostTarget.id, res.data ?? {});
+        next.set(boostTarget.id, savedBoost);
         return next;
       });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === boostTarget.id ? { ...p, boost_reactions: savedBoost } : p,
+        ),
+      );
       setBoostTarget(null);
-      setFeedback({ tone: 'neutral', message: 'Reaction boost counts updated.' });
+      setFeedback({ tone: 'neutral', message: 'Reaction boost counts saved.' });
     } finally {
       setSavingBoost(false);
     }
   };
+
+  const handleOpenAuthorCard = useCallback((post: VideoFeedPost, displayName: string) => {
+    setSelectedMemberCard({
+      userId: post.author_id,
+      name: displayName,
+      initialCard: {
+        user_id: post.author_id,
+        full_name: displayName,
+        avatar_url: post.author_avatar_url ?? null,
+        avatar_preset: post.author_avatar_preset ?? null,
+        phone_number: post.author_phone ?? null,
+        updated_at: post.author_updated_at ?? null,
+      },
+      openNonce: Date.now(),
+    });
+  }, []);
 
   const handleVideoFileChange = async (file: File | undefined) => {
     if (!file) return;
@@ -1437,7 +1489,8 @@ export function VideoFeedView({
       {/* VERTICAL SNAP-SCROLL FEED */}
       <div
         ref={scrollerRef}
-        className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain bg-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ touchAction: 'pan-y' }}
+        className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain touch-pan-y bg-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {loading ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-black px-6 text-center">
@@ -1513,6 +1566,7 @@ export function VideoFeedView({
                 onPlayingChange={handlePlayingChange}
                 onRewardComplete={handleRewardComplete}
                 onOpenPhoto={setLightboxUrl}
+                onOpenAuthorCard={handleOpenAuthorCard}
                 onBecomeActive={setActivePostId}
               />
             );
@@ -1999,6 +2053,14 @@ export function VideoFeedView({
           </div>
         </div>
       ) : null}
+
+      <MemberCardModal
+        userId={selectedMemberCard?.userId ?? null}
+        fallbackName={selectedMemberCard?.name}
+        initialCard={selectedMemberCard?.initialCard ?? null}
+        openNonce={selectedMemberCard?.openNonce}
+        onClose={() => setSelectedMemberCard(null)}
+      />
 
       <ConfirmActionDialog
         open={Boolean(deleteTarget)}

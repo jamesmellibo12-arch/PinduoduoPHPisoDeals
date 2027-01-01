@@ -33,6 +33,8 @@ export interface UserProfile {
   avatar_preset?: string | null;
   bio?: string | null;
   favorite_verse?: string | null;
+  birthday?: string | null;
+  hobbies?: string | null;
   last_device_id?: string | null;
   created_at: string;
   updated_at: string;
@@ -356,6 +358,8 @@ export interface LeaderboardEntry {
   avatar_url?: string | null;
   avatar_preset?: string | null;
   phone_number?: string | null;
+  birthday?: string | null;
+  hobbies?: string | null;
   updated_at?: string | null;
 }
 
@@ -419,6 +423,8 @@ export interface PublicMemberCard {
   coins_balance?: number | null;
   bio: string | null;
   favorite_verse: string | null;
+  birthday?: string | null;
+  hobbies?: string | null;
   updated_at?: string | null;
   is_admin?: boolean;
   phone_number?: string | null;
@@ -619,7 +625,15 @@ export interface VideoFeedPost {
   caption: string;
   video_url: string | null;
   photo_urls: string[];
+  boost_reactions?: VideoReactionBoost;
   created_at: string;
+}
+
+export interface RewardsPromoShowcase {
+  id: number;
+  left_photo_urls: string[];
+  right_photo_url: string | null;
+  updated_at?: string;
 }
 
 export interface VideoWatchClaimResult {

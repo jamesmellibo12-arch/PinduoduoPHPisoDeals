@@ -182,6 +182,14 @@ function normalizeLeaderboardEntry(
       typeof raw.phone_number === 'string' && raw.phone_number.trim()
         ? raw.phone_number.trim()
         : null,
+    birthday:
+      typeof raw.birthday === 'string' && raw.birthday.trim()
+        ? raw.birthday.trim()
+        : null,
+    hobbies:
+      typeof raw.hobbies === 'string' && raw.hobbies.trim()
+        ? raw.hobbies.trim()
+        : null,
     updated_at: typeof raw.updated_at === 'string' && raw.updated_at.trim() ? raw.updated_at.trim() : null,
   };
 }
@@ -1016,6 +1024,8 @@ export async function updateOwnProfileNames(
     avatar_preset?: string | null;
     bio?: string | null;
     favorite_verse?: string | null;
+    birthday?: string | null;
+    hobbies?: string | null;
   },
 ): Promise<ServiceResult<UserProfile>> {
   const { supabase, error } = requireClient();
@@ -1029,6 +1039,8 @@ export async function updateOwnProfileNames(
     avatar_preset: string | null;
     bio: string | null;
     favorite_verse: string | null;
+    birthday?: string | null;
+    hobbies?: string | null;
   } = {
     first_name: updates.first_name.trim(),
     last_name: updates.last_name.trim(),
@@ -1037,6 +1049,13 @@ export async function updateOwnProfileNames(
     bio: updates.bio ? updates.bio.trim() : null,
     favorite_verse: updates.favorite_verse ? updates.favorite_verse.trim() : null,
   };
+
+  if (updates.birthday !== undefined) {
+    payload.birthday = updates.birthday ? updates.birthday.trim() : null;
+  }
+  if (updates.hobbies !== undefined) {
+    payload.hobbies = updates.hobbies ? updates.hobbies.trim() : null;
+  }
 
   let { data, error: dbError } = await supabase
     .from('profiles')

@@ -10,6 +10,7 @@ import {
   type UserProfile,
 } from '../../types/domain';
 import { ProductDetailView } from './ProductDetailView';
+import { RewardsPromoShowcase } from './RewardsPromoShowcase';
 
 interface RewardsShopViewProps {
   profile: UserProfile;
@@ -328,6 +329,9 @@ export function RewardsShopView({
           ))}
         </div>
       </div>
+
+      {/* 2-Column Lazada-Style Promo Showcase */}
+      <RewardsPromoShowcase />
 
       {loading ? (
         <div className="grid grid-cols-2 gap-3">

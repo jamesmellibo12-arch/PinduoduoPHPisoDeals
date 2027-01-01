@@ -375,9 +375,14 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
               </span>
             </div>
             <p className="text-[11px] text-[#FFF5E4]/85 truncate">
-              {isAdmin
-                ? 'Seller mode · Gold SELLER badge enabled'
-                : 'Tap any avatar or name to view profile card'}
+              {resolveLeadershipInfo({
+                phoneNumber: currentUser.phone_number,
+                fullName: [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ').trim(),
+              })?.isCeo
+                ? 'Founder & CEO · Tap any avatar or name for profile'
+                : isAdmin
+                  ? 'Seller mode · Gold SELLER badge enabled'
+                  : 'Tap any avatar or name to view profile card'}
             </p>
           </div>
         </div>
@@ -569,19 +574,21 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                       <LeadershipBadge info={senderLeadership} size="xs" />
                     ) : null}
 
-                    {isAdminMsg ? (
+                    {isAdminMsg && !senderLeadership?.isCeo ? (
                       <span className="inline-flex items-center gap-0.5 rounded-full border border-[#D4AF37] bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#FFE59B] shadow-sm">
                         <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
                         SELLER
                       </span>
                     ) : null}
 
-                    <span
-                      className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none shadow-sm"
-                      style={{ backgroundColor: msg.badge_color || '#B07D56' }}
-                    >
-                      {msg.rank_name}
-                    </span>
+                    {!senderLeadership?.isCeo ? (
+                      <span
+                        className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none shadow-sm"
+                        style={{ backgroundColor: msg.badge_color || '#B07D56' }}
+                      >
+                        {msg.rank_name}
+                      </span>
+                    ) : null}
 
                     {msg.is_pinned ? (
                       <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#A97E2F]">
@@ -900,7 +907,14 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
               placeholder={
                 attachedImageUrl
                   ? 'Add a caption (optional)…'
-                  : isAdmin
+                  : isAdmin &&
+                      !resolveLeadershipInfo({
+                        phoneNumber: currentUser.phone_number,
+                        fullName: [currentUser.first_name, currentUser.last_name]
+                          .filter(Boolean)
+                          .join(' ')
+                          .trim(),
+                      })?.isCeo
                     ? 'Write an announcement or friendly reply as ADMIN…'
                     : 'Write a message to the community…'
               }

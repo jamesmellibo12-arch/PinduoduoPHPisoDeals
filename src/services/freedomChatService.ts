@@ -145,6 +145,14 @@ function normalizeMemberCard(raw: Record<string, unknown>, fallbackUserId: strin
         : null,
     is_admin: raw.role === 'admin' || Boolean(raw.is_admin),
     phone_number: phoneNumber,
+    birthday:
+      typeof raw.birthday === 'string' && raw.birthday.trim()
+        ? raw.birthday.trim()
+        : null,
+    hobbies:
+      typeof raw.hobbies === 'string' && raw.hobbies.trim()
+        ? raw.hobbies.trim()
+        : null,
   };
 }
 
@@ -539,9 +547,32 @@ export async function fetchPublicMemberCard(
     return { status: 'error', data: null, message: 'Member profile card not found.' };
   }
 
+  const card = normalizeMemberCard(row as Record<string, unknown>, userId);
+
+  if (card.birthday === null || card.hobbies === null) {
+    try {
+      const { data: extraRow, error: extraErr } = await supabase
+        .from('profiles')
+        .select('birthday, hobbies')
+        .eq('id', userId)
+        .maybeSingle();
+      if (!extraErr && extraRow && typeof extraRow === 'object') {
+        const rec = extraRow as Record<string, unknown>;
+        if (card.birthday === null && typeof rec.birthday === 'string' && rec.birthday.trim()) {
+          card.birthday = rec.birthday.trim();
+        }
+        if (card.hobbies === null && typeof rec.hobbies === 'string' && rec.hobbies.trim()) {
+          card.hobbies = rec.hobbies.trim();
+        }
+      }
+    } catch {
+      // Optional columns fallback if migration hasn't run yet
+    }
+  }
+
   return {
     status: 'success',
-    data: normalizeMemberCard(row as Record<string, unknown>, userId),
+    data: card,
   };
 }
 

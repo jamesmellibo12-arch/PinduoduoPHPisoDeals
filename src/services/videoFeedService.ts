@@ -783,25 +783,69 @@ export async function fetchPostReactionBoosts(
   if (!supabase || postIds.length === 0) return result;
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('video_feed_posts')
-      .select('id, reaction_boost')
+      .select('id, boost_reactions')
       .in('id', postIds);
+
+    let columnName: 'boost_reactions' | 'reaction_boost' = 'boost_reactions';
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      columnName = 'reaction_boost';
+      const retry = await supabase
+        .from('video_feed_posts')
+        .select('id, reaction_boost')
+        .in('id', postIds);
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
 
     if (error || !Array.isArray(data)) {
       return result;
     }
 
-    for (const row of data as Record<string, unknown>[]) {
+    for (const row of data as unknown as Record<string, unknown>[]) {
       const id = String(row.id ?? '');
       if (!id) continue;
-      result.set(id, normalizeReactionBoost(row.reaction_boost));
+      result.set(id, normalizeReactionBoost(row[columnName]));
     }
   } catch {
-    // Gracefully skip if optional reaction_boost column is not migrated yet
+    // Gracefully skip if optional boost column is not migrated yet
   }
 
   return result;
+}
+
+export async function fetchSinglePostReactionBoost(
+  postId: string,
+): Promise<VideoReactionBoost | null> {
+  const { supabase } = requireClient();
+  if (!supabase || !postId) return null;
+
+  try {
+    let { data, error } = await supabase
+      .from('video_feed_posts')
+      .select('id, boost_reactions')
+      .eq('id', postId)
+      .maybeSingle();
+
+    let columnName: 'boost_reactions' | 'reaction_boost' = 'boost_reactions';
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      columnName = 'reaction_boost';
+      const retry = await supabase
+        .from('video_feed_posts')
+        .select('id, reaction_boost')
+        .eq('id', postId)
+        .maybeSingle();
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
+    if (error || !data) return null;
+    const row = data as unknown as Record<string, unknown>;
+    return normalizeReactionBoost(row[columnName]);
+  } catch {
+    return null;
+  }
 }
 
 export async function adminSetVideoReactionBoost(
@@ -836,9 +880,11 @@ export async function adminSetVideoReactionBoost(
       };
     }
 
+    // Re-fetch persisted boost_reactions directly from public.video_feed_posts
+    const persisted = await fetchSinglePostReactionBoost(postId);
     return {
       status: 'success',
-      data: normalizeReactionBoost(payload),
+      data: persisted ?? normalizeReactionBoost(payload),
     };
   } catch (err) {
     return {

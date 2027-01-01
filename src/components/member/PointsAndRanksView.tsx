@@ -28,6 +28,7 @@ interface PointsAndRanksViewProps {
   myRank: MyLeaderboardRank | null;
   loading: boolean;
   leaderboardRefreshNonce?: number;
+  hideOwnRank?: boolean;
   onRefreshLeaderboard?: () => Promise<void> | void;
 }
 
@@ -41,6 +42,7 @@ export function PointsAndRanksView({
   myRank,
   loading,
   leaderboardRefreshNonce,
+  hideOwnRank = false,
   onRefreshLeaderboard,
 }: PointsAndRanksViewProps) {
   const [subTab, setSubTab] = useState<'ledger' | 'coins' | 'ranks' | 'leaderboard'>('ledger');
@@ -276,7 +278,7 @@ export function PointsAndRanksView({
 
       {subTab === 'leaderboard' ? (
         <div className="space-y-4">
-          {myRank ? (
+          {myRank && !hideOwnRank ? (
             <div className="flex items-center justify-between rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] px-5 py-4">
               <div>
                 <p className="text-[11px] font-semibold text-[#A97E2F]">Your Real Ranking</p>
@@ -318,20 +320,23 @@ export function PointsAndRanksView({
                   phoneNumber: entry.phone_number,
                   fullName: entryDisplayName,
                 });
+                const isCeo = Boolean(entryLeadership?.isCeo);
                 const content = (
                   <>
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-[12px] font-bold tabular-nums ${
-                          entry.rank_position === 1
-                            ? 'bg-gradient-to-br from-[#D4AF37] to-[#A97E2F] text-white shadow-sm'
-                            : entry.rank_position === 2
-                              ? 'bg-[#B8142C] text-white'
-                              : 'bg-[#F5F1EE] text-[#1A1615]'
-                        }`}
-                      >
-                        {entry.rank_position}
-                      </span>
+                      {!isCeo ? (
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-[12px] font-bold tabular-nums ${
+                            entry.rank_position === 1
+                              ? 'bg-gradient-to-br from-[#D4AF37] to-[#A97E2F] text-white shadow-sm'
+                              : entry.rank_position === 2
+                                ? 'bg-[#B8142C] text-white'
+                                : 'bg-[#F5F1EE] text-[#1A1615]'
+                          }`}
+                        >
+                          {entry.rank_position}
+                        </span>
+                      ) : null}
                       <AvatarDisplay
                         name={entryDisplayName}
                         avatarUrl={entry.avatar_url}
@@ -340,7 +345,9 @@ export function PointsAndRanksView({
                         sizeClass="h-9 w-9"
                         textClass="text-[11px]"
                         ringClass={
-                          entry.rank_position === 1 ? 'ring-2 ring-[#D4AF37]' : 'ring-1 ring-[#E9E4E1]'
+                          isCeo || entry.rank_position === 1
+                            ? 'ring-2 ring-[#D4AF37]'
+                            : 'ring-1 ring-[#E9E4E1]'
                         }
                       />
                       <div className="min-w-0 text-left">
@@ -348,12 +355,14 @@ export function PointsAndRanksView({
                           {entryDisplayName}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <span
-                            className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
-                            style={{ backgroundColor: entry.badge_color || '#B07D56' }}
-                          >
-                            {entry.rank_name}
-                          </span>
+                          {!isCeo ? (
+                            <span
+                              className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
+                              style={{ backgroundColor: entry.badge_color || '#B07D56' }}
+                            >
+                              {entry.rank_name}
+                            </span>
+                          ) : null}
                           {entryLeadership ? (
                             <LeadershipBadge info={entryLeadership} size="xs" />
                           ) : null}
@@ -394,6 +403,8 @@ export function PointsAndRanksView({
                           lifetime_points: entry.lifetime_points,
                           coins_balance: entry.coins_balance ?? null,
                           phone_number: entry.phone_number ?? null,
+                          birthday: entry.birthday ?? null,
+                          hobbies: entry.hobbies ?? null,
                           updated_at: entry.updated_at ?? null,
                         },
                         openNonce: Date.now(),

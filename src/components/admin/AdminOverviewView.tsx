@@ -15,6 +15,7 @@ export type AdminSection =
   | 'welcome_voucher'
   | 'maintenance'
   | 'banners'
+  | 'rewards_showcase'
   | 'popup'
   | 'audio'
   | 'verse'

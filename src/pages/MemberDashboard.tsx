@@ -872,9 +872,11 @@ export function MemberDashboard({
               />
               <div className="relative z-10 px-4 pt-3.5 pb-9">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F5D487]">
-                  {activeTab === 'home' && currentRank
-                    ? `${currentRank.name} Member`
-                    : MEMBER_HEADER_COPY[activeTab].eyebrow}
+                  {activeTab === 'home' && myLeadership?.isCeo
+                    ? 'Official Leadership'
+                    : activeTab === 'home' && currentRank
+                      ? `${currentRank.name} Member`
+                      : MEMBER_HEADER_COPY[activeTab].eyebrow}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <h1 className="font-display text-[21px] font-bold leading-tight text-white">
@@ -1036,7 +1038,7 @@ export function MemberDashboard({
                   </button>
                 </div>
 
-                {myRank ? (
+                {myRank && !myLeadership?.isCeo ? (
                   <div className="flex items-center justify-between border-b border-[#E9E4E1] bg-[#FAF5EA] px-5 py-3 text-[13px]">
                     <span className="font-medium text-[#4C3E26] tabular-nums">
                       Your rank: <strong className="text-[#1A1615]">#{myRank.rank_position}</strong>{' '}
@@ -1069,18 +1071,21 @@ export function MemberDashboard({
                         phoneNumber: entry.phone_number,
                         fullName: entryDisplayName,
                       });
+                      const isCeo = Boolean(entryLeadership?.isCeo);
                       const rowBody = (
                         <>
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-bold tabular-nums ${
-                                entry.rank_position === 1
-                                  ? 'bg-gradient-to-br from-[#D4AF37] to-[#A97E2F] text-white'
-                                  : 'bg-[#F5F1EE] text-[#5E5552]'
-                              }`}
-                            >
-                              {entry.rank_position}
-                            </span>
+                            {!isCeo ? (
+                              <span
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-bold tabular-nums ${
+                                  entry.rank_position === 1
+                                    ? 'bg-gradient-to-br from-[#D4AF37] to-[#A97E2F] text-white'
+                                    : 'bg-[#F5F1EE] text-[#5E5552]'
+                                }`}
+                              >
+                                {entry.rank_position}
+                              </span>
+                            ) : null}
                             <AvatarDisplay
                               name={entryDisplayName}
                               avatarUrl={entry.avatar_url}
@@ -1089,7 +1094,7 @@ export function MemberDashboard({
                               sizeClass="h-8 w-8"
                               textClass="text-[11px]"
                               ringClass={
-                                entry.rank_position === 1
+                                isCeo || entry.rank_position === 1
                                   ? 'ring-2 ring-[#D4AF37]'
                                   : 'ring-1 ring-[#E9E4E1]'
                               }
@@ -1098,12 +1103,14 @@ export function MemberDashboard({
                               <span className="font-semibold text-[#1A1615] truncate">
                                 {entryDisplayName}
                               </span>
-                              <span
-                                className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
-                                style={{ backgroundColor: entry.badge_color || '#B07D56' }}
-                              >
-                                {entry.rank_name}
-                              </span>
+                              {!isCeo ? (
+                                <span
+                                  className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white leading-none"
+                                  style={{ backgroundColor: entry.badge_color || '#B07D56' }}
+                                >
+                                  {entry.rank_name}
+                                </span>
+                              ) : null}
                               {entryLeadership ? (
                                 <LeadershipBadge info={entryLeadership} size="xs" />
                               ) : null}
@@ -1145,6 +1152,8 @@ export function MemberDashboard({
                                 lifetime_points: entry.lifetime_points,
                                 coins_balance: entry.coins_balance ?? null,
                                 phone_number: entry.phone_number ?? null,
+                                birthday: entry.birthday ?? null,
+                                hobbies: entry.hobbies ?? null,
                                 updated_at: entry.updated_at ?? null,
                               },
                               openNonce: Date.now(),
@@ -1309,6 +1318,7 @@ export function MemberDashboard({
               myRank={myRank}
               loading={loading}
               leaderboardRefreshNonce={profilesSyncNonce}
+              hideOwnRank={Boolean(myLeadership?.isCeo)}
               onRefreshLeaderboard={refreshLeaderboardOnly}
             />
           ) : null}

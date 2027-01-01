@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BookHeart, Camera, Sparkles, Trash2 } from 'lucide-react';
+import { BookHeart, Cake, Camera, Sparkles, Trash2 } from 'lucide-react';
 import { AvatarDisplay, CARTOON_AVATARS, CartoonAvatarThumb } from './AvatarDisplay';
 import { StatusNotice } from './StatusNotice';
+import { resolveLeadershipInfo } from '../config/leadership';
 import { formatPhoneDisplay } from '../config/phoneAuth';
 import {
   fetchFreshProfileRow,
@@ -10,6 +11,7 @@ import {
   uploadProfileAvatar,
 } from '../services/memberService';
 import { type UserProfile } from '../types/domain';
+import { toDateInputValue } from '../utils/formatBirthday';
 
 interface ProfileIdentityEditorProps {
   profile: UserProfile;
@@ -28,6 +30,8 @@ export function ProfileIdentityEditor({
   const [lastName, setLastName] = useState(profile.last_name);
   const [bio, setBio] = useState(profile.bio ?? '');
   const [favoriteVerse, setFavoriteVerse] = useState(profile.favorite_verse ?? '');
+  const [birthday, setBirthday] = useState(toDateInputValue(profile.birthday));
+  const [hobbies, setHobbies] = useState(profile.hobbies ?? '');
 
   const [savingAvatarPreset, setSavingAvatarPreset] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -68,17 +72,39 @@ export function ProfileIdentityEditor({
     setLastName(profile.last_name);
     setBio(profile.bio ?? '');
     setFavoriteVerse(profile.favorite_verse ?? '');
-  }, [profile.id, profile.first_name, profile.last_name, profile.bio, profile.favorite_verse]);
+    setBirthday(toDateInputValue(profile.birthday));
+    setHobbies(profile.hobbies ?? '');
+  }, [
+    profile.id,
+    profile.first_name,
+    profile.last_name,
+    profile.bio,
+    profile.favorite_verse,
+    profile.birthday,
+    profile.hobbies,
+  ]);
 
   const avatarUrl = profile.avatar_url ?? null;
   const avatarPreset = profile.avatar_preset ?? null;
   const fullName = [firstName, lastName].filter(Boolean).join(' ').trim() || 'Member';
+  const profileLeadership = resolveLeadershipInfo({
+    phoneNumber: profile.phone_number,
+    fullName: [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim(),
+  });
+  const isCeo = Boolean(profileLeadership?.isCeo);
+  const roleDisplayLabel = isCeo
+    ? 'Founder & CEO'
+    : profile.role === 'admin'
+      ? 'Admin'
+      : 'Member';
 
   const hasUnsavedChanges =
     firstName.trim() !== profile.first_name.trim() ||
     lastName.trim() !== profile.last_name.trim() ||
     (bio.trim() || null) !== (profile.bio?.trim() || null) ||
-    (favoriteVerse.trim() || null) !== (profile.favorite_verse?.trim() || null);
+    (favoriteVerse.trim() || null) !== (profile.favorite_verse?.trim() || null) ||
+    (birthday.trim() || null) !== (toDateInputValue(profile.birthday) || null) ||
+    (hobbies.trim() || null) !== (profile.hobbies?.trim() || null);
 
   const handlePhotoUpload = async (file: File) => {
     if (avatarBusy) return;
@@ -180,6 +206,8 @@ export function ProfileIdentityEditor({
         avatar_preset: avatarUrl ? null : avatarPreset,
         bio: bio.trim() || null,
         favorite_verse: favoriteVerse.trim() || null,
+        birthday: birthday.trim() || null,
+        hobbies: hobbies.trim() || null,
       });
 
       if (result.status !== 'success' || !result.data) {
@@ -206,7 +234,7 @@ export function ProfileIdentityEditor({
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-display text-[15px] font-semibold text-[#1A1615]">{heading}</h3>
         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
-          {profile.role === 'admin' ? 'Admin' : 'Member'}
+          {roleDisplayLabel}
         </span>
       </div>
 
@@ -347,8 +375,42 @@ export function ProfileIdentityEditor({
           <input
             type="text"
             disabled
-            value={profile.role === 'admin' ? 'Admin' : 'Member'}
+            value={roleDisplayLabel}
             className="h-11 w-full rounded-xl border border-[#E8DAC0] bg-[#FAF5EA] px-3.5 text-[14px] font-medium text-[#70531E]"
+          />
+        </div>
+      </div>
+
+      {/* Birthday & Hobbies */}
+      <div className="grid grid-cols-1 gap-3.5">
+        <div>
+          <label className="mb-1.5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#5E5552]">
+            <Cake className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
+            <span>Birthday</span>
+          </label>
+          <input
+            type="date"
+            value={birthday}
+            onChange={(e) => setBirthday(e.target.value)}
+            className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[14px] text-[#1A1615] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+          />
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#5E5552]">
+              <Sparkles className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
+              <span>Hobbies</span>
+            </label>
+            <span className="text-[11px] text-[#827874] tabular-nums">{hobbies.length}/200</span>
+          </div>
+          <input
+            type="text"
+            maxLength={200}
+            value={hobbies}
+            onChange={(e) => setHobbies(e.target.value)}
+            placeholder="e.g. Music, Travel, Badminton"
+            className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[14px] text-[#1A1615] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
           />
         </div>
       </div>

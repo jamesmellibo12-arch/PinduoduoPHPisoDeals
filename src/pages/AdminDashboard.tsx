@@ -46,6 +46,7 @@ import {
 import { AdminProductsView } from '../components/admin/AdminProductsView';
 import { AdminReferralsView } from '../components/admin/AdminReferralsView';
 import { AdminReviewsView } from '../components/admin/AdminReviewsView';
+import { AdminRewardsShowcaseView } from '../components/admin/AdminRewardsShowcaseView';
 import { AdminWelcomeVoucherView } from '../components/admin/AdminWelcomeVoucherView';
 import {
   AdminAnnouncementsView,
@@ -99,6 +100,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'popup', label: 'Pop-Up Announcement', icon: Sparkles },
   { id: 'audio', label: 'Background Music', icon: Music },
   { id: 'banners', label: '5-Slot Banners', icon: ImageIcon },
+  { id: 'rewards_showcase', label: 'Rewards Promo Showcase', icon: ImageIcon },
   { id: 'verse', label: 'Daily Verse', icon: BookOpen },
   { id: 'ranks', label: 'Membership Ranks', icon: Award },
   { id: 'announcements', label: 'Announcements', icon: Bell },
@@ -185,6 +187,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'HOME CAROUSEL',
     title: '5-Slot Banners',
     subtitle: 'Manage all 5 home carousel slots with auto-WebP compression (max 1280px).',
+  },
+  rewards_showcase: {
+    eyebrow: 'REWARDS TAB SHOWCASE',
+    title: 'Rewards Promo Showcase',
+    subtitle: 'Edit the 2-column promo showcase (5-photo auto-swipe left card + clean right photo).',
   },
   verse: {
     eyebrow: 'INSPIRATION',
@@ -564,6 +571,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               banners={bundle?.banners ?? []}
               onChanged={loadData}
             />
+          ) : null}
+
+          {section === 'rewards_showcase' ? (
+            <AdminRewardsShowcaseView adminId={profile.id} />
           ) : null}
 
           {section === 'verse' ? <AdminDailyVerseView adminId={profile.id} /> : null}

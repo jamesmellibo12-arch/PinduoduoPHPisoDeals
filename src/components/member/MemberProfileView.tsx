@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, LogOut, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Cake, CheckCircle2, LogOut, MapPin, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AvatarPickerModal } from '../AvatarPickerModal';
 import { EmptyState } from '../EmptyState';
@@ -31,6 +31,7 @@ import {
   type ShippingAddress,
   type UserProfile,
 } from '../../types/domain';
+import { formatBirthdayDisplay } from '../../utils/formatBirthday';
 
 interface MemberProfileViewProps {
   profile: UserProfile;
@@ -227,7 +228,7 @@ export function MemberProfileView({
           </button>
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
-              Verified Member Account
+              {profileLeadership?.isCeo ? 'Official Leadership' : 'Verified Member Account'}
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <p className="font-display text-[17px] font-bold text-[#1A1615] truncate">
@@ -255,6 +256,25 @@ export function MemberProfileView({
           <LogOut className="h-4 w-4" aria-hidden="true" />
           <span>Sign Out</span>
         </button>
+
+        {formatBirthdayDisplay(profile.birthday) || profile.hobbies?.trim() ? (
+          <div className="w-full grid grid-cols-1 gap-2 border-t border-[#F0E6D8] pt-3">
+            {formatBirthdayDisplay(profile.birthday) ? (
+              <div className="flex items-center gap-2 text-[12px] text-[#4C3E26]">
+                <Cake className="h-3.5 w-3.5 shrink-0 text-[#A97E2F]" aria-hidden="true" />
+                <span className="font-semibold text-[#7A5416]">Birthday:</span>
+                <span>{formatBirthdayDisplay(profile.birthday)}</span>
+              </div>
+            ) : null}
+            {profile.hobbies?.trim() ? (
+              <div className="flex items-start gap-2 text-[12px] text-[#4C3E26]">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A97E2F]" aria-hidden="true" />
+                <span className="shrink-0 font-semibold text-[#7A5416]">Hobbies:</span>
+                <span className="min-w-0 break-words">{profile.hobbies.trim()}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Separate Points & Coins Wallets */}

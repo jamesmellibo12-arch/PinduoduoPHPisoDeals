@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Award, BookHeart, Crown, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, Award, BookHeart, Cake, Crown, ShieldCheck, Sparkles, Trophy } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
 import { LeadershipBadge } from './LeadershipBadge';
 import {
@@ -12,6 +12,7 @@ import {
   subscribeToAllProfileUpdates,
 } from '../services/freedomChatService';
 import { type PublicMemberCard } from '../types/domain';
+import { formatBirthdayDisplay } from '../utils/formatBirthday';
 
 interface MemberCardModalProps {
   userId: string | null;
@@ -47,6 +48,8 @@ function buildSeededCard(
     updated_at: initialCard.updated_at ?? null,
     is_admin: initialCard.is_admin,
     phone_number: initialCard.phone_number ?? null,
+    birthday: initialCard.birthday ?? null,
+    hobbies: initialCard.hobbies ?? null,
   };
 }
 
@@ -85,6 +88,8 @@ export function MemberCardModal({
           res.data!.coins_balance !== undefined && res.data!.coins_balance !== null
             ? res.data!.coins_balance
             : prev?.coins_balance ?? null,
+        birthday: res.data!.birthday ?? prev?.birthday ?? null,
+        hobbies: res.data!.hobbies ?? prev?.hobbies ?? null,
       }));
       setError(null);
     } else if (!silent) {
@@ -249,6 +254,9 @@ export function MemberCardModal({
                 phoneNumber: card.phone_number,
                 rawName: card.full_name,
               });
+              const isCeo = Boolean(cardLeadership?.isCeo);
+              const formattedBirthday = formatBirthdayDisplay(card.birthday);
+              const hobbiesText = card.hobbies?.trim() || null;
               return (
             <div className="mt-3 text-center">
               <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -258,7 +266,7 @@ export function MemberCardModal({
                 {cardLeadership ? (
                   <LeadershipBadge info={cardLeadership} size="sm" />
                 ) : null}
-                {card.is_admin ? (
+                {card.is_admin && !isCeo ? (
                   <span className="inline-flex items-center gap-0.5 rounded-full border border-[#D4AF37] bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFE59B]">
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                     Seller
@@ -266,23 +274,25 @@ export function MemberCardModal({
                 ) : null}
               </div>
 
-              {/* Rank badge & Leaderboard rank */}
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold text-white shadow-sm"
-                  style={{ backgroundColor: card.badge_color || '#B07D56' }}
-                >
-                  <Crown className="h-3 w-3" aria-hidden="true" />
-                  {card.rank_name}
-                </span>
-
-                {card.leaderboard_rank ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#E9D3A1] bg-[#FFF9EE] px-2.5 py-1 text-[11px] font-bold text-[#7A5416] tabular-nums">
-                    <Trophy className="h-3 w-3 text-[#C59B47]" aria-hidden="true" />
-                    Rank #{card.leaderboard_rank}
+              {/* Rank badge & Leaderboard rank (hidden strictly for Founder & CEO) */}
+              {!isCeo ? (
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold text-white shadow-sm"
+                    style={{ backgroundColor: card.badge_color || '#B07D56' }}
+                  >
+                    <Crown className="h-3 w-3" aria-hidden="true" />
+                    {card.rank_name}
                   </span>
-                ) : null}
-              </div>
+
+                  {card.leaderboard_rank ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#E9D3A1] bg-[#FFF9EE] px-2.5 py-1 text-[11px] font-bold text-[#7A5416] tabular-nums">
+                      <Trophy className="h-3 w-3 text-[#C59B47]" aria-hidden="true" />
+                      Rank #{card.leaderboard_rank}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
 
               {/* Points & Coins Summary (Strictly NO phone, email, or address) */}
               <div
@@ -331,6 +341,34 @@ export function MemberCardModal({
                   {card.bio || 'No bio added yet.'}
                 </p>
               </div>
+
+              {/* Birthday & Hobbies */}
+              {formattedBirthday || hobbiesText ? (
+                <div className="mt-2.5 grid grid-cols-1 gap-2 text-left">
+                  {formattedBirthday ? (
+                    <div className="rounded-2xl border border-[#EFE5D8] bg-[#FFFBF5] px-4 py-2.5">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#A97E2F]">
+                        <Cake className="h-3 w-3" aria-hidden="true" />
+                        Birthday
+                      </p>
+                      <p className="mt-0.5 text-[13px] font-medium text-[#3B3330]">
+                        {formattedBirthday}
+                      </p>
+                    </div>
+                  ) : null}
+                  {hobbiesText ? (
+                    <div className="rounded-2xl border border-[#EFE5D8] bg-[#FFFBF5] px-4 py-2.5">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#A97E2F]">
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        Hobbies
+                      </p>
+                      <p className="mt-0.5 text-[13px] leading-relaxed text-[#3B3330]">
+                        {hobbiesText}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {/* Favorite Bible Verse */}
               {card.favorite_verse ? (
