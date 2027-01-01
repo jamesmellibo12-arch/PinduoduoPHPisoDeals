@@ -632,7 +632,7 @@ export async function fetchActivitiesAndSubmissions(userId: string): Promise<
     supabase
       .from('activities')
       .select(
-        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, sample_media_url, sample_media_type, created_at',
       )
       .eq('is_active', true)
       .eq('is_archived', false)
@@ -646,17 +646,37 @@ export async function fetchActivitiesAndSubmissions(userId: string): Promise<
       .order('submitted_at', { ascending: false }),
   ]);
 
-  if (actRes.error) {
+  let resolvedActivities = (actRes.data ?? []) as Activity[];
+  let activitiesError = actRes.error;
+  if (
+    activitiesError &&
+    (activitiesError.code === 'PGRST204' ||
+      activitiesError.code === '42703' ||
+      /sample_media_/i.test(activitiesError.message ?? ''))
+  ) {
+    const fallbackActRes = await supabase
+      .from('activities')
+      .select(
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+      )
+      .eq('is_active', true)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false });
+    activitiesError = fallbackActRes.error;
+    resolvedActivities = (fallbackActRes.data ?? []) as Activity[];
+  }
+
+  if (activitiesError) {
     return {
       status: 'error',
       data: { activities: [], submissions: [] },
-      message: formatDbError(actRes.error, 'Could not load activities.'),
+      message: formatDbError(activitiesError, 'Could not load activities.'),
     };
   }
   if (subRes.error) {
     return {
       status: 'error',
-      data: { activities: (actRes.data ?? []) as Activity[], submissions: [] },
+      data: { activities: resolvedActivities, submissions: [] },
       message: formatDbError(subRes.error, 'Could not load submissions.'),
     };
   }
@@ -664,7 +684,7 @@ export async function fetchActivitiesAndSubmissions(userId: string): Promise<
   return {
     status: 'success',
     data: {
-      activities: (actRes.data ?? []) as Activity[],
+      activities: resolvedActivities,
       submissions: (subRes.data ?? []) as ActivitySubmission[],
     },
   };

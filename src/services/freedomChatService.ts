@@ -1,10 +1,18 @@
 import { resolveDisplayNameWithLeadership } from '../config/leadership';
+import {
+  compressImageFile,
+  formatBytes,
+  PRODUCT_MAX_DIMENSION,
+} from '../lib/imageCompression';
 import { getSupabaseClient } from '../lib/supabase/client';
 import {
   type FreedomChatMessage,
+  type FreedomMessageReactionSummary,
   type PublicMemberCard,
   type ServiceResult,
+  type VideoReactionType,
 } from '../types/domain';
+import { sanitizeExternalUrl } from '../utils/urlSafety';
 
 function requireClient() {
   const supabase = getSupabaseClient();
@@ -78,6 +86,7 @@ function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
         ? raw.badge_color.trim()
         : '#B07D56',
     phone_number: phoneNumber,
+    image_url: sanitizeExternalUrl(typeof raw.image_url === 'string' ? raw.image_url : null),
   };
 }
 
@@ -198,32 +207,125 @@ export async function fetchFreedomChatMessages(
     .filter((m) => m.id.length > 0)
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
+  // Hydrate image_url if the RPC doesn't yet select it directly
+  const missingImageCheck = normalized.filter((m) => !m.image_url).map((m) => m.id);
+  if (missingImageCheck.length > 0) {
+    try {
+      const { data: imgRows, error: imgErr } = await supabase
+        .from('freedom_messages')
+        .select('id, image_url')
+        .in('id', missingImageCheck);
+      if (!imgErr && Array.isArray(imgRows)) {
+        const imgMap = new Map<string, string>();
+        for (const r of imgRows as Record<string, unknown>[]) {
+          const id = String(r.id ?? '');
+          const safeUrl = sanitizeExternalUrl(typeof r.image_url === 'string' ? r.image_url : null);
+          if (id && safeUrl) imgMap.set(id, safeUrl);
+        }
+        if (imgMap.size > 0) {
+          for (const msg of normalized) {
+            const hydrated = imgMap.get(msg.id);
+            if (hydrated) msg.image_url = hydrated;
+          }
+        }
+      }
+    } catch {
+      // Optional column fallback
+    }
+  }
+
   return { status: 'success', data: normalized };
+}
+
+export async function uploadFreedomChatPhoto(
+  userId: string,
+  file: File,
+): Promise<ServiceResult<{ url: string; summary: string }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  if (!file.type.startsWith('image/')) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please select a valid photo (JPG, PNG, or WebP).',
+    };
+  }
+
+  let uploadBlob: Blob;
+  let mimeType: string;
+  let fileName: string;
+  let summary: string;
+
+  try {
+    const compressed = await compressImageFile(file, {
+      maxDimension: PRODUCT_MAX_DIMENSION,
+    });
+    uploadBlob = compressed.blob;
+    mimeType = compressed.mimeType;
+    fileName = compressed.fileName;
+    summary = `${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)} (${compressed.formatLabel}, ≤900px)`;
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Photo compression failed.',
+    };
+  }
+
+  const path = `chat/${userId}/${fileName}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, uploadBlob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    const raw = uploadError as { code?: string; statusCode?: string | number; message?: string };
+    const code = raw.code || raw.statusCode;
+    return {
+      status: 'error',
+      data: null,
+      message: code ? `${code}: ${uploadError.message}` : `Photo upload failed: ${uploadError.message}`,
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return {
+    status: 'success',
+    data: { url: data.publicUrl, summary },
+  };
 }
 
 export async function sendFreedomChatMessage(params: {
   userId: string;
   message: string;
   isAdminBadge: boolean;
+  imageUrl?: string | null;
 }): Promise<ServiceResult<{ id: string }>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
   const trimmed = params.message.trim();
-  if (!trimmed) {
-    return { status: 'error', data: null, message: 'Type a message first.' };
+  const safeImageUrl = params.imageUrl ? sanitizeExternalUrl(params.imageUrl) : null;
+
+  if (!trimmed && !safeImageUrl) {
+    return { status: 'error', data: null, message: 'Type a message or attach a photo first.' };
   }
   if (trimmed.length > 600) {
     return { status: 'error', data: null, message: 'Messages are limited to 600 characters.' };
   }
 
+  const insertPayload: Record<string, unknown> = {
+    user_id: params.userId,
+    body: trimmed,
+    is_admin_badge: params.isAdminBadge,
+  };
+  if (safeImageUrl) {
+    insertPayload.image_url = safeImageUrl;
+  }
+
   const { data, error: dbError } = await supabase
     .from('freedom_messages')
-    .insert({
-      user_id: params.userId,
-      body: trimmed,
-      is_admin_badge: params.isAdminBadge,
-    })
+    .insert(insertPayload)
     .select('id')
     .single();
 
@@ -244,6 +346,117 @@ export async function sendFreedomChatMessage(params: {
   }
 
   return { status: 'success', data: { id: String((data as { id: string }).id) } };
+}
+
+const VALID_CHAT_REACTIONS = new Set<VideoReactionType>([
+  'like',
+  'heart',
+  'care',
+  'wow',
+  'sad',
+  'angry',
+]);
+
+function normalizeChatReaction(raw: unknown): VideoReactionType | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase() as VideoReactionType;
+  return VALID_CHAT_REACTIONS.has(cleaned) ? cleaned : null;
+}
+
+export async function fetchFreedomMessageReactions(
+  messageIds: string[],
+  currentUserId: string,
+): Promise<Map<string, FreedomMessageReactionSummary>> {
+  const map = new Map<string, FreedomMessageReactionSummary>();
+  const { supabase } = requireClient();
+  if (!supabase || messageIds.length === 0) return map;
+
+  try {
+    const { data, error } = await supabase
+      .from('freedom_message_reactions')
+      .select('message_id, user_id, reaction_type')
+      .in('message_id', messageIds);
+
+    if (error || !Array.isArray(data)) return map;
+
+    for (const raw of data as Record<string, unknown>[]) {
+      const msgId = String(raw.message_id ?? '');
+      const userId = String(raw.user_id ?? '');
+      const reaction = normalizeChatReaction(raw.reaction_type);
+      if (!msgId || !reaction) continue;
+
+      let summary = map.get(msgId);
+      if (!summary) {
+        summary = { total: 0, counts: {}, myReaction: null };
+        map.set(msgId, summary);
+      }
+      summary.total += 1;
+      summary.counts[reaction] = (summary.counts[reaction] ?? 0) + 1;
+      if (userId === currentUserId) {
+        summary.myReaction = reaction;
+      }
+    }
+  } catch {
+    // Non-blocking if table isn't migrated yet
+  }
+
+  return map;
+}
+
+export async function setFreedomMessageReaction(
+  messageId: string,
+  userId: string,
+  reactionType: VideoReactionType | null,
+): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    if (reactionType === null) {
+      const { error: dbError } = await supabase
+        .from('freedom_message_reactions')
+        .delete()
+        .eq('message_id', messageId)
+        .eq('user_id', userId);
+      if (dbError) {
+        return {
+          status: 'error',
+          data: null,
+          message: isMissingTableError(dbError)
+            ? 'Table public.freedom_message_reactions is not created yet in Supabase.'
+            : formatSupabaseError(dbError, 'Could not remove reaction.'),
+        };
+      }
+      return { status: 'success', data: null };
+    }
+
+    const { error: dbError } = await supabase.from('freedom_message_reactions').upsert(
+      {
+        message_id: messageId,
+        user_id: userId,
+        reaction_type: reactionType,
+      },
+      { onConflict: 'message_id,user_id' },
+    );
+
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message: isMissingTableError(dbError)
+          ? 'Table public.freedom_message_reactions is not created yet in Supabase.'
+          : formatSupabaseError(dbError, 'Could not save reaction.'),
+      };
+    }
+
+    return { status: 'success', data: null };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not update reaction.',
+    };
+  }
 }
 
 export async function togglePinFreedomMessage(
@@ -340,6 +553,7 @@ export async function fetchPublicMemberCard(
 export function subscribeToFreedomChat(
   onMessagesChange: () => void,
   onProfileUpdate?: (updatedUserId: string) => void,
+  onReactionsChange?: () => void,
 ): () => void {
   const supabase = getSupabaseClient();
   if (!supabase) return () => {};
@@ -355,6 +569,21 @@ export function subscribeToFreedomChat(
       },
       () => {
         onMessagesChange();
+      },
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'freedom_message_reactions',
+      },
+      () => {
+        if (onReactionsChange) {
+          onReactionsChange();
+        } else {
+          onMessagesChange();
+        }
       },
     )
     .on(

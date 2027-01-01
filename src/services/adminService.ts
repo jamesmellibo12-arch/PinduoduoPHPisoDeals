@@ -1,3 +1,9 @@
+import {
+  compressImageFile,
+  formatBytes,
+  MAX_VIDEO_BYTES,
+  PRODUCT_MAX_DIMENSION,
+} from '../lib/imageCompression';
 import { getSupabaseClient } from '../lib/supabase/client';
 import {
   type AccountStatus,
@@ -230,7 +236,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     supabase
       .from('activities')
       .select(
-        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, sample_media_url, sample_media_type, created_at',
       )
       .order('created_at', { ascending: false }),
     supabase
@@ -404,7 +410,30 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
   } else if (ordersRes.error) {
     warnings.push(`Orders: ${formatDbError(ordersRes.error, 'Load failed')}`);
   }
-  if (activitiesRes.error) warnings.push(`Activities: ${formatDbError(activitiesRes.error, 'Load failed')}`);
+  let resolvedActivities = (activitiesRes.data ?? []) as Activity[];
+  if (
+    activitiesRes.error &&
+    (activitiesRes.error.code === 'PGRST204' ||
+      activitiesRes.error.code === '42703' ||
+      /sample_media_/i.test(activitiesRes.error.message ?? ''))
+  ) {
+    const fallbackActivitiesRes = await supabase
+      .from('activities')
+      .select(
+        'id, title, description, activity_type, reward_points, instructions, quiz_questions, is_active, is_archived, starts_at, ends_at, created_at',
+      )
+      .order('created_at', { ascending: false });
+    if (fallbackActivitiesRes.error) {
+      warnings.push(`Activities: ${formatDbError(fallbackActivitiesRes.error, 'Load failed')}`);
+    } else {
+      resolvedActivities = (fallbackActivitiesRes.data ?? []) as Activity[];
+      warnings.push(
+        'Optional activity columns "sample_media_url" and "sample_media_type" are not yet added in Supabase.',
+      );
+    }
+  } else if (activitiesRes.error) {
+    warnings.push(`Activities: ${formatDbError(activitiesRes.error, 'Load failed')}`);
+  }
   if (submissionsRes.error) warnings.push(`Submissions: ${formatDbError(submissionsRes.error, 'Load failed')}`);
   if (bannersRes.error) warnings.push(`Banners: ${formatDbError(bannersRes.error, 'Load failed')}`);
   let resolvedGiftCodes = (giftCodesRes.data ?? []) as GiftCode[];
@@ -438,7 +467,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
   const ranks = (ranksRes.data ?? []) as MembershipRank[];
   const products = resolvedProducts;
   const orders = resolvedOrders;
-  const activities = (activitiesRes.data ?? []) as Activity[];
+  const activities = resolvedActivities;
   const rawSubs = (submissionsRes.data ?? []) as ActivitySubmission[];
   const banners = (bannersRes.data ?? []) as BannerSlot[];
   const giftCodes = resolvedGiftCodes;
@@ -1122,6 +1151,84 @@ export async function adminCancelAndRefundOrder(
   }
 }
 
+export async function uploadActivitySampleMedia(
+  adminId: string,
+  file: File,
+): Promise<ServiceResult<{ url: string; mediaType: 'image' | 'video'; summary: string }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+
+  if (!isImage && !isVideo) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Please select a valid photo (JPG, PNG, WebP) or video (MP4, WebM, MOV).',
+    };
+  }
+
+  let uploadBlob: Blob = file;
+  let mimeType = file.type;
+  let fileName = '';
+  let summary = '';
+
+  if (isImage) {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: PRODUCT_MAX_DIMENSION,
+      });
+      uploadBlob = compressed.blob;
+      mimeType = compressed.mimeType;
+      fileName = compressed.fileName;
+      summary = `Sample photo compressed ${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)} (${compressed.formatLabel}, ≤900px)`;
+    } catch (err) {
+      return {
+        status: 'error',
+        data: null,
+        message: err instanceof Error ? err.message : 'Photo compression failed.',
+      };
+    }
+  } else {
+    if (file.size > MAX_VIDEO_BYTES) {
+      return {
+        status: 'error',
+        data: null,
+        message: `Video is ${formatBytes(file.size)}, which exceeds the 15 MB limit. Choose a shorter clip or paste an https:// video URL.`,
+      };
+    }
+    const ext = file.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'mp4';
+    fileName = `sample_video_${Date.now()}.${ext}`;
+    summary = `Sample video ready (${formatBytes(file.size)} / 15 MB max)`;
+  }
+
+  const path = `activities/samples/${adminId}/${fileName}`;
+  const { error: uploadError } = await supabase.storage
+    .from('media')
+    .upload(path, uploadBlob, { contentType: mimeType, upsert: false });
+
+  if (uploadError) {
+    return {
+      status: 'error',
+      data: null,
+      message: uploadError.message.toLowerCase().includes('bucket')
+        ? 'Storage bucket "media" is not created yet in Supabase Storage.'
+        : `Upload failed: ${uploadError.message}`,
+    };
+  }
+
+  const { data } = supabase.storage.from('media').getPublicUrl(path);
+  return {
+    status: 'success',
+    data: {
+      url: data.publicUrl,
+      mediaType: isVideo ? 'video' : 'image',
+      summary,
+    },
+  };
+}
+
 export async function adminSaveActivity(params: {
   adminId: string;
   id?: string;
@@ -1132,9 +1239,19 @@ export async function adminSaveActivity(params: {
   instructions: string;
   quiz_questions: QuizQuestion[] | null;
   is_active: boolean;
+  sample_media_url?: string | null;
+  sample_media_type?: 'image' | 'video' | null;
 }): Promise<ServiceResult<null>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const cleanSampleUrl = params.sample_media_url
+    ? sanitizeExternalUrl(params.sample_media_url)
+    : null;
+  const cleanSampleType: 'image' | 'video' | null =
+    cleanSampleUrl && (params.sample_media_type === 'image' || params.sample_media_type === 'video')
+      ? params.sample_media_type
+      : null;
 
   const payload = {
     title: params.title.trim(),
@@ -1144,6 +1261,8 @@ export async function adminSaveActivity(params: {
     instructions: params.instructions.trim(),
     quiz_questions: params.activity_type === 'quiz' ? params.quiz_questions : null,
     is_active: params.is_active,
+    sample_media_url: cleanSampleUrl,
+    sample_media_type: cleanSampleType,
   };
 
   const query = params.id
@@ -1160,7 +1279,43 @@ export async function adminSaveActivity(params: {
     action: params.id ? 'update_activity' : 'create_activity',
     entityType: 'activities',
     entityId: params.id ?? null,
-    details: { title: params.title, reward_points: params.reward_points },
+    details: {
+      title: params.title,
+      reward_points: params.reward_points,
+      has_sample_media: Boolean(cleanSampleUrl),
+    },
+  });
+
+  return { status: 'success', data: null };
+}
+
+export async function adminDeleteActivity(params: {
+  adminId: string;
+  activityId: string;
+  title?: string;
+}): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: dbError } = await supabase
+    .from('activities')
+    .delete()
+    .eq('id', params.activityId);
+
+  if (dbError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(dbError, 'Could not delete activity.'),
+    };
+  }
+
+  await tryWriteAuditLog({
+    adminId: params.adminId,
+    action: 'delete_activity',
+    entityType: 'activities',
+    entityId: params.activityId,
+    details: { title: params.title ?? null },
   });
 
   return { status: 'success', data: null };

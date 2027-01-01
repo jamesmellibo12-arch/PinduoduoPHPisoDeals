@@ -3,13 +3,16 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  ImagePlus,
   MessageCircle,
   Pin,
   PinOff,
   RefreshCw,
   Send,
   ShieldCheck,
+  SmilePlus,
   Trash2,
+  X,
 } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
 import { LeadershipBadge } from './LeadershipBadge';
@@ -19,16 +22,27 @@ import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
 } from '../config/leadership';
+import { useBackNavigation } from '../hooks/useBackNavigation';
 import { playChatReceiveSound, playChatSendSound } from '../lib/soundEffects';
 import {
   deleteFreedomMessage,
   fetchFreedomChatMessages,
+  fetchFreedomMessageReactions,
   formatChatTimestamp,
   sendFreedomChatMessage,
+  setFreedomMessageReaction,
   subscribeToFreedomChat,
   togglePinFreedomMessage,
+  uploadFreedomChatPhoto,
 } from '../services/freedomChatService';
-import { type FreedomChatMessage, type UserProfile } from '../types/domain';
+import {
+  VIDEO_REACTIONS,
+  type FreedomChatMessage,
+  type FreedomMessageReactionSummary,
+  type UserProfile,
+  type VideoReactionType,
+} from '../types/domain';
+import { sanitizeExternalUrl } from '../utils/urlSafety';
 
 interface FreedomChatViewProps {
   currentUser: UserProfile;
@@ -39,13 +53,29 @@ interface FreedomChatViewProps {
 const POLL_INTERVAL_MS = 5000;
 const MESSAGE_LIMIT = 60;
 const MAX_CHARS = 600;
+const EMPTY_CHAT_REACTIONS: FreedomMessageReactionSummary = {
+  total: 0,
+  counts: {},
+  myReaction: null,
+};
+const CHAT_REACTION_META = Object.fromEntries(
+  VIDEO_REACTIONS.map((item) => [item.type, item]),
+) as Record<VideoReactionType, (typeof VIDEO_REACTIONS)[number]>;
 
 export function FreedomChatView({ currentUser, isAdmin = false, onBack }: FreedomChatViewProps) {
   const [messages, setMessages] = useState<FreedomChatMessage[]>([]);
+  const [reactionsByMsg, setReactionsByMsg] = useState<
+    Map<string, FreedomMessageReactionSummary>
+  >(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [attachedImageUrl, setAttachedImageUrl] = useState<string | null>(null);
+  const [attachedSummary, setAttachedSummary] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [pickerMsgId, setPickerMsgId] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [pinnedExpanded, setPinnedExpanded] = useState(false);
@@ -58,9 +88,15 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const knownIdsRef = useRef<Set<string>>(new Set());
+  const msgIdsRef = useRef<string[]>([]);
   const initialLoadedRef = useRef(false);
   const openNonceRef = useRef(0);
   const selectedMemberIdRef = useRef<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const didLongPressRef = useRef(false);
+
+  useBackNavigation(Boolean(lightboxUrl), () => setLightboxUrl(null));
+  useBackNavigation(Boolean(pickerMsgId), () => setPickerMsgId(null));
 
   useEffect(() => {
     selectedMemberIdRef.current = selectedMember?.userId ?? null;
@@ -83,6 +119,18 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       el.scrollTop = el.scrollHeight;
     }
   }, []);
+
+  const loadReactionsForIds = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) {
+        setReactionsByMsg(new Map());
+        return;
+      }
+      const nextMap = await fetchFreedomMessageReactions(ids, currentUser.id);
+      setReactionsByMsg(nextMap);
+    },
+    [currentUser.id],
+  );
 
   const loadMessages = useCallback(
     async (opts: { silent?: boolean; forceScroll?: boolean } = {}) => {
@@ -111,10 +159,14 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
           }
         }
 
-        knownIdsRef.current = new Set(nextList.map((m) => m.id));
+        const nextIds = nextList.map((m) => m.id);
+        knownIdsRef.current = new Set(nextIds);
+        msgIdsRef.current = nextIds;
         const isFirstLoad = !initialLoadedRef.current;
         initialLoadedRef.current = true;
         setMessages(nextList);
+
+        void loadReactionsForIds(nextIds);
 
         if (isFirstLoad || opts.forceScroll || wasNearBottom) {
           window.requestAnimationFrame(() => scrollToBottom(!isFirstLoad));
@@ -123,7 +175,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
         if (!opts.silent) setLoading(false);
       }
     },
-    [currentUser.id, scrollToBottom],
+    [currentUser.id, loadReactionsForIds, scrollToBottom],
   );
 
   useEffect(() => {
@@ -138,6 +190,9 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
           setModalRefreshNonce((n) => n + 1);
         }
       },
+      () => {
+        void loadReactionsForIds(msgIdsRef.current);
+      },
     );
 
     // 5-second fallback poll for Messenger / Facebook Lite WebViews
@@ -149,12 +204,30 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       unsubscribe();
       window.clearInterval(poll);
     };
-  }, [loadMessages]);
+  }, [loadMessages, loadReactionsForIds]);
+
+  const handlePhotoPick = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    setError(null);
+    setAttachedSummary(null);
+    try {
+      const res = await uploadFreedomChatPhoto(currentUser.id, file);
+      if (res.status !== 'success' || !res.data) {
+        setError(res.message ?? 'Could not upload photo.');
+        return;
+      }
+      setAttachedImageUrl(res.data.url);
+      setAttachedSummary(res.data.summary);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleSend = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !attachedImageUrl) || sending || uploadingPhoto) return;
 
     setSending(true);
     setError(null);
@@ -163,6 +236,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
         userId: currentUser.id,
         message: text,
         isAdminBadge: Boolean(isAdmin),
+        imageUrl: attachedImageUrl,
       });
 
       if (res.status !== 'success') {
@@ -171,11 +245,67 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       }
 
       setDraft('');
+      setAttachedImageUrl(null);
+      setAttachedSummary(null);
       playChatSendSound();
       await loadMessages({ silent: true, forceScroll: true });
     } finally {
       setSending(false);
     }
+  };
+
+  const handleReactMessage = useCallback(
+    async (messageId: string, nextReaction: VideoReactionType | null) => {
+      const previous = reactionsByMsg.get(messageId) ?? EMPTY_CHAT_REACTIONS;
+      setPickerMsgId(null);
+
+      // Optimistic update
+      setReactionsByMsg((prevMap) => {
+        const nextMap = new Map(prevMap);
+        const cur = nextMap.get(messageId) ?? { total: 0, counts: {}, myReaction: null };
+        const counts = { ...cur.counts };
+        let total = cur.total;
+
+        if (cur.myReaction) {
+          counts[cur.myReaction] = Math.max(0, (counts[cur.myReaction] ?? 1) - 1);
+          if (counts[cur.myReaction] === 0) delete counts[cur.myReaction];
+          total = Math.max(0, total - 1);
+        }
+        if (nextReaction) {
+          counts[nextReaction] = (counts[nextReaction] ?? 0) + 1;
+          total += 1;
+        }
+        nextMap.set(messageId, { total, counts, myReaction: nextReaction });
+        return nextMap;
+      });
+
+      const res = await setFreedomMessageReaction(messageId, currentUser.id, nextReaction);
+      if (res.status !== 'success') {
+        setReactionsByMsg((prevMap) => {
+          const nextMap = new Map(prevMap);
+          nextMap.set(messageId, previous);
+          return nextMap;
+        });
+        if (res.message) setError(res.message);
+      }
+    },
+    [currentUser.id, reactionsByMsg],
+  );
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const startBubbleLongPress = (msgId: string) => {
+    didLongPressRef.current = false;
+    clearLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      didLongPressRef.current = true;
+      setPickerMsgId(msgId);
+    }, 400);
   };
 
   const handleTogglePin = async (msg: FreedomChatMessage) => {
@@ -296,7 +426,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                     pinnedExpanded ? 'whitespace-pre-wrap break-words' : 'line-clamp-1'
                   }`}
                 >
-                  {latestPinned.message}
+                  {latestPinned.message || (latestPinned.image_url ? '📷 Photo attachment' : '')}
                 </p>
               </div>
               <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#8A6520]">
@@ -339,7 +469,10 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       {/* Scrollable Chat Thread */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 space-y-3.5"
+        onClick={() => {
+          if (pickerMsgId) setPickerMsgId(null);
+        }}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 space-y-4"
         style={{
           background:
             'radial-gradient(circle at top right, rgba(245,212,135,0.14) 0%, transparent 46%), linear-gradient(180deg, #FFFBF6 0%, #F7F1E9 100%)',
@@ -458,20 +591,141 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                     ) : null}
                   </div>
 
-                  {/* Message Bubble */}
-                  <div
-                    className={`relative max-w-full rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap shadow-sm ${
-                      isAdminMsg
-                        ? `border-2 border-[#D4AF37] bg-gradient-to-br from-[#FFFDF5] via-[#FFF7E2] to-[#FBEBC4] text-[#3B260A] shadow-[0_4px_14px_-6px_rgba(180,130,30,0.45)] ${
-                            isMine ? 'rounded-br-md' : 'rounded-bl-md'
-                          }`
-                        : isMine
-                          ? 'rounded-br-md bg-gradient-to-br from-[#C41630] to-[#980E22] text-white'
-                          : 'rounded-bl-md border border-[#EDE3D8] bg-white text-[#1A1615]'
-                    }`}
-                  >
-                    {msg.message}
-                  </div>
+                  {/* Message Bubble + Messenger-Style Floating 6-Emoji Picker & Reaction Pills */}
+                  {(() => {
+                    const safePhotoUrl = sanitizeExternalUrl(msg.image_url);
+                    const reactionSummary = reactionsByMsg.get(msg.id) ?? EMPTY_CHAT_REACTIONS;
+                    const topReactionEmojis = (
+                      Object.entries(reactionSummary.counts) as Array<[VideoReactionType, number]>
+                    )
+                      .filter(([, count]) => count > 0)
+                      .sort((a, b) => b[1] - a[1])
+                      .slice(0, 3)
+                      .map(([type]) => CHAT_REACTION_META[type].emoji);
+                    const isPickerOpen = pickerMsgId === msg.id;
+
+                    return (
+                      <div
+                        className={`group relative max-w-full ${
+                          reactionSummary.total > 0 ? 'mb-2.5' : ''
+                        }`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {isPickerOpen ? (
+                          <div
+                            role="menu"
+                            aria-label="React to message"
+                            className={`absolute -top-12 z-30 flex items-center gap-0.5 rounded-full border border-[#E9D3A1] bg-[#1D1516]/95 px-1.5 py-1 shadow-2xl backdrop-blur-md ${
+                              isMine ? 'right-0' : 'left-0'
+                            }`}
+                          >
+                            {VIDEO_REACTIONS.map((item) => {
+                              const selected = reactionSummary.myReaction === item.type;
+                              return (
+                                <button
+                                  key={item.type}
+                                  type="button"
+                                  role="menuitem"
+                                  aria-label={item.label}
+                                  onClick={() =>
+                                    void handleReactMessage(msg.id, selected ? null : item.type)
+                                  }
+                                  className={`press-tactile flex h-9 w-9 items-center justify-center rounded-full text-[19px] transition-transform hover:scale-125 cursor-pointer ${
+                                    selected ? 'bg-white/20 ring-2 ring-[#FFE59B]' : 'hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span aria-hidden="true">{item.emoji}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+
+                        <div
+                          onPointerDown={() => startBubbleLongPress(msg.id)}
+                          onPointerUp={clearLongPress}
+                          onPointerLeave={clearLongPress}
+                          onPointerCancel={clearLongPress}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setPickerMsgId(msg.id);
+                          }}
+                          onDoubleClick={() => setPickerMsgId(isPickerOpen ? null : msg.id)}
+                          className={`relative max-w-full select-none rounded-2xl text-[14px] leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap shadow-sm transition-transform active:scale-[0.985] ${
+                            safePhotoUrl && !msg.message ? 'p-1.5' : 'px-3.5 py-2.5'
+                          } ${
+                            isAdminMsg
+                              ? `border-2 border-[#D4AF37] bg-gradient-to-br from-[#FFFDF5] via-[#FFF7E2] to-[#FBEBC4] text-[#3B260A] shadow-[0_4px_14px_-6px_rgba(180,130,30,0.45)] ${
+                                  isMine ? 'rounded-br-md' : 'rounded-bl-md'
+                                }`
+                              : isMine
+                                ? 'rounded-br-md bg-gradient-to-br from-[#C41630] to-[#980E22] text-white'
+                                : 'rounded-bl-md border border-[#EDE3D8] bg-white text-[#1A1615]'
+                          }`}
+                        >
+                          {safePhotoUrl ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (didLongPressRef.current) {
+                                  didLongPressRef.current = false;
+                                  return;
+                                }
+                                setLightboxUrl(safePhotoUrl);
+                              }}
+                              className={`block w-full overflow-hidden rounded-xl bg-black/5 cursor-pointer ${
+                                msg.message ? 'mb-2' : ''
+                              }`}
+                            >
+                              <img
+                                src={safePhotoUrl}
+                                alt="Shared chat photo"
+                                referrerPolicy="no-referrer"
+                                className="max-h-60 w-full max-w-[240px] object-cover"
+                              />
+                            </button>
+                          ) : null}
+                          {msg.message ? <span className="block">{msg.message}</span> : null}
+                        </div>
+
+                        {/* Quick Hover Reaction Trigger (Desktop / Pointer Devices) */}
+                        <button
+                          type="button"
+                          onClick={() => setPickerMsgId(isPickerOpen ? null : msg.id)}
+                          aria-label="Add reaction"
+                          className={`absolute top-1/2 hidden -translate-y-1/2 h-7 w-7 items-center justify-center rounded-full border border-[#E5DDD5] bg-white text-[#7A6F6B] shadow-sm opacity-0 transition-opacity group-hover:flex group-hover:opacity-100 hover:text-[#B8142C] cursor-pointer ${
+                            isMine ? '-left-8' : '-right-8'
+                          }`}
+                        >
+                          <SmilePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+
+                        {/* Compact Live Reaction Pill tucked at bottom corner */}
+                        {reactionSummary.total > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setPickerMsgId(isPickerOpen ? null : msg.id)}
+                            aria-label={`View reactions (${reactionSummary.total})`}
+                            className={`press-tactile absolute -bottom-2.5 z-10 inline-flex min-h-[20px] items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold shadow-sm cursor-pointer tabular-nums ${
+                              isMine ? 'right-2' : 'left-2'
+                            } ${
+                              reactionSummary.myReaction
+                                ? 'border-[#E6C782] bg-[#FFF8E6] text-[#7A4D05]'
+                                : 'border-[#E5DDD5] bg-white text-[#5E5552]'
+                            }`}
+                          >
+                            <span className="flex -space-x-1 text-[11px] leading-none" aria-hidden="true">
+                              {topReactionEmojis.map((emoji, i) => (
+                                <span key={`${msg.id}-r-${i}`}>{emoji}</span>
+                              ))}
+                            </span>
+                            {reactionSummary.total > 1 ? <span>{reactionSummary.total}</span> : null}
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
 
                   {/* Timestamp + Admin Moderation Controls */}
                   <div
@@ -569,9 +823,68 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
       {/* Sticky Bottom Messenger Composer */}
       <form
         onSubmit={(e) => void handleSend(e)}
-        className="shrink-0 border-t border-[#EAE0D5] bg-white px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+        className="shrink-0 border-t border-[#EAE0D5] bg-white px-3 pt-2.5 pb-[max(12px,env(safe-area-inset-bottom))]"
       >
+        {/* Removable Photo Attachment Preview */}
+        {attachedImageUrl || uploadingPhoto ? (
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-[#E9D3A1] bg-[#FFFBF2] px-2.5 py-2">
+            {attachedImageUrl ? (
+              <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#E3DDD9] bg-white">
+                <img
+                  src={attachedImageUrl}
+                  alt="Attached preview"
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachedImageUrl(null);
+                    setAttachedSummary(null);
+                  }}
+                  aria-label="Remove attached photo"
+                  className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#D4AF37] bg-white">
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#D4AF37]/30 border-t-[#B8142C]" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1 text-[11px]">
+              <p className="font-bold text-[#1A1615]">
+                {uploadingPhoto ? 'Compressing & uploading photo…' : 'Photo ready to send'}
+              </p>
+              {attachedSummary ? (
+                <p className="truncate text-[#0F7B55] font-medium">{attachedSummary}</p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex items-end gap-2">
+          <label
+            aria-label="Attach photo"
+            title="Attach photo from gallery"
+            className={`press-tactile flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#E3DDD9] bg-[#FAF7F3] text-[#7A5416] hover:border-[#D4AF37] hover:bg-[#FFF8EB] transition-colors cursor-pointer ${
+              uploadingPhoto || sending ? 'opacity-50 pointer-events-none' : ''
+            }`}
+          >
+            <ImagePlus className="h-5 w-5" aria-hidden="true" />
+            <input
+              type="file"
+              accept="image/*"
+              disabled={uploadingPhoto || sending}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                void handlePhotoPick(file);
+              }}
+            />
+          </label>
+
           <div className="relative flex-1">
             <textarea
               rows={1}
@@ -585,9 +898,11 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                 }
               }}
               placeholder={
-                isAdmin
-                  ? 'Write an announcement or friendly reply as ADMIN…'
-                  : 'Write a message to the community…'
+                attachedImageUrl
+                  ? 'Add a caption (optional)…'
+                  : isAdmin
+                    ? 'Write an announcement or friendly reply as ADMIN…'
+                    : 'Write a message to the community…'
               }
               className="max-h-28 min-h-[44px] w-full resize-none rounded-2xl border border-[#DDD6D2] bg-[#FAF7F3] px-4 py-2.5 text-[14px] text-[#1A1615] placeholder:text-[#968C88] focus:border-[#B8142C] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
             />
@@ -600,7 +915,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
 
           <button
             type="submit"
-            disabled={sending || !draft.trim()}
+            disabled={sending || uploadingPhoto || (!draft.trim() && !attachedImageUrl)}
             aria-label="Send message"
             className="press-tactile flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#B8142C] to-[#8E0E22] text-white shadow-sm hover:brightness-105 disabled:opacity-45 transition-all cursor-pointer"
           >
@@ -608,6 +923,33 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
           </button>
         </div>
       </form>
+
+      {/* Tap-to-expand Fullscreen Photo Preview Lightbox */}
+      {lightboxUrl ? (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex w-full max-w-[430px] items-center justify-center bg-black/95 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo preview"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Close photo preview"
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Full size chat photo"
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85dvh] w-auto max-w-full rounded-2xl object-contain"
+          />
+        </div>
+      ) : null}
 
       <MemberCardModal
         userId={selectedMember?.userId ?? null}

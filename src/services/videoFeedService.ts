@@ -15,6 +15,7 @@ import {
   type VideoFeedSettings,
   type VideoPostReactionSummary,
   type VideoPostReactor,
+  type VideoReactionBoost,
   type VideoReactionType,
   type VideoWatchClaimResult,
 } from '../types/domain';
@@ -753,6 +754,98 @@ export async function fetchPostReactors(
       status: 'error',
       data: [],
       message: err instanceof Error ? err.message : 'Could not load reactions.',
+    };
+  }
+}
+
+function normalizeBoostValue(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.max(0, Math.floor(n));
+}
+
+export function normalizeReactionBoost(raw: unknown): VideoReactionBoost {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const cleaned: VideoReactionBoost = {};
+  for (const key of VALID_REACTION_TYPES) {
+    const val = normalizeBoostValue(obj[key]);
+    if (val > 0) cleaned[key] = val;
+  }
+  return cleaned;
+}
+
+export async function fetchPostReactionBoosts(
+  postIds: string[],
+): Promise<Map<string, VideoReactionBoost>> {
+  const result = new Map<string, VideoReactionBoost>();
+  const { supabase } = requireClient();
+  if (!supabase || postIds.length === 0) return result;
+
+  try {
+    const { data, error } = await supabase
+      .from('video_feed_posts')
+      .select('id, reaction_boost')
+      .in('id', postIds);
+
+    if (error || !Array.isArray(data)) {
+      return result;
+    }
+
+    for (const row of data as Record<string, unknown>[]) {
+      const id = String(row.id ?? '');
+      if (!id) continue;
+      result.set(id, normalizeReactionBoost(row.reaction_boost));
+    }
+  } catch {
+    // Gracefully skip if optional reaction_boost column is not migrated yet
+  }
+
+  return result;
+}
+
+export async function adminSetVideoReactionBoost(
+  postId: string,
+  boost: VideoReactionBoost,
+): Promise<ServiceResult<VideoReactionBoost>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const payload: Record<VideoReactionType, number> = {
+    like: normalizeBoostValue(boost.like),
+    heart: normalizeBoostValue(boost.heart),
+    care: normalizeBoostValue(boost.care),
+    wow: normalizeBoostValue(boost.wow),
+    sad: normalizeBoostValue(boost.sad),
+    angry: normalizeBoostValue(boost.angry),
+  };
+
+  try {
+    const { error: rpcError } = await supabase.rpc('admin_set_video_reaction_boost', {
+      p_post_id: postId,
+      p_boost: payload,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: isMissingTableError(rpcError)
+          ? 'Table public.video_feed_posts is not created yet in Supabase.'
+          : formatSupabaseError(rpcError, 'Could not update reaction boost counts.'),
+      };
+    }
+
+    return {
+      status: 'success',
+      data: normalizeReactionBoost(payload),
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        err instanceof Error ? err.message : 'Could not update reaction boost counts.',
     };
   }
 }

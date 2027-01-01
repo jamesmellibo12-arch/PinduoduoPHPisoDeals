@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Plus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Image as ImageIcon, Plus, Trash2, Upload, Video, X } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { getVideoLinkWarning } from '../../lib/imageCompression';
 import {
+  adminDeleteActivity,
   adminReviewSubmission,
   adminSaveActivity,
+  uploadActivitySampleMedia,
   type AdminSubmissionWithMeta,
 } from '../../services/adminService';
 import { type Activity, type ActivityType, type SubmissionStatus } from '../../types/domain';
@@ -35,12 +37,19 @@ export function AdminActivitiesView({
   const [rewardPoints, setRewardPoints] = useState('10');
   const [instructions, setInstructions] = useState('');
   const [isActive, setIsActive] = useState(true);
+  const [sampleMediaType, setSampleMediaType] = useState<'none' | 'image' | 'video'>('none');
+  const [sampleMediaUrl, setSampleMediaUrl] = useState('');
+  const [sampleUploadSummary, setSampleUploadSummary] = useState<string | null>(null);
+  const [uploadingSample, setUploadingSample] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
+  const [deletingActivity, setDeletingActivity] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
 
-  useBackNavigation(editorOpen && !saving, () => setEditorOpen(false));
+  useBackNavigation(editorOpen && !saving && !uploadingSample, () => setEditorOpen(false));
 
   const [reviewTarget, setReviewTarget] = useState<{
     sub: AdminSubmissionWithMeta;
@@ -68,6 +77,10 @@ export function AdminActivitiesView({
     setRewardPoints('10');
     setInstructions('');
     setIsActive(true);
+    setSampleMediaType('none');
+    setSampleMediaUrl('');
+    setSampleUploadSummary(null);
+    setEditorError(null);
     setEditorOpen(true);
   };
 
@@ -79,14 +92,64 @@ export function AdminActivitiesView({
     setRewardPoints(String(a.reward_points));
     setInstructions(a.instructions);
     setIsActive(a.is_active);
+    const existingUrl = sanitizeExternalUrl(a.sample_media_url);
+    if (existingUrl && (a.sample_media_type === 'image' || a.sample_media_type === 'video')) {
+      setSampleMediaType(a.sample_media_type);
+      setSampleMediaUrl(existingUrl);
+    } else {
+      setSampleMediaType('none');
+      setSampleMediaUrl('');
+    }
+    setSampleUploadSummary(null);
+    setEditorError(null);
     setEditorOpen(true);
   };
 
-  const handleSaveActivity = async () => {
-    if (title.trim().length < 2) {
-      setFeedback({ tone: 'warning', message: 'Enter an activity title.' });
+  const handleSampleFileChange = async (file: File, expectedType: 'image' | 'video') => {
+    setEditorError(null);
+    setSampleUploadSummary(null);
+    if (expectedType === 'image' && !file.type.startsWith('image/')) {
+      setEditorError('Please choose a valid photo file (JPG, PNG, or WebP).');
       return;
     }
+    if (expectedType === 'video' && !file.type.startsWith('video/')) {
+      setEditorError('Please choose a valid video file (MP4, WebM, or MOV).');
+      return;
+    }
+    setUploadingSample(true);
+    try {
+      const res = await uploadActivitySampleMedia(adminId, file);
+      if (res.status !== 'success' || !res.data) {
+        setEditorError(res.message ?? 'Could not upload sample media.');
+        return;
+      }
+      setSampleMediaType(res.data.mediaType);
+      setSampleMediaUrl(res.data.url);
+      setSampleUploadSummary(res.data.summary);
+    } finally {
+      setUploadingSample(false);
+    }
+  };
+
+  const handleSaveActivity = async () => {
+    setEditorError(null);
+    if (title.trim().length < 2) {
+      setEditorError('Enter an activity title.');
+      return;
+    }
+
+    let resolvedSampleUrl: string | null = null;
+    let resolvedSampleType: 'image' | 'video' | null = null;
+    if (sampleMediaType !== 'none' && sampleMediaUrl.trim()) {
+      const validated = sanitizeExternalUrl(sampleMediaUrl);
+      if (!validated) {
+        setEditorError('Sample media URL must start with http:// or https://.');
+        return;
+      }
+      resolvedSampleUrl = validated;
+      resolvedSampleType = sampleMediaType;
+    }
+
     const pts = Math.max(1, Math.round(Number(rewardPoints) || 1));
     setSaving(true);
     try {
@@ -100,9 +163,11 @@ export function AdminActivitiesView({
         instructions,
         quiz_questions: null,
         is_active: isActive,
+        sample_media_url: resolvedSampleUrl,
+        sample_media_type: resolvedSampleType,
       });
       if (res.status !== 'success') {
-        setFeedback({ tone: 'warning', message: res.message ?? 'Could not save activity.' });
+        setEditorError(res.message ?? 'Could not save activity.');
         return;
       }
       setEditorOpen(false);
@@ -110,6 +175,27 @@ export function AdminActivitiesView({
       await onChanged();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteActivity = async () => {
+    if (!deleteTarget) return;
+    setDeletingActivity(true);
+    try {
+      const res = await adminDeleteActivity({
+        adminId,
+        activityId: deleteTarget.id,
+        title: deleteTarget.title,
+      });
+      if (res.status !== 'success') {
+        setFeedback({ tone: 'warning', message: res.message ?? 'Could not delete activity.' });
+      } else {
+        setFeedback({ tone: 'neutral', message: `Deleted task "${deleteTarget.title}".` });
+        await onChanged();
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingActivity(false);
     }
   };
 
@@ -406,31 +492,64 @@ export function AdminActivitiesView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3">
-          {activities.map((a) => (
-            <article key={a.id} className="rounded-xl border border-[#E3DDD9] bg-white p-4 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-semibold text-[#A97E2F]">
-                    {a.activity_type} · {a.is_active ? 'Active' : 'Paused'}
-                  </p>
-                  <h3 className="font-display text-[15px] font-bold text-[#1A1615]">{a.title}</h3>
+          {activities.map((a) => {
+            const sampleUrl = sanitizeExternalUrl(a.sample_media_url);
+            return (
+              <article key={a.id} className="rounded-xl border border-[#E3DDD9] bg-white p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-[#A97E2F]">
+                      {a.activity_type} · {a.is_active ? 'Active' : 'Paused'}
+                    </p>
+                    <h3 className="font-display text-[15px] font-bold text-[#1A1615] break-words">
+                      {a.title}
+                    </h3>
+                  </div>
+                  <span className="shrink-0 font-display text-[15px] font-bold text-[#B8142C] tabular-nums">
+                    +{a.reward_points} pts
+                  </span>
                 </div>
-                <span className="font-display text-[15px] font-bold text-[#B8142C] tabular-nums">
-                  +{a.reward_points} pts
-                </span>
-              </div>
-              {a.description ? <p className="text-[12px] text-[#5E5552]">{a.description}</p> : null}
-              <div className="flex justify-end border-t border-[#F0EBE8] pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => openEdit(a)}
-                  className="min-h-[36px] rounded-lg border border-[#DDD6D2] px-3 text-[12px] font-semibold cursor-pointer"
-                >
-                  Edit Task
-                </button>
-              </div>
-            </article>
-          ))}
+                {a.description ? <p className="text-[12px] text-[#5E5552] break-words">{a.description}</p> : null}
+                {sampleUrl ? (
+                  <div className="overflow-hidden rounded-xl border border-[#EDE3D8] bg-[#FAF7F5]">
+                    {a.sample_media_type === 'video' ? (
+                      <video
+                        src={sampleUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="max-h-44 w-full bg-black object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={sampleUrl}
+                        alt={`Sample for ${a.title}`}
+                        referrerPolicy="no-referrer"
+                        className="max-h-44 w-full object-cover"
+                      />
+                    )}
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-end gap-2 border-t border-[#F0EBE8] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(a)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADDE1] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(a)}
+                    className="min-h-[36px] rounded-lg border border-[#DDD6D2] bg-white px-3 text-[12px] font-semibold text-[#1A1615] hover:bg-[#FAF7F5] cursor-pointer"
+                  >
+                    Edit Task
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -461,6 +580,7 @@ export function AdminActivitiesView({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-3.5">
+            {editorError ? <StatusNotice tone="warning" message={editorError} /> : null}
 
             <input
               type="text"
@@ -501,6 +621,150 @@ export function AdminActivitiesView({
               placeholder="Upload instructions for members"
               className="w-full rounded-xl border border-[#DDD6D2] px-3.5 py-2 text-[13px]"
             />
+
+            {/* Optional Sample Reference Media (Photo WebP <=900px or Video URL/Upload) */}
+            <div className="rounded-xl border border-[#E9DFD5] bg-[#FFFBF5] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12px] font-bold text-[#1A1615]">
+                  Sample Reference Media <span className="font-normal text-[#827874]">(optional)</span>
+                </p>
+                {sampleMediaType !== 'none' || sampleMediaUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSampleMediaType('none');
+                      setSampleMediaUrl('');
+                      setSampleUploadSummary(null);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B8142C] hover:underline cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#E3DDD9] bg-white p-1">
+                {(
+                  [
+                    { id: 'none', label: 'None', icon: null },
+                    { id: 'image', label: 'Photo', icon: ImageIcon },
+                    { id: 'video', label: 'Video', icon: Video },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = sampleMediaType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSampleMediaType(opt.id);
+                        setSampleMediaUrl('');
+                        setSampleUploadSummary(null);
+                        setEditorError(null);
+                      }}
+                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-md text-[12px] font-semibold cursor-pointer ${
+                        active ? 'bg-[#B8142C] text-white' : 'text-[#5E5552] hover:bg-[#FAF7F5]'
+                      }`}
+                    >
+                      {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {sampleMediaType === 'image' ? (
+                <div className="space-y-2">
+                  <label className="flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4AF37] bg-white px-3 text-[12px] font-semibold text-[#7A5416] hover:bg-[#FFF8EB]">
+                    <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {uploadingSample
+                        ? 'Compressing & uploading…'
+                        : sampleMediaUrl
+                          ? 'Replace Sample Photo'
+                          : 'Upload Sample Photo (auto-WebP ≤900px)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingSample}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleSampleFileChange(file, 'image');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  {sanitizeExternalUrl(sampleMediaUrl) ? (
+                    <div className="relative overflow-hidden rounded-lg border border-[#E3DDD9] bg-white">
+                      <img
+                        src={sanitizeExternalUrl(sampleMediaUrl) ?? undefined}
+                        alt="Sample reference preview"
+                        referrerPolicy="no-referrer"
+                        className="max-h-44 w-full object-contain"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {sampleMediaType === 'video' ? (
+                <div className="space-y-2">
+                  <label className="flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4AF37] bg-white px-3 text-[12px] font-semibold text-[#7A5416] hover:bg-[#FFF8EB]">
+                    <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {uploadingSample
+                        ? 'Uploading sample video…'
+                        : 'Upload Short Sample Video (max 15 MB)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      disabled={uploadingSample}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleSampleFileChange(file, 'video');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  <input
+                    type="url"
+                    value={sampleMediaUrl}
+                    onChange={(e) => setSampleMediaUrl(e.target.value)}
+                    placeholder="Or paste http:// or https:// video URL"
+                    className="h-10 w-full rounded-lg border border-[#DDD6D2] bg-white px-3 text-[12px]"
+                  />
+
+                  {sampleMediaUrl.trim() && getVideoLinkWarning(sampleMediaUrl) ? (
+                    <p className="text-[11px] leading-snug text-[#8E5D08]">
+                      {getVideoLinkWarning(sampleMediaUrl)}
+                    </p>
+                  ) : null}
+
+                  {sanitizeExternalUrl(sampleMediaUrl) ? (
+                    <video
+                      src={sanitizeExternalUrl(sampleMediaUrl) ?? undefined}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="max-h-44 w-full rounded-lg bg-black"
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+
+              {sampleUploadSummary ? (
+                <p className="text-[11px] font-semibold text-[#0F7B55]">{sampleUploadSummary}</p>
+              ) : null}
+            </div>
+
             <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[#5E5552]">
               <input
                 type="checkbox"
@@ -514,16 +778,17 @@ export function AdminActivitiesView({
             <div className="flex gap-2.5">
               <button
                 type="button"
+                disabled={saving || uploadingSample}
                 onClick={() => setEditorOpen(false)}
-                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] text-[13px] font-semibold cursor-pointer"
+                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] text-[13px] font-semibold cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || uploadingSample}
                 onClick={() => void handleSaveActivity()}
-                className="min-h-[44px] flex-1 rounded-xl bg-[#B8142C] text-[13px] font-semibold text-white cursor-pointer"
+                className="min-h-[44px] flex-1 rounded-xl bg-[#B8142C] text-[13px] font-semibold text-white cursor-pointer disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>
@@ -549,6 +814,18 @@ export function AdminActivitiesView({
         busy={busy}
         onConfirm={executeReview}
         onCancel={() => setReviewTarget(null)}
+      />
+
+      <ConfirmActionDialog
+        open={Boolean(deleteTarget)}
+        title="Delete this task?"
+        description={`Permanently delete "${deleteTarget?.title ?? ''}" from public.activities? This cannot be undone.`}
+        confirmLabel="Delete Task"
+        cancelLabel="Cancel"
+        destructive
+        busy={deletingActivity}
+        onConfirm={handleConfirmDeleteActivity}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

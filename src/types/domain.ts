@@ -293,6 +293,8 @@ export interface Activity {
   is_archived: boolean;
   starts_at: string | null;
   ends_at: string | null;
+  sample_media_url?: string | null;
+  sample_media_type?: 'image' | 'video' | null;
   created_at: string;
 }
 
@@ -395,6 +397,13 @@ export interface FreedomChatMessage {
   rank_name: string;
   badge_color: string;
   phone_number?: string | null;
+  image_url?: string | null;
+}
+
+export interface FreedomMessageReactionSummary {
+  total: number;
+  counts: Partial<Record<VideoReactionType, number>>;
+  myReaction: VideoReactionType | null;
 }
 
 export interface PublicMemberCard {
@@ -573,6 +582,8 @@ export const VIDEO_REACTIONS: VideoReactionMeta[] = [
   { type: 'sad', emoji: '😢', label: 'Sad', color: '#38BDF8' },
   { type: 'angry', emoji: '😡', label: 'Angry', color: '#EF4444' },
 ];
+
+export type VideoReactionBoost = Partial<Record<VideoReactionType, number>>;
 
 export interface VideoPostReactionSummary {
   total: number;

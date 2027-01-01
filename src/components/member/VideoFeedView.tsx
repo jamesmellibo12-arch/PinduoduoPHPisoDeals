@@ -43,12 +43,14 @@ import {
   subscribeSoundPreference,
 } from '../../lib/soundEffects';
 import {
+  adminSetVideoReactionBoost,
   checkServerIsFeedPublisher,
   claimVideoWatchReward,
   createVideoFeedPost,
   DEFAULT_VIDEO_FEED_SETTINGS,
   deleteVideoFeedPost,
   fetchMyVideoWatchClaims,
+  fetchPostReactionBoosts,
   fetchPostReactions,
   fetchPostReactors,
   fetchVideoFeedPosts,
@@ -67,6 +69,7 @@ import {
   type VideoFeedSettings,
   type VideoPostReactionSummary,
   type VideoPostReactor,
+  type VideoReactionBoost,
   type VideoReactionType,
 } from '../../types/domain';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
@@ -275,6 +278,7 @@ interface ReelsSlideProps {
   onReact: (postId: string, nextReaction: VideoReactionType | null) => void;
   onOpenPicker: (postId: string | null) => void;
   onOpenReactors: (postId: string) => void;
+  onRequestEditReactions: (post: VideoFeedPost) => void;
   onRequestDelete: (post: VideoFeedPost) => void;
   onPlayingChange: (postId: string, isPlaying: boolean) => void;
   onRewardComplete: (postId: string) => Promise<void>;
@@ -298,6 +302,7 @@ function ReelsSlide({
   onReact,
   onOpenPicker,
   onOpenReactors,
+  onRequestEditReactions,
   onRequestDelete,
   onPlayingChange,
   onRewardComplete,
@@ -788,6 +793,23 @@ function ReelsSlide({
           </div>
         ) : null}
 
+        {/* Publisher-Only Edit Reactions Boost Button */}
+        {canDelete ? (
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => onRequestEditReactions(post)}
+              aria-label="Edit Reactions"
+              className="press-tactile flex h-10 w-10 items-center justify-center rounded-full border border-[#FFE59B]/55 bg-black/55 text-[#FFE59B] backdrop-blur-md hover:bg-black/75 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="mt-1 text-center text-[9px] font-semibold leading-tight text-[#FFE59B] drop-shadow">
+              Edit Reacts
+            </span>
+          </div>
+        ) : null}
+
         {/* Publisher Delete Button */}
         {canDelete ? (
           <div className="flex flex-col items-center">
@@ -901,6 +923,9 @@ export function VideoFeedView({
   const [reactionsByPost, setReactionsByPost] = useState<Map<string, VideoPostReactionSummary>>(
     new Map(),
   );
+  const [boostsByPost, setBoostsByPost] = useState<Map<string, VideoReactionBoost>>(
+    new Map(),
+  );
   const [loading, setLoading] = useState(true);
   const [serverPublisherFlag, setServerPublisherFlag] = useState<boolean | null>(null);
   const [activePostId, setActivePostId] = useState<string | null>(null);
@@ -934,6 +959,19 @@ export function VideoFeedView({
   const [reactorsList, setReactorsList] = useState<VideoPostReactor[]>([]);
   const [reactorsFilter, setReactorsFilter] = useState<'all' | VideoReactionType>('all');
 
+  // Admin / publisher reaction boost editor modal
+  const [boostTarget, setBoostTarget] = useState<VideoFeedPost | null>(null);
+  const [boostDraft, setBoostDraft] = useState<Record<VideoReactionType, string>>({
+    like: '0',
+    heart: '0',
+    care: '0',
+    wow: '0',
+    sad: '0',
+    angry: '0',
+  });
+  const [savingBoost, setSavingBoost] = useState(false);
+  const [boostError, setBoostError] = useState<string | null>(null);
+
   const [feedback, setFeedback] = useState<{
     tone: 'neutral' | 'warning';
     message: string;
@@ -957,15 +995,17 @@ export function VideoFeedView({
       Boolean(lightboxUrl) ||
       Boolean(deleteTarget) ||
       composerOpen ||
-      Boolean(reactorsPostId);
+      Boolean(reactorsPostId) ||
+      Boolean(boostTarget);
     onOverlayChange?.(anyOpen);
     return () => {
       onOverlayChange?.(false);
     };
-  }, [composerOpen, deleteTarget, lightboxUrl, onOverlayChange, reactorsPostId]);
+  }, [boostTarget, composerOpen, deleteTarget, lightboxUrl, onOverlayChange, reactorsPostId]);
 
   useBackNavigation(Boolean(lightboxUrl), () => setLightboxUrl(null));
   useBackNavigation(Boolean(reactorsPostId), () => setReactorsPostId(null));
+  useBackNavigation(Boolean(boostTarget) && !savingBoost, () => setBoostTarget(null));
   useBackNavigation(composerOpen && !publishing && !uploadingMedia, () => setComposerOpen(false));
   useBackNavigation(Boolean(deleteTarget) && !deleting, () => setDeleteTarget(null));
 
@@ -997,10 +1037,15 @@ export function VideoFeedView({
 
         const ids = arranged.ordered.map((p) => p.id);
         if (ids.length > 0) {
-          const reactionMap = await fetchPostReactions(ids, profile.id);
+          const [reactionMap, boostMap] = await Promise.all([
+            fetchPostReactions(ids, profile.id),
+            fetchPostReactionBoosts(ids),
+          ]);
           setReactionsByPost(reactionMap);
+          setBoostsByPost(boostMap);
         } else {
           setReactionsByPost(new Map());
+          setBoostsByPost(new Map());
         }
 
         if (settingsRes.status === 'error' && settingsRes.message) {
@@ -1115,6 +1160,59 @@ export function VideoFeedView({
       setReactorsLoading(false);
     }
   }, []);
+
+  const handleOpenEditReactions = useCallback(
+    (post: VideoFeedPost) => {
+      const existing = boostsByPost.get(post.id) ?? {};
+      setPickerPostId(null);
+      setBoostError(null);
+      setBoostDraft({
+        like: String(existing.like ?? 0),
+        heart: String(existing.heart ?? 0),
+        care: String(existing.care ?? 0),
+        wow: String(existing.wow ?? 0),
+        sad: String(existing.sad ?? 0),
+        angry: String(existing.angry ?? 0),
+      });
+      setBoostTarget(post);
+    },
+    [boostsByPost],
+  );
+
+  const handleSaveBoost = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!boostTarget || !canPublish || savingBoost) return;
+    setBoostError(null);
+
+    const parsedBoost: VideoReactionBoost = {};
+    for (const item of VIDEO_REACTIONS) {
+      const raw = boostDraft[item.type].trim();
+      const num = raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(num) || num < 0) {
+        setBoostError(`${item.label} boost count must be a number ≥ 0.`);
+        return;
+      }
+      parsedBoost[item.type] = Math.floor(num);
+    }
+
+    setSavingBoost(true);
+    try {
+      const res = await adminSetVideoReactionBoost(boostTarget.id, parsedBoost);
+      if (res.status !== 'success' || !res.data) {
+        setBoostError(res.message ?? 'Could not update reaction boost counts.');
+        return;
+      }
+      setBoostsByPost((prev) => {
+        const next = new Map(prev);
+        next.set(boostTarget.id, res.data ?? {});
+        return next;
+      });
+      setBoostTarget(null);
+      setFeedback({ tone: 'neutral', message: 'Reaction boost counts updated.' });
+    } finally {
+      setSavingBoost(false);
+    }
+  };
 
   const handleVideoFileChange = async (file: File | undefined) => {
     if (!file) return;
@@ -1372,31 +1470,53 @@ export function VideoFeedView({
             ) : null}
           </div>
         ) : (
-          posts.map((post, idx) => (
-            <ReelsSlide
-              key={post.id}
-              post={post}
-              isNewestPinned={idx === 0}
-              isActive={activePostId === post.id}
-              canDelete={canPublish}
-              rewardPoints={settings.watch_reward_points}
-              requiredSeconds={requiredSeconds}
-              isClaimed={claimedIds.has(post.id)}
-              soundEnabled={soundEnabled}
-              reactionSummary={reactionsByPost.get(post.id) ?? EMPTY_REACTION_SUMMARY}
-              pickerOpen={pickerPostId === post.id}
-              scrollerRef={scrollerRef}
-              onToggleSound={handleToggleSound}
-              onReact={(postId, reaction) => void handleReact(postId, reaction)}
-              onOpenPicker={setPickerPostId}
-              onOpenReactors={(postId) => void handleOpenReactors(postId)}
-              onRequestDelete={setDeleteTarget}
-              onPlayingChange={handlePlayingChange}
-              onRewardComplete={handleRewardComplete}
-              onOpenPhoto={setLightboxUrl}
-              onBecomeActive={setActivePostId}
-            />
-          ))
+          posts.map((post, idx) => {
+            const realSummary = reactionsByPost.get(post.id) ?? EMPTY_REACTION_SUMMARY;
+            const boost = boostsByPost.get(post.id) ?? {};
+            const mergedCounts: Partial<Record<VideoReactionType, number>> = {
+              ...realSummary.counts,
+            };
+            let boostTotal = 0;
+            for (const item of VIDEO_REACTIONS) {
+              const add = Math.max(0, Math.floor(Number(boost[item.type] ?? 0) || 0));
+              if (add > 0) {
+                mergedCounts[item.type] = (mergedCounts[item.type] ?? 0) + add;
+                boostTotal += add;
+              }
+            }
+            const displaySummary: VideoPostReactionSummary = {
+              total: realSummary.total + boostTotal,
+              counts: mergedCounts,
+              myReaction: realSummary.myReaction,
+            };
+
+            return (
+              <ReelsSlide
+                key={post.id}
+                post={post}
+                isNewestPinned={idx === 0}
+                isActive={activePostId === post.id}
+                canDelete={canPublish}
+                rewardPoints={settings.watch_reward_points}
+                requiredSeconds={requiredSeconds}
+                isClaimed={claimedIds.has(post.id)}
+                soundEnabled={soundEnabled}
+                reactionSummary={displaySummary}
+                pickerOpen={pickerPostId === post.id}
+                scrollerRef={scrollerRef}
+                onToggleSound={handleToggleSound}
+                onReact={(postId, reaction) => void handleReact(postId, reaction)}
+                onOpenPicker={setPickerPostId}
+                onOpenReactors={(postId) => void handleOpenReactors(postId)}
+                onRequestEditReactions={handleOpenEditReactions}
+                onRequestDelete={setDeleteTarget}
+                onPlayingChange={handlePlayingChange}
+                onRewardComplete={handleRewardComplete}
+                onOpenPhoto={setLightboxUrl}
+                onBecomeActive={setActivePostId}
+              />
+            );
+          })
         )}
       </div>
 
@@ -1773,6 +1893,110 @@ export function VideoFeedView({
             referrerPolicy="no-referrer"
             className="max-h-[85dvh] w-auto max-w-full rounded-2xl object-contain"
           />
+        </div>
+      ) : null}
+
+      {/* Admin / Publisher Edit Reactions Boost Modal */}
+      {boostTarget && canPublish ? (
+        <div
+          className="fixed inset-0 z-[65] mx-auto flex w-full max-w-[430px] items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Reactions Boost Counts"
+          onClick={() => {
+            if (!savingBoost) setBoostTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-[390px] rounded-2xl border border-[#E9D3A1] bg-[#FFFDF9] p-4 text-[#1A1615] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-[#EFE6DC] pb-3">
+              <div>
+                <h3 className="font-display text-[16px] font-bold text-[#1A1615]">
+                  Edit Reactions
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#7A6F6B]">
+                  Boost counts add onto real member reactions. Reactor names list stays accurate.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingBoost}
+                onClick={() => setBoostTarget(null)}
+                aria-label="Close Edit Reactions"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F5F1EE] text-[#5E5552] hover:bg-[#EBE4DE] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveBoost(e)} className="mt-3.5 space-y-3">
+              {boostError ? <StatusNotice tone="warning" message={boostError} /> : null}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {VIDEO_REACTIONS.map((item) => {
+                  const realCount =
+                    reactionsByPost.get(boostTarget.id)?.counts[item.type] ?? 0;
+                  const boostVal = Math.max(
+                    0,
+                    Math.floor(Number(boostDraft[item.type] || 0) || 0),
+                  );
+                  return (
+                    <label
+                      key={item.type}
+                      className="block rounded-xl border border-[#EAE0D5] bg-[#FFFBF5] p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#1A1615]">
+                          <span aria-hidden="true">{item.emoji}</span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#827874] tabular-nums">
+                          {realCount} real
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        inputMode="numeric"
+                        value={boostDraft[item.type]}
+                        onChange={(e) =>
+                          setBoostDraft((prev) => ({
+                            ...prev,
+                            [item.type]: e.target.value,
+                          }))
+                        }
+                        className="mt-1.5 h-9 w-full rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[13px] font-bold text-[#1A1615] tabular-nums focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
+                      />
+                      <p className="mt-1 text-[10px] text-[#7A5416] tabular-nums">
+                        Shown: {(realCount + boostVal).toLocaleString()}
+                      </p>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={savingBoost}
+                  onClick={() => setBoostTarget(null)}
+                  className="min-h-[42px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold text-[#1A1615] cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBoost}
+                  className="min-h-[42px] flex-1 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] text-[13px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer disabled:opacity-60"
+                >
+                  {savingBoost ? 'Saving…' : 'Save Counts'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       ) : null}
 

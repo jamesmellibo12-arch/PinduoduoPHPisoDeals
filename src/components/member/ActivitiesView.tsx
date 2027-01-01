@@ -6,6 +6,7 @@ import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { formatBytes, MAX_VIDEO_BYTES } from '../../lib/imageCompression';
 import { submitActivityEntry, uploadActivityMedia } from '../../services/memberService';
 import { type Activity, type ActivitySubmission } from '../../types/domain';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
 interface ActivitiesViewProps {
   userId: string;
@@ -204,6 +205,34 @@ export function ActivitiesView({
                       {activity.description}
                     </p>
                   ) : null}
+
+                  {(() => {
+                    const sampleUrl = sanitizeExternalUrl(activity.sample_media_url);
+                    if (!sampleUrl) return null;
+                    return (
+                      <div className="mt-3 overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#FAF7F3]">
+                        <p className="border-b border-[#EFE6DC] bg-[#FFF8EB] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
+                          Sample Example
+                        </p>
+                        {activity.sample_media_type === 'video' ? (
+                          <video
+                            src={sampleUrl}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="max-h-52 w-full bg-black object-contain"
+                          />
+                        ) : (
+                          <img
+                            src={sampleUrl}
+                            alt={`Sample example for ${activity.title}`}
+                            referrerPolicy="no-referrer"
+                            className="max-h-52 w-full object-cover"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Subtle Divider + Helper / Status + Full-Width CTA */}
@@ -288,6 +317,34 @@ export function ActivitiesView({
                   {selectedActivity.instructions}
                 </p>
               ) : null}
+
+              {(() => {
+                const sampleUrl = sanitizeExternalUrl(selectedActivity.sample_media_url);
+                if (!sampleUrl) return null;
+                return (
+                  <div className="overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#FAF7F3]">
+                    <p className="border-b border-[#EFE6DC] bg-[#FFF8EB] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
+                      Sample Reference
+                    </p>
+                    {selectedActivity.sample_media_type === 'video' ? (
+                      <video
+                        src={sampleUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="max-h-48 w-full bg-black object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={sampleUrl}
+                        alt={`Sample reference for ${selectedActivity.title}`}
+                        referrerPolicy="no-referrer"
+                        className="max-h-48 w-full object-contain"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               <div>
                 <p className="mb-1.5 text-[13px] font-medium text-[#1A1615]">
