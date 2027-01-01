@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   Bell,
   CalendarCheck,
@@ -14,6 +15,7 @@ import {
   PlaySquare,
   RefreshCw,
   ShoppingBag,
+  Store,
   Trophy,
   User,
 } from 'lucide-react';
@@ -22,8 +24,10 @@ import { BrandLogo } from '../components/BrandLogo';
 import { FreedomChatView } from '../components/FreedomChatView';
 import { LeadershipBadge } from '../components/LeadershipBadge';
 import { MemberCardModal } from '../components/MemberCardModal';
+import { PilikartExpressBadge } from '../components/PilikartExpressBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { StatusNotice } from '../components/StatusNotice';
+import { TicketBadge } from '../components/TicketBadge';
 import { ActivitiesView } from '../components/member/ActivitiesView';
 import { ActivityAwardModal } from '../components/member/ActivityAwardModal';
 import { BannerCarousel } from '../components/member/BannerCarousel';
@@ -35,6 +39,8 @@ import { InviteFriendCard } from '../components/member/InviteFriendCard';
 import { MemberProfileView } from '../components/member/MemberProfileView';
 import { NotificationsSheet } from '../components/member/NotificationsSheet';
 import { OrdersView } from '../components/member/OrdersView';
+import { PilikartLocationModal } from '../components/member/PilikartLocationModal';
+import { PilikartStoreView } from '../components/member/PilikartStoreView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
 import { StorePausedScreen } from '../components/member/StorePausedScreen';
@@ -70,6 +76,7 @@ import {
   fetchProductsWithDetails,
   fetchShippingAddresses,
   fetchStoreMaintenanceSettings,
+  fetchTicketLedger,
   fetchTodayCheckIn,
   fetchWelcomeVoucherSettings,
   markAllNotificationsRead,
@@ -77,6 +84,7 @@ import {
   performDailyCheckIn,
   syncProfileLastDeviceId,
 } from '../services/memberService';
+import { fetchMyPilikartOrders, fetchPilikartProducts } from '../services/pilikartService';
 import { getOrCreateDeviceId } from '../utils/deviceId';
 import {
   type Activity,
@@ -89,13 +97,20 @@ import {
   type MembershipRank,
   type MyLeaderboardRank,
   type NotificationItem,
+  PILIKART_CART_STORAGE_KEY,
+  PILIKART_LOCATIONS,
   type OrderWithItems,
+  type PilikartCartItem,
+  type PilikartLocation,
+  type PilikartOrder,
+  type PilikartProduct,
   type PointsLedgerRow,
   type ProductWithDetails,
   type PublicMemberCard,
   type ReferralInvite,
   type ShippingAddress,
   type StoreMaintenanceSettings,
+  type TicketLedgerRow,
   type UserProfile,
   type WelcomeVoucherSettings,
 } from '../types/domain';
@@ -135,7 +150,7 @@ const MEMBER_HEADER_COPY: Record<
   home: {
     eyebrow: 'PINDUODUO PH',
     title: 'Member Home',
-    subtitle: 'Daily check-ins, Piso Deals, Freebies, and your live points balance.',
+    subtitle: 'Daily check-ins, Promo, Rewards, and your live points & ticket balance.',
   },
   chat: {
     eyebrow: 'COMMUNITY LOUNGE',
@@ -145,7 +160,7 @@ const MEMBER_HEADER_COPY: Record<
   rewards: {
     eyebrow: 'REWARDS MARKETPLACE',
     title: 'Rewards Shop',
-    subtitle: 'Redeem your points for Piso Deals, Freebies, and exclusive rewards.',
+    subtitle: 'Redeem your points and Tickets for Promo, Rewards, and Freebies.',
   },
   video: {
     eyebrow: 'COMMUNITY REELS & POSTS',
@@ -246,8 +261,10 @@ export function MemberDashboard({
 
   const [products, setProducts] = useState<ProductWithDetails[]>([]);
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
+  const [pilikartOrders, setPilikartOrders] = useState<PilikartOrder[]>([]);
   const [ledger, setLedger] = useState<PointsLedgerRow[]>([]);
   const [coinsLedger, setCoinsLedger] = useState<CoinsLedgerRow[]>([]);
+  const [ticketLedger, setTicketLedger] = useState<TicketLedgerRow[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myRank, setMyRank] = useState<MyLeaderboardRank | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -277,6 +294,15 @@ export function MemberDashboard({
   const [ordersOverlayOpen, setOrdersOverlayOpen] = useState(false);
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
+  const [pilikartProducts, setPilikartProducts] = useState<PilikartProduct[]>([]);
+  const [pilikartError, setPilikartError] = useState<string | null>(null);
+  const [pilikartLocationModalOpen, setPilikartLocationModalOpen] = useState(false);
+  const [pilikartSelectedLocation, setPilikartSelectedLocation] = useState<PilikartLocation | null>(
+    null,
+  );
+  const [pilikartStoreOpen, setPilikartStoreOpen] = useState(false);
+  const [pilikartInitialStep, setPilikartInitialStep] = useState<'grid' | 'cart'>('grid');
+  const [pilikartCartSyncNonce, setPilikartCartSyncNonce] = useState(0);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
   const [acknowledgingAward, setAcknowledgingAward] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -321,8 +347,10 @@ export function MemberDashboard({
         checkInRes,
         productsRes,
         ordersRes,
+        pilikartOrdersRes,
         ledgerRes,
         coinsLedgerRes,
+        ticketLedgerRes,
         lbRes,
         myRankRes,
         actRes,
@@ -332,6 +360,7 @@ export function MemberDashboard({
         verseRes,
         voucherRes,
         maintenanceRes,
+        pilikartRes,
       ] = await Promise.all([
         fetchVerifiedProfile(profile.id),
         fetchBanners(),
@@ -339,8 +368,10 @@ export function MemberDashboard({
         fetchTodayCheckIn(profile.id),
         fetchProductsWithDetails(),
         fetchMyOrders(profile.id),
+        fetchMyPilikartOrders(profile.id),
         fetchPointsLedger(profile.id),
         fetchCoinsLedger(profile.id),
+        fetchTicketLedger(profile.id),
         fetchLeaderboardTop5(),
         fetchMyLeaderboardRank(),
         fetchActivitiesAndSubmissions(profile.id),
@@ -350,6 +381,7 @@ export function MemberDashboard({
         fetchDailyVerse(),
         fetchWelcomeVoucherSettings(),
         fetchStoreMaintenanceSettings(),
+        fetchPilikartProducts(),
       ]);
 
       const resolvedProfile =
@@ -363,8 +395,10 @@ export function MemberDashboard({
       setTodayCheckIn(checkInRes.data ?? null);
       setProducts(productsRes.data ?? []);
       setOrders(ordersRes.data ?? []);
+      setPilikartOrders(pilikartOrdersRes.data ?? []);
       setLedger(ledgerRes.data ?? []);
       setCoinsLedger(coinsLedgerRes.data ?? []);
+      setTicketLedger(ticketLedgerRes.data ?? []);
       setLeaderboard(lbRes.data ?? []);
       setMyRank(myRankRes.status === 'success' ? myRankRes.data : null);
       setActivities(actRes.data?.activities ?? []);
@@ -388,6 +422,12 @@ export function MemberDashboard({
       const loadedVoucher = voucherRes.data ?? null;
       setWelcomeVoucher(loadedVoucher);
       setMaintenance(maintenanceRes.data ?? null);
+      if (pilikartRes.status === 'success') {
+        setPilikartProducts(pilikartRes.data ?? []);
+        setPilikartError(null);
+      } else {
+        setPilikartError(pilikartRes.message ?? null);
+      }
 
       // Show post-registration surprise pop-up once if enabled & not yet claimed
       try {
@@ -629,7 +669,7 @@ export function MemberDashboard({
 
       if (!res.data.already_claimed) {
         setVoucherNotice(
-          `Welcome Voucher claimed! +${pts.toLocaleString()} Points and +${coins.toLocaleString()} Coins added to your wallet.`,
+          `Welcome Voucher claimed! +${pts.toLocaleString()} Points and +${coins.toLocaleString()} Tickets added to your wallet.`,
         );
       }
       await refreshLeaderboardOnly();
@@ -945,17 +985,10 @@ export function MemberDashboard({
                         For Rewards (100 pts)
                       </p>
                     </div>
-                    <div className="rounded-xl border border-[#FFE59B]/35 bg-[#D4AF37]/15 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#FFE59B]">
-                        Coins
-                      </p>
-                      <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-[#FFFDF5] drop-shadow-[0_2px_10px_rgba(255,229,155,0.3)]">
-                        {Number(profile?.coins_balance ?? 0).toLocaleString()}
-                      </p>
-                      <p className="mt-1 text-[10px] text-[#FFF5E4]/85">
-                        For ₱40 Deals (40 coins)
-                      </p>
-                    </div>
+                    <TicketBadge
+                      variant="hero"
+                      count={Number(profile?.ticket_balance ?? 0)}
+                    />
                   </div>
                   <p className="text-[12px] text-white/75 tabular-nums">
                     Lifetime: {profile.lifetime_points.toLocaleString()} pts · Redeemed:{' '}
@@ -1005,6 +1038,73 @@ export function MemberDashboard({
               {checkInFeedback ? (
                 <StatusNotice tone={checkInFeedback.tone} message={checkInFeedback.message} />
               ) : null}
+
+              {/* Pilikart Store Physical Shop Preview (separate from Rewards & Promo) */}
+              <section className="animate-fade-up overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold">
+                <div className="flex items-center justify-between gap-2 border-b border-[#EFE6DC] bg-gradient-to-r from-[#FFFDF7] to-[#FAF0DA] px-4 py-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <Store className="h-4 w-4 shrink-0 text-[#B8142C]" aria-hidden="true" />
+                      <h3 className="font-display text-[15px] font-extrabold text-[#1A1615] truncate">
+                        Pilikart Store
+                      </h3>
+                    </div>
+                    <PilikartExpressBadge compact />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPilikartLocationModalOpen(true)}
+                    className="press-tactile inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#B8142C] to-[#8E0E22] px-3.5 text-[12px] font-bold text-white shadow-xs hover:brightness-105 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>More</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {pilikartProducts.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-2 p-3">
+                    {pilikartProducts.slice(0, 3).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setPilikartLocationModalOpen(true)}
+                        className="group flex flex-col overflow-hidden rounded-xl border border-[#EFE6DC] bg-[#FFFDF9] text-left hover:border-[#0F7B55] transition-colors cursor-pointer"
+                      >
+                        <div className="aspect-square w-full overflow-hidden bg-[#F5F1EE]">
+                          {item.photo_urls[0] ? (
+                            <img
+                              src={item.photo_urls[0]}
+                              alt={item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                              <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-1.5">
+                          <p className="text-[10px] font-semibold text-[#1A1615] truncate">
+                            {item.name}
+                          </p>
+                          <p className="font-display text-[12px] font-extrabold text-[#B8142C] tabular-nums">
+                            ₱{item.price_php.toLocaleString('en-PH')}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5 text-[12px] text-[#5E5552]">
+                    <p className="leading-snug">
+                      Local physical shop · GCash or COD · No Points or Tickets required.
+                    </p>
+                  </div>
+                )}
+              </section>
 
               {voucherNotice ? (
                 <StatusNotice tone="neutral" message={voucherNotice} />
@@ -1151,6 +1251,7 @@ export function MemberDashboard({
                                 available_points: entry.available_points,
                                 lifetime_points: entry.lifetime_points,
                                 coins_balance: entry.coins_balance ?? null,
+                                ticket_balance: entry.ticket_balance ?? null,
                                 phone_number: entry.phone_number ?? null,
                                 birthday: entry.birthday ?? null,
                                 hobbies: entry.hobbies ?? null,
@@ -1249,7 +1350,8 @@ export function MemberDashboard({
                     My Orders
                   </p>
                   <p className="mt-1 text-[11px] text-[#5E5552] tabular-nums">
-                    {orders.length} {orders.length === 1 ? 'order' : 'orders'} recorded
+                    {orders.length + pilikartOrders.length}{' '}
+                    {orders.length + pilikartOrders.length === 1 ? 'order' : 'orders'} recorded
                   </p>
                 </button>
               </section>
@@ -1289,10 +1391,92 @@ export function MemberDashboard({
             <OrdersView
               userId={profile.id}
               orders={orders}
+              pilikartOrders={pilikartOrders}
               products={products}
               loading={loading}
               onOrderChanged={loadMemberData}
               onBrowseRewards={() => setActiveTab('rewards')}
+              onReorderPilikart={(order) => {
+                const liveMap = new Map(pilikartProducts.map((p) => [p.id, p]));
+                const lineItems =
+                  Array.isArray(order.cart_items) && order.cart_items.length > 0
+                    ? order.cart_items
+                    : order.product_id
+                      ? [
+                          {
+                            product_id: order.product_id,
+                            name: order.product_name,
+                            price_php: order.unit_price_php,
+                            quantity: order.quantity,
+                            color: order.color,
+                            size: order.size,
+                            image_url: order.product_image ?? null,
+                          },
+                        ]
+                      : [];
+
+                if (lineItems.length > 0) {
+                  try {
+                    const raw = window.localStorage.getItem(PILIKART_CART_STORAGE_KEY);
+                    const parsed = raw ? JSON.parse(raw) : [];
+                    const existing: PilikartCartItem[] = Array.isArray(parsed) ? parsed : [];
+                    const nextCart = [...existing];
+
+                    for (const line of lineItems) {
+                      const productId = String(line.product_id);
+                      const color = line.color?.trim() || null;
+                      const size = line.size?.trim() || null;
+                      const key = `${productId}__${color ?? ''}__${size ?? ''}`;
+                      const live = liveMap.get(productId);
+                      const stock = live ? Math.max(0, live.stock) : 0;
+                      const requestedQty = Math.max(1, Math.floor(Number(line.quantity) || 1));
+                      const idx = nextCart.findIndex((c) => c.key === key);
+
+                      if (idx !== -1) {
+                        const current = nextCart[idx];
+                        const combinedQty =
+                          stock > 0
+                            ? Math.min(stock, Math.max(1, current.quantity + requestedQty))
+                            : Math.max(1, current.quantity);
+                        nextCart[idx] = {
+                          ...current,
+                          name: live?.name ?? line.name,
+                          price_php: live?.price_php ?? line.price_php,
+                          stock,
+                          quantity: combinedQty,
+                          image_url: live?.photo_urls[0] ?? line.image_url ?? current.image_url,
+                          selected: stock > 0,
+                        };
+                      } else {
+                        nextCart.unshift({
+                          key,
+                          product_id: productId,
+                          name: live?.name ?? line.name,
+                          price_php: live?.price_php ?? line.price_php,
+                          stock,
+                          quantity: stock > 0 ? Math.min(requestedQty, stock) : 1,
+                          color,
+                          size,
+                          image_url: live?.photo_urls[0] ?? line.image_url ?? null,
+                          selected: stock > 0,
+                        });
+                      }
+                    }
+
+                    window.localStorage.setItem(PILIKART_CART_STORAGE_KEY, JSON.stringify(nextCart));
+                  } catch {
+                    // Ignore storage quota or sandbox restrictions
+                  }
+                }
+
+                const validLoc = PILIKART_LOCATIONS.find((loc) => loc === order.location);
+                setPilikartSelectedLocation(
+                  validLoc ?? pilikartSelectedLocation ?? PILIKART_LOCATIONS[0],
+                );
+                setPilikartInitialStep('cart');
+                setPilikartCartSyncNonce((n) => n + 1);
+                setPilikartStoreOpen(true);
+              }}
               onOverlayChange={setOrdersOverlayOpen}
             />
           ) : null}
@@ -1314,6 +1498,7 @@ export function MemberDashboard({
               ranks={ranks}
               ledger={ledger}
               coinsLedger={coinsLedger}
+              ticketLedger={ticketLedger}
               leaderboard={leaderboard}
               myRank={myRank}
               loading={loading}
@@ -1329,6 +1514,7 @@ export function MemberDashboard({
               addresses={addresses}
               ledger={ledger}
               coinsLedger={coinsLedger}
+              ticketLedger={ticketLedger}
               loadingLedger={loading}
               onProfileSynced={onProfileChange}
               onProfileUpdated={(updated) => {
@@ -1425,6 +1611,44 @@ export function MemberDashboard({
         onClose={handleCloseVoucherPopup}
       />
 
+      <PilikartLocationModal
+        open={pilikartLocationModalOpen}
+        currentLocation={pilikartSelectedLocation}
+        onSelectLocation={(loc) => {
+          setPilikartSelectedLocation(loc);
+          setPilikartLocationModalOpen(false);
+          setPilikartInitialStep('grid');
+          setPilikartStoreOpen(true);
+        }}
+        onClose={() => setPilikartLocationModalOpen(false)}
+      />
+
+      {pilikartStoreOpen && pilikartSelectedLocation ? (
+        <PilikartStoreView
+          profile={profile}
+          products={pilikartProducts}
+          loading={loading}
+          error={pilikartError}
+          location={pilikartSelectedLocation}
+          initialStep={pilikartInitialStep}
+          cartSyncNonce={pilikartCartSyncNonce}
+          onChangeLocation={() => {
+            setPilikartLocationModalOpen(true);
+          }}
+          onOrderPlaced={loadMemberData}
+          onViewOrders={async () => {
+            setPilikartStoreOpen(false);
+            setPilikartInitialStep('grid');
+            await loadMemberData();
+            setActiveTab('orders');
+          }}
+          onClose={() => {
+            setPilikartStoreOpen(false);
+            setPilikartInitialStep('grid');
+          }}
+        />
+      ) : null}
+
       {!(
         activeTab === 'chat' ||
         activeTab === 'video' ||
@@ -1432,6 +1656,8 @@ export function MemberDashboard({
         videoOverlayOpen ||
         ordersOverlayOpen ||
         addressFormOpen ||
+        pilikartStoreOpen ||
+        pilikartLocationModalOpen ||
         notificationsOpen ||
         Boolean(selectedMemberCard) ||
         Boolean(checkInPopup)

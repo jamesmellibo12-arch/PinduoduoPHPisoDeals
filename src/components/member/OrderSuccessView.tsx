@@ -14,7 +14,7 @@ export interface OrderSuccessData {
   estimatedDelivery?: string | null;
   priceLabel?: string | null;
   origin?: string | null;
-  currencyLabel?: 'Coins' | 'pts';
+  currencyLabel?: 'Ticket' | 'Coins' | 'pts';
   paymentMethod?: string | null;
 }
 
@@ -31,7 +31,10 @@ export function OrderSuccessView({
 }: OrderSuccessViewProps) {
   const deliveryEstimate = order.estimatedDelivery?.trim() || DEFAULT_ESTIMATED_DELIVERY;
   const courierLabel = order.courier?.trim() || DEFAULT_COURIER;
-  const isJnt = courierLabel.toLowerCase().includes('j&t');
+  const isJnt =
+    courierLabel.toLowerCase().includes('j&t') &&
+    !courierLabel.toLowerCase().includes('assigned by seller');
+  const isTicket = order.currencyLabel === 'Ticket';
 
   return (
     <div
@@ -141,7 +144,7 @@ export function OrderSuccessView({
           </div>
         </section>
 
-        {/* Points / Coins & Payment Summary */}
+        {/* Points / Tickets & Payment Summary */}
         <section className="rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] p-4 space-y-2 text-[13px]">
           {order.paymentMethod ? (
             <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold text-[#7A5416]">
@@ -149,17 +152,27 @@ export function OrderSuccessView({
             </div>
           ) : null}
           <div className="flex items-center justify-between gap-2 text-[#5E4E33]">
-            <span>{order.currencyLabel === 'Coins' ? 'Coins Used' : 'Points Deducted'}</span>
+            <span>
+              {isTicket || order.currencyLabel === 'Coins'
+                ? 'Tickets Used'
+                : 'Points Deducted'}
+            </span>
             <span className="font-display text-[16px] font-extrabold text-[#B8142C] tabular-nums">
-              {order.currencyLabel === 'Coins'
-                ? `-${order.totalPoints.toLocaleString()} Coins`
+              {isTicket || order.currencyLabel === 'Coins'
+                ? `-${order.totalPoints.toLocaleString()} ${order.totalPoints === 1 ? 'Ticket' : 'Tickets'}`
                 : `-${order.totalPoints.toLocaleString()} pts`}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-[#E8DAC0] pt-2 text-[#5E4E33]">
-            <span>{order.currencyLabel === 'Coins' ? 'Remaining Coins' : 'Remaining Balance'}</span>
+            <span>
+              {isTicket || order.currencyLabel === 'Coins'
+                ? 'Remaining Tickets'
+                : 'Remaining Balance'}
+            </span>
             <span className="font-display text-[15px] font-bold text-[#1A1615] tabular-nums">
-              {order.remainingBalance.toLocaleString()} {order.currencyLabel ?? 'pts'}
+              {isTicket || order.currencyLabel === 'Coins'
+                ? `${order.remainingBalance.toLocaleString()} ${order.remainingBalance === 1 ? 'Ticket' : 'Tickets'}`
+                : `${order.remainingBalance.toLocaleString()} ${order.currencyLabel ?? 'pts'}`}
             </span>
           </div>
         </section>

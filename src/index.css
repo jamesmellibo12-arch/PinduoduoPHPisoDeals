@@ -479,7 +479,30 @@
   animation: checkin-gift-glow 2s ease-in-out infinite;
 }
 
+@keyframes skeleton-ivory-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-ivory {
+  background-color: #f6efe4;
+  background-image: linear-gradient(
+    90deg,
+    #f6efe4 0%,
+    #fff9f0 48%,
+    #f0e4d2 62%,
+    #f6efe4 100%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-ivory-shimmer 1.45s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-ivory,
   .animate-fade-up,
   .sparkle-bokeh,
   .splash-logo-pop,

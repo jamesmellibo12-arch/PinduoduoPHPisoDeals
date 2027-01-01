@@ -6,6 +6,7 @@ import { EmptyState } from '../EmptyState';
 import { LeadershipBadge } from '../LeadershipBadge';
 import { ProfileIdentityEditor } from '../ProfileIdentityEditor';
 import { StatusNotice } from '../StatusNotice';
+import { TicketBadge } from '../TicketBadge';
 import { SearchableSelect } from './SearchableSelect';
 import {
   resolveDisplayNameWithLeadership,
@@ -24,11 +25,12 @@ import {
   fetchFreshProfileRow,
   saveShippingAddress,
 } from '../../services/memberService';
-import { CoinsHistoryList } from './CoinsHistoryList';
+import { TicketHistoryList } from './TicketHistoryList';
 import {
   type CoinsLedgerRow,
   type PointsLedgerRow,
   type ShippingAddress,
+  type TicketLedgerRow,
   type UserProfile,
 } from '../../types/domain';
 import { formatBirthdayDisplay } from '../../utils/formatBirthday';
@@ -38,6 +40,7 @@ interface MemberProfileViewProps {
   addresses: ShippingAddress[];
   ledger?: PointsLedgerRow[];
   coinsLedger?: CoinsLedgerRow[];
+  ticketLedger?: TicketLedgerRow[];
   loadingLedger?: boolean;
   onProfileSynced: (profile: UserProfile) => void;
   onProfileUpdated: (profile: UserProfile) => void;
@@ -64,7 +67,7 @@ export function MemberProfileView({
   profile,
   addresses,
   ledger = [],
-  coinsLedger = [],
+  ticketLedger = [],
   loadingLedger = false,
   onProfileSynced,
   onProfileUpdated,
@@ -79,7 +82,7 @@ export function MemberProfileView({
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
-  const [walletTab, setWalletTab] = useState<'points' | 'coins'>('points');
+  const [walletTab, setWalletTab] = useState<'points' | 'tickets'>('points');
 
   useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false));
 
@@ -277,7 +280,7 @@ export function MemberProfileView({
         ) : null}
       </div>
 
-      {/* Separate Points & Coins Wallets */}
+      {/* Separate Points & Tickets Wallets */}
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl border border-[#E9D3A1] bg-gradient-to-br from-[#A61127] to-[#7A0918] p-3.5 text-white shadow-sm">
           <p className="text-[10px] font-bold uppercase tracking-wider text-[#F2D58A]">
@@ -289,18 +292,10 @@ export function MemberProfileView({
           <p className="mt-1 text-[10px] text-[#FFF5E4]/80">For Rewards items</p>
         </div>
 
-        <div className="rounded-2xl border border-[#E6C782] bg-gradient-to-br from-[#FFF9E8] to-[#F7E5B4] p-3.5 text-[#5E3E06] shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#8E6514]">
-            Coins Balance
-          </p>
-          <p className="mt-1 font-display text-[22px] font-bold leading-none tabular-nums text-[#7A4D05]">
-            {Number(profile?.coins_balance ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 text-[10px] text-[#7A5416]/90">₱40 Piso Deals (40 Coins)</p>
-        </div>
+        <TicketBadge count={Number(profile?.ticket_balance ?? 0)} />
       </div>
 
-      {/* Compact Wallet History (Points History & Coins History) */}
+      {/* Compact Wallet History (Points History & Ticket History) */}
       <section className="overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold">
         <div className="flex flex-col gap-2.5 border-b border-[#EFE6DC] px-4 py-3">
           <h3 className="font-display text-[14px] font-bold text-[#1A1615]">Wallet History</h3>
@@ -325,15 +320,15 @@ export function MemberProfileView({
             <button
               type="button"
               role="tab"
-              aria-selected={walletTab === 'coins'}
-              onClick={() => setWalletTab('coins')}
+              aria-selected={walletTab === 'tickets'}
+              onClick={() => setWalletTab('tickets')}
               className={`min-h-[36px] rounded-lg px-2 text-[12px] font-semibold transition-colors cursor-pointer ${
-                walletTab === 'coins'
+                walletTab === 'tickets'
                   ? 'bg-[#B8142C] text-white'
                   : 'text-[#5E5552] hover:bg-white hover:text-[#1A1615]'
               }`}
             >
-              Coins History
+              Ticket History
             </button>
           </div>
         </div>
@@ -386,7 +381,7 @@ export function MemberProfileView({
               </div>
             )
           ) : (
-            <CoinsHistoryList rows={coinsLedger} loading={loadingLedger} compact />
+            <TicketHistoryList rows={ticketLedger} loading={loadingLedger} compact />
           )}
         </div>
       </section>
@@ -444,7 +439,7 @@ export function MemberProfileView({
           <EmptyState
             icon={<MapPin className="h-5 w-5" aria-hidden="true" />}
             title="No shipping addresses saved"
-            description="Add your delivery address so you can redeem Piso Deals, Freebies, and Rewards."
+            description="Add your delivery address so you can redeem Promo, Freebies, and Rewards."
             compact
           />
         ) : (

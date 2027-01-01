@@ -17,8 +17,10 @@ import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { fetchApprovedProductReviews } from '../../services/memberService';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import {
+  isPromoCategory,
   MAX_PRODUCT_IMAGES,
-  PISO_DEAL_COINS_COST,
+  PROMO_PESO_PRICE,
+  PROMO_TICKET_COST,
   type ProductReview,
   type ProductVariant,
   type ProductWithDetails,
@@ -26,6 +28,7 @@ import {
   type UserProfile,
 } from '../../types/domain';
 import { StarRatingDisplay } from '../StarRatingDisplay';
+import { formatTicketCount } from '../TicketBadge';
 import {
   createInitialCheckoutDraft,
   RewardCheckoutView,
@@ -163,14 +166,14 @@ export function ProductDetailView({
   const chosenVariantLabel = chosenVariant?.label?.trim() || 'Default';
   const coverImage = orderedImages[0]?.image_url ?? null;
   const categoryMeta = getCategoryFulfillmentMeta(product?.category);
-  const isPisoDeal = product?.category === 'piso_deal';
+  const isPromo = isPromoCategory(product?.category);
 
-  const coinsBalance =
-    typeof profile?.coins_balance === 'number' && Number.isFinite(profile.coins_balance)
-      ? profile.coins_balance
+  const ticketBalance =
+    typeof profile?.ticket_balance === 'number' && Number.isFinite(profile.ticket_balance)
+      ? Math.max(0, Math.floor(profile.ticket_balance))
       : 0;
   // Base points price on chosen variant override if set, otherwise product main price.
-  // Piso Deals require 40 saved Coins (separate from Points) + ₱40 Cash on Delivery.
+  // Promo items unlock with 1 Ticket (ticket_balance >= 1) + ₱45 COD with Seller-assigned courier.
   const basePointsPrice =
     typeof product?.points_price === 'number' && Number.isFinite(product.points_price)
       ? product.points_price
@@ -180,17 +183,17 @@ export function ProductDetailView({
     Number.isFinite(chosenVariant.points_price_override)
       ? chosenVariant.points_price_override
       : basePointsPrice;
-  const requiredCoins = PISO_DEAL_COINS_COST;
+  const requiredTickets = PROMO_TICKET_COST;
   const mainStock =
     typeof product?.stock === 'number' && Number.isFinite(product.stock) ? product.stock : 0;
 
   const isUnavailable = !product?.is_available || Boolean(product?.is_archived);
   const isSoldOut = mainStock <= 0;
-  const canAfford = isPisoDeal
-    ? coinsBalance >= requiredCoins
+  const canAfford = isPromo
+    ? ticketBalance >= requiredTickets
     : safeAvailablePoints >= requiredPoints;
-  const shortfall = isPisoDeal
-    ? Math.max(0, requiredCoins - coinsBalance)
+  const shortfall = isPromo
+    ? Math.max(0, requiredTickets - ticketBalance)
     : Math.max(0, requiredPoints - safeAvailablePoints);
 
   const redeemDisabled = isUnavailable || isSoldOut || !canAfford;
@@ -198,10 +201,10 @@ export function ProductDetailView({
     ? 'Unavailable'
     : isSoldOut
       ? 'Sold Out'
-      : isPisoDeal
+      : isPromo
         ? canAfford
-          ? 'Redeem (COD)'
-          : `Need ${requiredCoins} Coins`
+          ? `Redeem (₱${PROMO_PESO_PRICE})`
+          : `Need ${requiredTickets} Ticket`
         : 'Redeem';
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -284,8 +287,8 @@ export function ProductDetailView({
         </p>
 
         <div className="rounded-full border border-[#F5D487]/50 bg-black/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFF5E4] tabular-nums whitespace-nowrap">
-          {isPisoDeal
-            ? `${coinsBalance.toLocaleString()} coins`
+          {isPromo
+            ? formatTicketCount(ticketBalance)
             : `${safeAvailablePoints.toLocaleString()} pts`}
         </div>
       </header>
@@ -392,7 +395,7 @@ export function ProductDetailView({
         <div className="bg-gradient-to-r from-[#8F0E21] via-[#B8142C] to-[#9B1126] px-4 py-3.5 text-white flex items-center justify-between gap-2">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-widest text-[#F5D487]">
-              {categoryMeta.isPesoPrice ? 'Piso Deal Price' : 'Redemption Price'}
+              {isPromo ? 'Promo Price' : 'Redemption Price'}
             </p>
             <p className="font-display text-[26px] font-extrabold leading-none tabular-nums">
               {categoryMeta.formatPrice(requiredPoints)}
@@ -473,7 +476,11 @@ export function ProductDetailView({
               </div>
               <p className="inline-flex items-center gap-1.5 font-medium">
                 <Clock className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
-                <span>{categoryMeta.estimatedDelivery} · J&amp;T Express</span>
+                <span>
+                  {isPromo
+                    ? `${categoryMeta.estimatedDelivery} · J&T Express / Flash Express • Assigned by Seller`
+                    : `${categoryMeta.estimatedDelivery} · J&T Express`}
+                </span>
               </p>
             </div>
           </section>
@@ -633,14 +640,14 @@ export function ProductDetailView({
             </div>
             {!isUnavailable && !isSoldOut && !canAfford ? (
               <p className="mt-0.5 text-[11px] font-semibold text-[#B8142C] leading-tight">
-                {isPisoDeal
-                  ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+                {isPromo
+                  ? `Need 1 Ticket • Balance: ${formatTicketCount(ticketBalance)}`
                   : `Insufficient points — need ${shortfall.toLocaleString()} more pts`}
               </p>
             ) : (
               <p className="mt-0.5 text-[11px] text-[#7A6F6B] leading-tight tabular-nums">
-                {isPisoDeal
-                  ? `Coins: ${coinsBalance.toLocaleString()} · ₱40 COD (40 Coins)`
+                {isPromo
+                  ? `${formatTicketCount(ticketBalance)} · Free Delivery`
                   : `Balance: ${safeAvailablePoints.toLocaleString()} pts`}
               </p>
             )}

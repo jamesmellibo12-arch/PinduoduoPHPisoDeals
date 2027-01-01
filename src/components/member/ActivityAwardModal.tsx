@@ -10,20 +10,20 @@ interface ActivityAwardModalProps {
 
 interface ExtractedAward {
   amount: number;
-  currency: 'Points' | 'Coins';
+  currency: 'Points' | 'Tickets';
 }
 
 function extractAward(notification: NotificationItem): ExtractedAward | null {
   const combined = `${notification.title} ${notification.body}`;
-  const coinPlus = combined.match(/\+\s*(\d{1,7})\s*coins?\b/i);
+  const coinPlus = combined.match(/\+\s*(\d{1,7})\s*(?:coins?|tickets?)\b/i);
   if (coinPlus?.[1]) {
     const val = Number(coinPlus[1]);
-    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Coins' };
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Tickets' };
   }
-  const coinWorded = combined.match(/\b(\d{1,7})\s*coins?\b/i);
+  const coinWorded = combined.match(/\b(\d{1,7})\s*(?:coins?|tickets?)\b/i);
   if (coinWorded?.[1]) {
     const val = Number(coinWorded[1]);
-    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Coins' };
+    if (Number.isFinite(val) && val > 0) return { amount: val, currency: 'Tickets' };
   }
   const plusMatch = combined.match(/\+\s*(\d{1,7})\s*(?:pts?|points?)\b/i);
   if (plusMatch?.[1]) {
@@ -94,7 +94,7 @@ export function ActivityAwardModal({
 
           <p className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE59B]/50 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFE59B]">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span>{award?.currency === 'Coins' ? 'Coins Received' : 'Reward Received'}</span>
+            <span>{award?.currency === 'Tickets' ? 'Tickets Received' : 'Reward Received'}</span>
           </p>
 
           {award !== null ? (

@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Store,
   Tag,
   Ticket,
   User,
@@ -43,6 +44,7 @@ import {
   AdminOverviewView,
   type AdminSection,
 } from '../components/admin/AdminOverviewView';
+import { AdminPilikartView } from '../components/admin/AdminPilikartView';
 import { AdminProductsView } from '../components/admin/AdminProductsView';
 import { AdminReferralsView } from '../components/admin/AdminReferralsView';
 import { AdminReviewsView } from '../components/admin/AdminReviewsView';
@@ -71,7 +73,8 @@ import {
   type AdminDashboardBundle,
   fetchAdminDashboardBundle,
 } from '../services/adminService';
-import { type AppRoute, type UserProfile } from '../types/domain';
+import { adminFetchPilikartOrders } from '../services/pilikartService';
+import { type AppRoute, type PilikartOrder, type UserProfile } from '../types/domain';
 
 interface AdminDashboardProps {
   profile: UserProfile;
@@ -90,6 +93,7 @@ const ADMIN_NAV_ITEMS: Array<{
   { id: 'members', label: 'Members', icon: Users },
   { id: 'referrals', label: 'Referrals', icon: UserPlus },
   { id: 'products', label: 'Products & Stock', icon: Tag },
+  { id: 'pilikart', label: 'Pilikart Store', icon: Store },
   { id: 'orders', label: 'Orders', icon: Package },
   { id: 'reviews', label: 'Buyer Reviews', icon: Star },
   { id: 'activities', label: 'Activities', icon: CheckCircle2 },
@@ -126,7 +130,7 @@ const ADMIN_HEADER_COPY: Record<
   members: {
     eyebrow: 'MEMBER DIRECTORY',
     title: 'Members',
-    subtitle: 'Search profiles, adjust points or coins with audit reasons, and review account status.',
+    subtitle: 'Search profiles, adjust points or tickets with audit reasons, and review account status.',
   },
   referrals: {
     eyebrow: 'REFERRAL REVIEWS',
@@ -137,6 +141,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'CATALOG & INVENTORY',
     title: 'Products & Stock',
     subtitle: 'Add, edit, or archive rewards, variants, pricing, and low-stock levels.',
+  },
+  pilikart: {
+    eyebrow: 'PHYSICAL SHOP',
+    title: 'Pilikart Store',
+    subtitle: 'Manage Pilikart Express Peso items (up to 5 WebP photos) and local delivery orders.',
   },
   orders: {
     eyebrow: 'FULFILLMENT QUEUE',
@@ -166,7 +175,7 @@ const ADMIN_HEADER_COPY: Record<
   welcome_voucher: {
     eyebrow: 'NEW MEMBER BONUS',
     title: 'Welcome Voucher',
-    subtitle: 'Edit the one-time Welcome Bonus Points & Coins voucher shown to unclaimed members.',
+    subtitle: 'Edit the one-time Welcome Bonus Points & Tickets voucher shown to unclaimed members.',
   },
   maintenance: {
     eyebrow: 'STORE AVAILABILITY',
@@ -246,6 +255,7 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [bundle, setBundle] = useState<AdminDashboardBundle | null>(null);
+  const [pilikartOrders, setPilikartOrders] = useState<PilikartOrder[]>([]);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<SupabaseConnectionStatus | null>(null);
 
@@ -257,7 +267,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchAdminDashboardBundle();
+      const [res, pkRes] = await Promise.all([
+        fetchAdminDashboardBundle(),
+        adminFetchPilikartOrders(),
+      ]);
       if (res.status === 'success' && res.data) {
         setBundle(res.data);
         const ownFreshRow = res.data.profiles.find((p) => p.id === profile.id);
@@ -266,10 +279,14 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
             ...ownFreshRow,
             available_points: Number(ownFreshRow.available_points ?? 0),
             coins_balance: Number(ownFreshRow.coins_balance ?? 0),
+            ticket_balance: Number(ownFreshRow.ticket_balance ?? 0),
             lifetime_points: Number(ownFreshRow.lifetime_points ?? 0),
             redeemed_points: Number(ownFreshRow.redeemed_points ?? 0),
           });
         }
+      }
+      if (pkRes.status === 'success') {
+        setPilikartOrders(pkRes.data ?? []);
       }
     } finally {
       setLoading(false);
@@ -519,8 +536,17 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
             />
           ) : null}
 
+          {section === 'pilikart' ? (
+            <AdminPilikartView adminId={profile.id} />
+          ) : null}
+
           {section === 'orders' ? (
-            <AdminOrdersView orders={bundle?.orders ?? []} onChanged={loadData} />
+            <AdminOrdersView
+              orders={bundle?.orders ?? []}
+              pilikartOrders={pilikartOrders}
+              products={bundle?.products ?? []}
+              onChanged={loadData}
+            />
           ) : null}
 
           {section === 'reviews' ? (

@@ -7,6 +7,7 @@ export type AdminSection =
   | 'members'
   | 'referrals'
   | 'products'
+  | 'pilikart'
   | 'orders'
   | 'reviews'
   | 'activities'
@@ -164,6 +165,7 @@ export function AdminOverviewView({ stats, loading, onJump }: AdminOverviewViewP
           {(
             [
               { id: 'products', label: 'Products & Stock' },
+              { id: 'pilikart', label: 'Pilikart Store' },
               { id: 'orders', label: 'Orders & Refunds' },
               { id: 'reviews', label: 'Buyer Reviews' },
               { id: 'members', label: 'Members Wallet' },

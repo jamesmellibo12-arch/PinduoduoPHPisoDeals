@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ExternalLink, Headset, Send } from 'lucide-react';
 import {
-  PISO_DEAL_ESTIMATED_DELIVERY,
-  PISO_DEAL_ORIGIN,
-  PISO_DEAL_PRICE_LABEL,
+  PROMO_ESTIMATED_DELIVERY,
+  PROMO_ORIGIN,
+  PROMO_PRICE_LABEL,
   REWARD_ESTIMATED_DELIVERY,
   REWARD_ORIGIN,
 } from '../../config/categoryMeta';
@@ -58,9 +58,10 @@ export interface CustomerServiceContext {
 }
 
 const QUICK_TOPICS = [
-  'My Points & Coins',
+  'My Points & Tickets',
   'Top 5 Leaderboard',
-  'Piso Deals (₱40)',
+  'Promo (₱45)',
+  'Pilikart Store',
   'Rewards (100 pts)',
   'Daily Check-In',
   'Welcome Voucher',
@@ -71,7 +72,8 @@ const QUICK_TOPICS = [
 ];
 
 const GUEST_QUICK_TOPICS = [
-  'Piso Deals (₱40)',
+  'Promo (₱45)',
+  'Pilikart Store',
   'Rewards (100 pts)',
   'Daily Check-In',
   'Welcome Voucher',
@@ -410,16 +412,39 @@ function isLeadershipQuery(q: string): boolean {
   );
 }
 
-function isPisoDealQuery(q: string): boolean {
+function isPromoQuery(q: string): boolean {
   return (
-    q.includes('piso') ||
-    q.includes('40') ||
-    q.includes('₱40') ||
+    q.includes('promo') ||
+    q.includes('ticket') ||
+    q.includes('45') ||
+    q.includes('₱45') ||
     q.includes('peso') ||
     q.includes('manila') ||
     q.includes('5-7') ||
     q.includes('5–7') ||
     q.includes('flash express')
+  );
+}
+
+function isPilikartQuery(q: string): boolean {
+  return (
+    q.includes('pilikart') ||
+    q.includes('piligayon') ||
+    q.includes('balubal') ||
+    q.includes('kibaga') ||
+    q.includes('gcash') ||
+    q.includes('local delivery') ||
+    q.includes('local store') ||
+    q.includes('near delivery') ||
+    q.includes('nearby') ||
+    q.includes('same day') ||
+    q.includes('same-day') ||
+    q.includes('today - tomorrow') ||
+    q.includes('today-tomorrow') ||
+    q.includes('physical store') ||
+    q.includes('physical shop') ||
+    q.includes('malapit') ||
+    q.includes('duol')
   );
 }
 
@@ -439,15 +464,16 @@ function isGiftCodeQuery(q: string): boolean {
   return (
     q.includes('gift code') ||
     q.includes('giftcode') ||
-    q.includes('promo') ||
+    q.includes('promo code') ||
+    q.includes('promocode') ||
     q.includes('coupon') ||
     q.includes('code')
   );
 }
 
-function getLiveCoins(profile: UserProfile): number {
-  const n = Number(profile?.coins_balance ?? 0);
-  return Number.isFinite(n) ? n : 0;
+function getLiveTickets(profile: UserProfile): number {
+  const n = Number(profile?.ticket_balance ?? 0);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
 }
 
 function getLivePoints(profile: UserProfile): number {
@@ -489,47 +515,70 @@ function buildLeadershipReply(
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies gipangulohan sa atoang opisyal nga mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nSila ang matinud-anon nga nagdumala sa atoang komunidad aron magpadayon ang tinuod nga Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, ug Rewards para sa tanan. Panalanginan ka sa Ginoo!`,
+      text: `Maayong adlaw${hi} ug God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH gipangulohan sa atoang opisyal nga mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nSila ang matinud-anon nga nagdumala sa atoang komunidad aron magpadayon ang tinuod nga Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Freebies, Rewards (100 pts), ug Pilikart Store para sa tanan. Panalanginan ka sa Ginoo!`,
     };
   }
 
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH – Piso Deals & Freebies ay pinamumunuan ng ating opisyal na mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nTapat silang nangangalaga sa ating komunidad para maghatid ng Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, at Rewards para sa lahat. God bless!`,
+      text: `Magandang araw${hi} at God bless! Ako si Samantha. 🙏\n\nAng PINDUODUO PH ay pinamumunuan ng ating opisyal na mga founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nTapat silang nangangalaga sa ating komunidad para maghatid ng Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Freebies, Rewards (100 pts), at Pilikart Store para sa lahat. God bless!`,
     };
   }
 
   return {
-    text: `God bless you${hi}! This is Samantha. 🙏\n\nPINDUODUO PH – Piso Deals & Freebies is faithfully led by our official founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nThey lead our community so everyone can enjoy genuine Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Freebies, and Rewards with honest service.`,
+    text: `God bless you${hi}! This is Samantha. 🙏\n\nPINDUODUO PH is faithfully led by our official founders:\n• Hwang Ji-hoon — Founder & CEO\n• James Mellibo — Founder & Managing Director\n\nThey lead our community so everyone can enjoy genuine Promo items (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Freebies, Rewards (100 pts), and Pilikart Store with honest service.`,
   };
 }
 
-function buildPisoDealsReply(
+function buildPromoReply(
   lang: ReplyLanguage,
   displayName?: string,
   ctx?: CustomerServiceContext,
 ): { text: string; showMessengerCta?: boolean } {
   const hi = displayName ? `, ${displayName}` : '';
-  const coinsLine = ctx
+  const tickets = ctx ? getLiveTickets(ctx.profile) : 0;
+  const ticketLabel = tickets === 1 ? 'Ticket' : 'Tickets';
+  const ticketsLine = ctx
     ? lang === 'bis'
-      ? `\n\nImong live Coins balance karon: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+      ? `\n\nImong live Tickets balance karon: ${tickets.toLocaleString()} ${ticketLabel}.`
       : lang === 'tl'
-        ? `\n\nLive Coins balance mo ngayon: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
-        : `\n\nYour live Coins balance right now: ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+        ? `\n\nLive Tickets balance mo ngayon: ${tickets.toLocaleString()} ${ticketLabel}.`
+        : `\n\nYour live Tickets balance right now: ${tickets.toLocaleString()} ${ticketLabel}.`
     : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! Nia ang honest details sa atoang Piso Deals: 🛍️\n• Kinahanglan nga Coins: 40 Coins (separate gikan sa imong Points balance)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD bayaran sa rider\n• Courier: J&T Express or Flash Express\n• Gikan sa: ${PISO_DEAL_ORIGIN}\n• Estimated delivery: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nAblihi lang ang Rewards tab → pilia ang "Piso Deals", pilia ang Color/Size, ug tap Proceed!${coinsLine} 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Nia ang klaro nga details sa atoang Promo category ug Tickets: 🎟️\n• Presyo: ${PROMO_PRICE_LABEL} lang uban ang Free Delivery\n• Ticket unlock: Ang paghupot og 1 Ticket maka-unlock sa tanang Promo items (1 Ticket ang ma-deduct pagka-place sa order)\n• Unsaon pagkuha og Tickets: Makuha ang Tickets gikan sa Photo & Video Tasks nga i-review ug ipadala sa atoang Admin\n• Courier: J&T Express o Flash Express (ang Seller ang mo-assign — dili mopili ang member sa checkout)\n• Gikan sa: ${PROMO_ORIGIN}\n• Estimated delivery: ${PROMO_ESTIMATED_DELIVERY}\n\nAblihi lang ang Rewards tab → pilia ang "Promo", pilia ang Color/Size, ug tap Proceed!${ticketsLine} 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Narito ang malinaw na details ng ating Piso Deals: 🛍️\n• Kailangang Coins: 40 Coins (hiwalay sa iyong Points balance)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD babayaran sa rider\n• Courier: J&T Express or Flash Express\n• Pinagmulan: ${PISO_DEAL_ORIGIN}\n• Tinatayang pagdating: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nBuksan ang Rewards tab → piliin ang "Piso Deals", at tap Proceed!${coinsLine} 🙏`,
+      text: `Magandang araw${hi} at God bless! Narito ang malinaw na details ng ating Promo category at Tickets: 🎟️\n• Presyo: ${PROMO_PRICE_LABEL} lang na may Free Delivery\n• Ticket unlock: Ang pagkakaroon ng 1 Ticket ay nag-u-unlock ng lahat ng Promo items (1 Ticket ang ibinabawas pagka-place ng order)\n• Paano kumita ng Tickets: Makakakuha ng Tickets mula sa Photo & Video Tasks na ire-review at ipapadala ng ating Admin\n• Courier: J&T Express o Flash Express (ang Seller ang mag-a-assign — hindi pumipili ang member sa checkout)\n• Pinagmulan: ${PROMO_ORIGIN}\n• Tinatayang pagdating: ${PROMO_ESTIMATED_DELIVERY}\n\nBuksan ang Rewards tab → piliin ang "Promo", at tap Proceed!${ticketsLine} 🙏`,
     };
   }
   return {
-    text: `God bless you${hi}! Here's the clear breakdown for Piso Deals: 🛍️\n• Required Coins: 40 Coins (deducted strictly from your Coins wallet, separate from Points)\n• Cash on Delivery: ${PISO_DEAL_PRICE_LABEL} COD payable to the rider\n• Couriers: J&T Express or Flash Express\n• Origin: ${PISO_DEAL_ORIGIN}\n• Estimated delivery: ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nOpen the Rewards tab → select "Piso Deals", choose your Color/Size, and tap Proceed!${coinsLine} 🙏`,
+    text: `God bless you${hi}! Here's the clear breakdown for our Promo category and Tickets: 🎟️\n• Price: ${PROMO_PRICE_LABEL} with Free Delivery\n• Ticket requirement: Holding 1 Ticket unlocks all Promo items (1 Ticket is deducted when you place an order)\n• How to earn Tickets: Tickets are earned from Photo & Video Tasks reviewed and sent by our Admin\n• Courier: J&T Express or Flash Express (assigned by the Seller — members do not pick the courier at checkout)\n• Origin: ${PROMO_ORIGIN}\n• Estimated delivery: ${PROMO_ESTIMATED_DELIVERY}\n\nOpen the Rewards tab → select "Promo", choose your Color/Size, and tap Proceed!${ticketsLine} 🙏`,
+  };
+}
+
+function buildPilikartReply(
+  lang: ReplyLanguage,
+  displayName?: string,
+): { text: string; showMessengerCta?: boolean } {
+  const hi = displayName ? `, ${displayName}` : '';
+
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${hi} ug God bless! Nalipay kaayo ko nga mo-share bahin sa Pilikart Store! 🛒\n\n• Ang Pilikart Store usa ka separate nga physical store card nga makita diretso ubos sa Daily Check-In sa Home tab\n• Dili na kinahanglan og Points ug dili pud kinahanglan og Tickets!\n• Delivery: Pilikart Express — Free Delivery uban ang Today - Tomorrow estimated arrival\n• Available nga mga lugar lamang: Piligayon, Balubal, ug Kibaga\n• Payment options: GCash ug Cash on Delivery (COD)\n\nI-tap lang ang Pilikart Store card sa Home aron makapalit dayon! Panalanginan ka sa Ginoo! 🙏`,
+    };
+  }
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${hi} at God bless! Masaya akong ibahagi ang tungkol sa Pilikart Store! 🛒\n\n• Ang Pilikart Store ay isang hiwalay na physical store card na nasa ilalim mismo ng Daily Check-In sa Home tab\n• Walang Points at walang Tickets na kailangan!\n• Delivery: Pilikart Express — Free Delivery na may Today - Tomorrow estimated arrival\n• Eksklusibo lang para sa: Piligayon, Balubal, at Kibaga\n• Payment options: GCash at Cash on Delivery (COD)\n\nI-tap lang ang Pilikart Store card sa Home para mag-order agad! God bless! 🙏`,
+    };
+  }
+  return {
+    text: `God bless you${hi}! I'd be happy to tell you about Pilikart Store! 🛒\n\n• Pilikart Store is a separate physical store card right below Daily Check-In on your Home tab\n• No Points and no Tickets required!\n• Delivery: Pilikart Express offers Free Delivery with Today - Tomorrow estimated arrival\n• Service areas exclusively: Piligayon, Balubal, and Kibaga\n• Accepted payments: GCash and Cash on Delivery (COD)\n\nJust tap the Pilikart Store card on Home to browse and order locally! 🙏`,
   };
 }
 
@@ -539,12 +588,14 @@ function buildRewardsOverviewReply(
   ctx?: CustomerServiceContext,
 ): { text: string; showMessengerCta?: boolean } {
   const hi = displayName ? `, ${displayName}` : '';
+  const tickets = ctx ? getLiveTickets(ctx.profile) : 0;
+  const ticketLabel = tickets === 1 ? 'Ticket' : 'Tickets';
   const balLine = ctx
     ? lang === 'bis'
-      ? `\n\nImong live wallets karon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
+      ? `\n\nImong live wallets karon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Tickets Balance: ${tickets.toLocaleString()} ${ticketLabel}`
       : lang === 'tl'
-        ? `\n\nLive wallets mo ngayon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
-        : `\n\nYour live wallets right now:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Coins Balance: ${getLiveCoins(ctx.profile).toLocaleString()} Coins`
+        ? `\n\nLive wallets mo ngayon:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Tickets Balance: ${tickets.toLocaleString()} ${ticketLabel}`
+        : `\n\nYour live wallets right now:\n• Available Points: ${getLivePoints(ctx.profile).toLocaleString()} pts\n• Tickets Balance: ${tickets.toLocaleString()} ${ticketLabel}`
     : '';
   const addrLine = ctx
     ? ctx.savedAddressesCount > 0
@@ -558,16 +609,16 @@ function buildRewardsOverviewReply(
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! Nia ang kalainan sa atoang duha ka wallets ug items: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, pilia ang Color/Size sa confirmation sheet, ug tap Proceed.${balLine}${addrLine} 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Nia ang kalainan sa atoang mga items ug wallets: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Promo: ${PROMO_PRICE_LABEL} + Free Delivery · 1 Ticket ang ma-deduct (makuha sa Photo & Video Tasks gikan sa Admin) · J&T Express o Flash Express (assigned by Seller) · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY}\n• Pilikart Store: Separate physical store ubos sa Daily Check-In (no Points/Tickets needed) · Pilikart Express Free Delivery Today - Tomorrow para sa Piligayon, Balubal, ug Kibaga · GCash & COD\n\nI-tap lang ang item, pilia ang Color/Size sa confirmation sheet, ug tap Proceed.${balLine}${addrLine} 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Narito ang malinaw na pagkakaiba ng ating items: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nI-tap lang ang item, piliin ang Color/Size, at tap Proceed.${balLine}${addrLine} 🙏`,
+      text: `Magandang araw${hi} at God bless! Narito ang malinaw na pagkakaiba ng ating items: 🎁\n• Rewards: 100 pts (Points balance) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Promo: ${PROMO_PRICE_LABEL} + Free Delivery · 1 Ticket ang ibinabawas (mula sa Photo & Video Tasks na ipinadala ng Admin) · J&T Express o Flash Express (assigned by Seller) · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY}\n• Pilikart Store: Hiwalay na physical store sa ilalim ng Daily Check-In (walang Points/Tickets na kailangan) · Pilikart Express Free Delivery Today - Tomorrow para sa Piligayon, Balubal, at Kibaga · GCash & COD\n\nI-tap lang ang item, piliin ang Color/Size, at tap Proceed.${balLine}${addrLine} 🙏`,
     };
   }
   return {
-    text: `God bless you${hi}! Here's how our two wallets and catalog work: 🎁\n• Rewards: 100 pts (from your Points wallet) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Piso Deals: 40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T Express / Flash Express · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY}\n\nTap any item, confirm your Color/Size, and tap Proceed to complete checkout.${balLine}${addrLine} 🙏`,
+    text: `God bless you${hi}! Here's how our catalog and wallets work: 🎁\n• Rewards: 100 pts (from your Points wallet) · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY}\n• Promo: ${PROMO_PRICE_LABEL} with Free Delivery · holding 1 Ticket unlocks all Promo items (1 Ticket deducted on order, earned from Photo & Video Tasks reviewed & sent by Admin) · J&T Express or Flash Express (assigned by Seller) · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY}\n• Pilikart Store: Separate physical store below Daily Check-In (no Points/Tickets needed) · Pilikart Express Free Delivery Today - Tomorrow for Piligayon, Balubal, and Kibaga · GCash & COD\n\nTap any item, confirm your Color/Size, and tap Proceed to complete checkout.${balLine}${addrLine} 🙏`,
   };
 }
 
@@ -580,29 +631,29 @@ function buildWelcomeVoucherReply(
   const statusLine = ctx
     ? ctx.profile.welcome_voucher_claimed
       ? lang === 'bis'
-        ? '\n\nNakita nako nga na-claim na nimo ang imong one-time Welcome Voucher. Enjoy sa imong live Points ug Coins! 😊'
+        ? '\n\nNakita nako nga na-claim na nimo ang imong one-time Welcome Voucher. Enjoy sa imong live Points balance! 😊'
         : lang === 'tl'
-          ? '\n\nNakita ko na na-claim mo na ang iyong one-time Welcome Voucher. Enjoy sa iyong live Points at Coins! 😊'
-          : "\n\nI can see you've already claimed your one-time Welcome Voucher! Your bonus is already inside your live Points & Coins balances."
+          ? '\n\nNakita ko na na-claim mo na ang iyong one-time Welcome Voucher. Enjoy sa iyong live Points balance! 😊'
+          : "\n\nI can see you've already claimed your one-time Welcome Voucher! Your bonus is already inside your live Points balance."
       : lang === 'bis'
-        ? '\n\nKung visible pa ang Welcome Voucher card ubos sa Daily Check-In sa Home tab, i-tap lang ang "Claim Voucher" aron madugangan dayon ang imong Points ug Coins!'
+        ? '\n\nKung visible pa ang Welcome Voucher card ubos sa Daily Check-In sa Home tab, i-tap lang ang "Claim Voucher" aron madugangan dayon ang imong live Points!'
         : lang === 'tl'
-          ? '\n\nKung nakikita mo pa ang Welcome Voucher card sa ilalim ng Daily Check-In sa Home tab, i-tap ang "Claim Voucher" para agad madagdagan ang iyong Points at Coins!'
-          : '\n\nIf the Welcome Voucher ticket is showing below Daily Check-In on your Home tab, just tap "Claim Voucher" to credit both Points and Coins straight to your live wallet!'
+          ? '\n\nKung nakikita mo pa ang Welcome Voucher card sa ilalim ng Daily Check-In sa Home tab, i-tap ang "Claim Voucher" para agad madagdagan ang iyong live Points!'
+          : '\n\nIf the Welcome Voucher ticket is showing below Daily Check-In on your Home tab, just tap "Claim Voucher" to credit your bonus straight to your live Points wallet!'
     : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! Ang Welcome Voucher kay usa ka one-time blessing gift para sa bag-ong members—mohatag kini og bonus Points ug Coins nga diretso mosulod sa imong live balances. Once ma-claim na nimo, permanente na kini mawala sa Home screen.${statusLine} 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Ang Welcome Voucher kay usa ka one-time blessing gift para sa bag-ong members—mohatag kini og bonus Points nga diretso mosulod sa imong live balance. Once ma-claim na nimo, permanente na kini mawala sa Home screen.${statusLine} 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Ang Welcome Voucher ay one-time gift para sa bagong members na direktang nagdadagdag ng bonus Points at Coins sa iyong live balances. Kapag na-claim na, permanente itong mawawala sa Home screen.${statusLine} 🙏`,
+      text: `Magandang araw${hi} at God bless! Ang Welcome Voucher ay one-time gift para sa bagong members na direktang nagdadagdag ng bonus Points sa iyong live balance. Kapag na-claim na, permanente itong mawawala sa Home screen.${statusLine} 🙏`,
     };
   }
   return {
-    text: `God bless you${hi}! The Welcome Voucher is a one-time starter gift for new members that credits bonus Points and Coins straight into your live wallets. Once claimed, it stays permanently hidden.${statusLine} 🙏`,
+    text: `God bless you${hi}! The Welcome Voucher is a one-time starter gift for new members that credits bonus Points straight into your live wallet. Once claimed, it stays permanently hidden.${statusLine} 🙏`,
   };
 }
 
@@ -667,11 +718,11 @@ function buildCasualReply(
   if (q.includes('who are you') || q.includes('what can you do')) {
     if (lang === 'bis') {
       return {
-        text: `Maayong adlaw${hi} ug God bless! Ako si Samantha, imong friendly Customer Service agent sa PINDUODUO PH. 🙏\nMakatabang ko nimo sa live Points ug Coins balance, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T / Flash Express), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, ug info sa atoang founders. Pangutana lang bisan unsa!`,
+        text: `Maayong adlaw${hi} ug God bless! Ako si Samantha, imong friendly Customer Service agent sa PINDUODUO PH. 🙏\nMakatabang ko nimo sa live Points ug Tickets balance, Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery via Seller-assigned J&T / Flash Express), Pilikart Store (Free Delivery Today - Tomorrow para sa Piligayon, Balubal, ug Kibaga · GCash & COD), Rewards (100 pts), Video tab (30s watch reward in Points), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, ug info sa atoang founders. Pangutana lang bisan unsa!`,
       };
     }
     return {
-      text: `God bless you${hi}! I'm Samantha, your friendly Customer Service agent at PINDUODUO PH. 🙏\nI can help with your live Points & Coins balances, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD via J&T / Flash Express), Rewards (100 pts), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, and our founders.`,
+      text: `God bless you${hi}! I'm Samantha, your friendly Customer Service agent at PINDUODUO PH. 🙏\nI can help with your live Points & Tickets balances, Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery via Seller-assigned J&T / Flash Express), Pilikart Store (Free Delivery Today - Tomorrow for Piligayon, Balubal, and Kibaga · GCash & COD), Rewards (100 pts), Video tab (30s watch reward in Points), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Forgot Password help, and our founders.`,
     };
   }
 
@@ -707,26 +758,28 @@ function buildCasualReply(
     };
   }
 
+  const liveTickets = ctx ? getLiveTickets(ctx.profile) : 0;
+  const ticketLabel = liveTickets === 1 ? 'Ticket' : 'Tickets';
   const quickStatus = ctx
     ? lang === 'bis'
-      ? ` Naa kay ${getLivePoints(ctx.profile).toLocaleString()} pts ug ${getLiveCoins(ctx.profile).toLocaleString()} Coins karon.`
+      ? ` Naa kay ${getLivePoints(ctx.profile).toLocaleString()} pts ug ${liveTickets.toLocaleString()} ${ticketLabel} karon.`
       : lang === 'tl'
-        ? ` Mayroon kang ${getLivePoints(ctx.profile).toLocaleString()} pts at ${getLiveCoins(ctx.profile).toLocaleString()} Coins ngayon.`
-        : ` You currently have ${getLivePoints(ctx.profile).toLocaleString()} pts and ${getLiveCoins(ctx.profile).toLocaleString()} Coins.`
+        ? ` Mayroon kang ${getLivePoints(ctx.profile).toLocaleString()} pts at ${liveTickets.toLocaleString()} ${ticketLabel} ngayon.`
+        : ` You currently have ${getLivePoints(ctx.profile).toLocaleString()} pts and ${liveTickets.toLocaleString()} ${ticketLabel}.`
     : '';
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! OK ra kaayo ko ug malipayon nga motabang nimo. Ako si Samantha! 🙏${quickStatus}\n\nUnsa akong ikatabang karon? Pwede ta mag-storya bahin sa imong Points/Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, o Gift Codes.`,
+      text: `Maayong adlaw${hi} ug God bless! OK ra kaayo ko ug malipayon nga motabang nimo. Ako si Samantha! 🙏${quickStatus}\n\nUnsa akong ikatabang karon? Pwede ta mag-storya bahin sa imong Points/Tickets, Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket), Pilikart Store, Rewards (100 pts), Video tab (30s watch reward), Daily Check-In, Welcome Voucher, o Gift Codes.`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Mabuti naman ako at masayang tumulong. Ako si Samantha! 🙏${quickStatus}\n\nPaano kita matutulungan ngayon? Pwede mong itanong ang tungkol sa Points/Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, o Gift Codes.`,
+      text: `Magandang araw${hi} at God bless! Mabuti naman ako at masayang tumulong. Ako si Samantha! 🙏${quickStatus}\n\nPaano kita matutulungan ngayon? Pwede mong itanong ang tungkol sa Points/Tickets, Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket), Pilikart Store, Rewards (100 pts), Video tab (30s watch reward), Daily Check-In, Welcome Voucher, o Gift Codes.`,
     };
   }
   return {
-    text: `Hello${hi} and God bless! I'm Samantha and I'm happy to help! 🙏${quickStatus}\n\nWhat can I assist you with today? Feel free to ask about your Points & Coins, Top 5 Leaderboard, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, Welcome Voucher, or Gift Codes.`,
+    text: `Hello${hi} and God bless! I'm Samantha and I'm happy to help! 🙏${quickStatus}\n\nWhat can I assist you with today? Feel free to ask about your Points & Tickets, Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket), Pilikart Store, Rewards (100 pts), Video tab (30s watch reward), Daily Check-In, Welcome Voucher, or Gift Codes.`,
   };
 }
 
@@ -758,16 +811,36 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
     };
   }
 
+  if (isPilikartQuery(q)) {
+    return buildPilikartReply(lang);
+  }
+
   if (isWelcomeVoucherQuery(q)) {
     return buildWelcomeVoucherReply(lang);
   }
 
-  if (isPisoDealQuery(q)) {
-    return buildPisoDealsReply(lang);
-  }
-
   if (isGiftCodeQuery(q)) {
     return buildGiftCodeReply(lang);
+  }
+
+  if (isPromoQuery(q)) {
+    return buildPromoReply(lang);
+  }
+
+  if (q.includes('video') || q.includes('watch') || q.includes('30s') || q.includes('30 sec')) {
+    if (lang === 'bis') {
+      return {
+        text: `Maayong adlaw ug God bless! 🙏 Sa Video tab, pwede ka motan-aw og reels sulod sa 30 seconds aron makadaog og Points reward. Naa pud tay Photo & Video Tasks nga mohatag og Tickets (para sa Promo) human ma-review ug ipadala sa atoang Admin!`,
+      };
+    }
+    if (lang === 'tl') {
+      return {
+        text: `Magandang araw at God bless! 🙏 Sa Video tab, pwede kang manood ng reels nang 30 seconds para makakuha ng Points reward. May Photo & Video Tasks din na nagbibigay ng Tickets (para sa Promo) pagkatapos ma-review at ipadala ng Admin!`,
+      };
+    }
+    return {
+      text: `God bless you! 🙏 On the Video tab, watching reels for 30 seconds earns a Points reward. We also have Photo & Video Tasks where you can earn Tickets (for Promo items) once reviewed and sent by our Admin!`,
+    };
   }
 
   if (q.includes('check') || q.includes('daily') || q.includes('2-10') || q.includes('2–10')) {
@@ -801,10 +874,10 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
     showMessengerCta: true,
     text:
       lang === 'bis'
-        ? `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, ug founder info. Kung kinahanglan nimo og account check o diretso nga tabang gikan sa Admin, i-tap lang ang "Message Admin on Messenger" sa ubos (ayaw i-post ang imong password sa public chat).`
+        ? `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (Piligayon, Balubal, Kibaga · GCash & COD), Rewards (100 pts), Video tab (30s watch reward), Gift Codes, ug founder info. Kung kinahanglan nimo og account check o diretso nga tabang gikan sa Admin, i-tap lang ang "Message Admin on Messenger" sa ubos (ayaw i-post ang imong password sa public chat).`
         : lang === 'tl'
-          ? `Magandang araw at God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, at founder info. Para sa direktang tulong mula sa Admin, i-tap ang "Message Admin on Messenger" sa ibaba (huwag i-post ang password sa public chat).`
-          : `God bless you! This is Samantha. 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Gift Codes, and founder info. For account checks or direct help from our Admin, tap "Message Admin on Messenger" below (never post your password publicly).`,
+          ? `Magandang araw at God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (Piligayon, Balubal, Kibaga · GCash & COD), Rewards (100 pts), Video tab (30s watch reward), Gift Codes, at founder info. Para sa direktang tulong mula sa Admin, i-tap ang "Message Admin on Messenger" sa ibaba (huwag i-post ang password sa public chat).`
+          : `God bless you! This is Samantha. 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (Piligayon, Balubal, Kibaga · GCash & COD), Rewards (100 pts), Video tab (30s watch reward), Gift Codes, and founder info. For account checks or direct help from our Admin, tap "Message Admin on Messenger" below (never post your password publicly).`,
   };
 }
 
@@ -817,7 +890,8 @@ function buildVerifiedReply(
   const displayName =
     [ctx.profile.first_name, ctx.profile.last_name].filter(Boolean).join(' ').trim() || 'Friend';
   const livePoints = getLivePoints(ctx.profile);
-  const liveCoins = getLiveCoins(ctx.profile);
+  const liveTickets = getLiveTickets(ctx.profile);
+  const ticketLabel = liveTickets === 1 ? 'Ticket' : 'Tickets';
   const sortedRanks = [...ctx.ranks].sort((a, b) => a.min_points - b.min_points);
   const nextRank = sortedRanks.find((r) => r.min_points > ctx.profile.lifetime_points) ?? null;
 
@@ -826,19 +900,31 @@ function buildVerifiedReply(
     return buildLeadershipReply(lang, displayName);
   }
 
+  // Pilikart Store Local Delivery (Piligayon, Balubal, Kibaga; GCash & COD)
+  if (isPilikartQuery(q)) {
+    return buildPilikartReply(lang, displayName);
+  }
+
   // Welcome Voucher
   if (isWelcomeVoucherQuery(q)) {
     return buildWelcomeVoucherReply(lang, displayName, ctx);
   }
 
-  // Gift Codes
+  // Gift Codes (checked before Promo so "promo code" maps here)
   if (isGiftCodeQuery(q)) {
     return buildGiftCodeReply(lang, displayName);
   }
 
-  // Piso Deals (40 Coins + ₱40 COD via J&T / Flash Express, Manila 5–7 days)
-  if (isPisoDealQuery(q) && !q.includes('order')) {
-    return buildPisoDealsReply(lang, displayName, ctx);
+  // Promo (₱45 + 1 Ticket, Free Delivery, Seller-assigned J&T / Flash Express)
+  if (
+    isPromoQuery(q) &&
+    !q.includes('order') &&
+    !q.includes('my points') &&
+    !q.includes('balance') &&
+    !q.includes('wallet') &&
+    !q.includes('balanse')
+  ) {
+    return buildPromoReply(lang, displayName, ctx);
   }
 
   // Daily Check-In (6:00 AM–11:59 PM PH time + 12:00 AM–5:59 AM countdown)
@@ -933,7 +1019,7 @@ function buildVerifiedReply(
     q.includes('adlaw') ||
     q.includes('araw')
   ) {
-    const etaGuide = `• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD): ${PISO_DEAL_ORIGIN}, ${PISO_DEAL_ESTIMATED_DELIVERY} via J&T Express / Flash Express\n• Rewards (100 pts): ${REWARD_ORIGIN}, ${REWARD_ESTIMATED_DELIVERY}`;
+    const etaGuide = `• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery): ${PROMO_ORIGIN}, ${PROMO_ESTIMATED_DELIVERY} via J&T Express / Flash Express (assigned by Seller)\n• Rewards (100 pts): ${REWARD_ORIGIN}, ${REWARD_ESTIMATED_DELIVERY}\n• Pilikart Store (no Points/Tickets needed): Pilikart Express Free Delivery · Today - Tomorrow exclusively for Piligayon, Balubal, and Kibaga (GCash & COD)`;
 
     if (ctx.orders.length === 0) {
       if (lang === 'bis') {
@@ -982,10 +1068,10 @@ function buildVerifiedReply(
     };
   }
 
-  // Points, Coins & Top 5 Leaderboard
+  // Points, Tickets & Top 5 Leaderboard
   if (
     q.includes('point') ||
-    q.includes('coin') ||
+    q.includes('ticket') ||
     q.includes('wallet') ||
     q.includes('puntos') ||
     q.includes('balance') ||
@@ -1031,16 +1117,16 @@ function buildVerifiedReply(
 
     if (lang === 'bis') {
       return {
-        text: `Maayong adlaw, ${displayName} ug God bless! Nia ang imong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (para sa Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
+        text: `Maayong adlaw, ${displayName} ug God bless! Nia ang imong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards · 100 pts)\n• Tickets Balance: ${liveTickets.toLocaleString()} ${ticketLabel} (1 Ticket maka-unlock sa tanang ${PROMO_PRICE_LABEL} Promo items; makuha sa Photo & Video Tasks gikan sa Admin)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `Magandang araw, ${displayName} at God bless! Narito ang iyong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (para sa Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
+        text: `Magandang araw, ${displayName} at God bless! Narito ang iyong live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (para sa Rewards · 100 pts)\n• Tickets Balance: ${liveTickets.toLocaleString()} ${ticketLabel} (1 Ticket ang nag-u-unlock ng lahat ng ${PROMO_PRICE_LABEL} Promo items; nakukuha sa Photo & Video Tasks mula sa Admin)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Total redeemed: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block} 🙏`,
       };
     }
     return {
-      text: `God bless you, ${displayName}! Here's your live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (for Rewards)\n• Coins Balance: ${liveCoins.toLocaleString()} Coins (for Piso Deals · 40 Coins)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Redeemed total: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block}`,
+      text: `God bless you, ${displayName}! Here's your live wallet summary:\n• Available Points: ${livePoints.toLocaleString()} pts (for Rewards · 100 pts)\n• Tickets Balance: ${liveTickets.toLocaleString()} ${ticketLabel} (1 Ticket unlocks all ${PROMO_PRICE_LABEL} Promo items; earned from Photo & Video Tasks reviewed & sent by Admin)\n• Lifetime earned: ${Number(ctx.profile.lifetime_points ?? 0).toLocaleString()} pts (${ctx.currentRank?.name ?? 'Bronze'} tier)\n• Redeemed total: ${Number(ctx.profile.redeemed_points ?? 0).toLocaleString()} pts${lbPosLine}\n\n${progressText}${top5Block}`,
     };
   }
 
@@ -1058,30 +1144,33 @@ function buildVerifiedReply(
     return buildRewardsOverviewReply(lang, displayName, ctx);
   }
 
-  // Photo & Video Activities
+  // Photo & Video Activities + Video Tab 30s Watch Reward
   if (
     q.includes('activity') ||
     q.includes('activities') ||
     q.includes('task') ||
     q.includes('photo') ||
     q.includes('video') ||
+    q.includes('watch') ||
+    q.includes('30s') ||
+    q.includes('30 sec') ||
     q.includes('upload') ||
     q.includes('gallery')
   ) {
     if (lang === 'bis') {
       return {
-        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa tay ${ctx.activeActivitiesCount} ka active photo/video task karon. Pagpili lang og litrato o video gikan sa imong gallery (max 1 MB photo; max 15 MB video). Ang reward madawat kausa human ma-review ug ma-approve sa atoang Admin. 🙏`,
+        text: `Panalanginan ka sa Ginoo, ${displayName}! Naa tay ${ctx.activeActivitiesCount} ka active Photo & Video Task karon. Pagpili lang og litrato o video gikan sa imong gallery (max 1 MB photo; max 15 MB video). Ang Tickets (para sa ${PROMO_PRICE_LABEL} Promo items) madawat human ma-review ug ipadala sa atoang Admin!\n\nPwede pud ka motan-aw og reels sa Video tab sulod sa 30 seconds aron makadaog og Points reward. 🙏`,
       };
     }
     if (lang === 'tl') {
       return {
-        text: `God bless you, ${displayName}! Mayroon tayong ${ctx.activeActivitiesCount} active photo/video task ngayon. Pumili lang ng larawan o video mula sa gallery (max 1 MB photo; max 15 MB video). Ibinibigay ang reward isang beses pagkatapos ma-approve ng ating Admin. 🙏`,
+        text: `God bless you, ${displayName}! Mayroon tayong ${ctx.activeActivitiesCount} active Photo & Video Task ngayon. Pumili lang ng larawan o video mula sa gallery (max 1 MB photo; max 15 MB video). Ang Tickets (para sa ${PROMO_PRICE_LABEL} Promo items) ay ibinibigay pagkatapos ma-review at ipadala ng ating Admin!\n\nPwede ka ring manood ng reels sa Video tab nang 30 seconds para makakuha ng Points reward. 🙏`,
       };
     }
     return {
-      text: `God bless you, ${displayName}! There ${ctx.activeActivitiesCount === 1 ? 'is' : 'are'} currently ${ctx.activeActivitiesCount} active photo/video task${
+      text: `God bless you, ${displayName}! There ${ctx.activeActivitiesCount === 1 ? 'is' : 'are'} currently ${ctx.activeActivitiesCount} active Photo & Video Task${
         ctx.activeActivitiesCount === 1 ? '' : 's'
-      }. Pick a photo or video from your gallery (1 MB max photo; 15 MB max video). Rewards are credited once after Admin review and approval.`,
+      }. Pick a photo or video from your gallery (1 MB max photo; 15 MB max video). Tickets (used to unlock ${PROMO_PRICE_LABEL} Promo items) are earned after Admin review and sent by the Admin!\n\nYou can also watch reels on the Video tab for 30 seconds to earn Points rewards.`,
     };
   }
 
@@ -1118,18 +1207,18 @@ function buildVerifiedReply(
   if (lang === 'bis') {
     return {
       showMessengerCta: true,
-      text: `Salamat kaayo sa imong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) & Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap lang ang "Message Admin on Messenger" sa ubos!`,
+      text: `Salamat kaayo sa imong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · Free Delivery Today - Tomorrow · GCash & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap lang ang "Message Admin on Messenger" sa ubos!`,
     };
   }
   if (lang === 'tl') {
     return {
       showMessengerCta: true,
-      text: `Maraming salamat sa iyong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) at Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, at Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap ang "Message Admin on Messenger" sa ibaba!`,
+      text: `Maraming salamat sa iyong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}) at Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · Free Delivery Today - Tomorrow · GCash & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, at Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap ang "Message Admin on Messenger" sa ibaba!`,
     };
   }
   return {
     showMessengerCta: true,
-    text: `Thank you for reaching out, ${displayName}! God bless! This is Samantha. 🙏\n\nI can help with:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveCoins.toLocaleString()} Coins) & Top 5 Leaderboard\n• Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD · ${PISO_DEAL_ORIGIN} · ${PISO_DEAL_ESTIMATED_DELIVERY})\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nFor account checks, password resets, or order verification, tap "Message Admin on Messenger" below!`,
+    text: `Thank you for reaching out, ${displayName}! God bless! This is Samantha. 🙏\n\nI can help with:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · Free Delivery Today - Tomorrow · GCash & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, & Forgot Password\n\nFor account checks, password resets, or order verification, tap "Message Admin on Messenger" below!`,
   };
 }
 
@@ -1173,7 +1262,7 @@ export function CustomerServiceWidget({
       id: 'welcome',
       sender: 'bot',
       text: isGuest
-        ? `Maayong adlaw ug God bless! Ako si Samantha, imong Customer Service agent sa PINDUODUO PH. Unsa akong ikatabang nimo karon? Pwede ka mangutana bahin sa Piso Deals (40 Coins + ${PISO_DEAL_PRICE_LABEL} COD), Rewards (100 pts), Daily Check-In, o Forgot Password!`
+        ? `Maayong adlaw ug God bless! Ako si Samantha, imong Customer Service agent sa PINDUODUO PH. Unsa akong ikatabang nimo karon? Pwede ka mangutana bahin sa Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (Piligayon, Balubal, Kibaga), Rewards (100 pts), Daily Check-In, o Forgot Password!`
         : 'Maayong adlaw ug God bless! Ako si Samantha, imong Customer Service agent sa PINDUODUO PH. Unsa akong ikatabang nimo karon?',
       timestamp: nowTimeLabel(),
     },

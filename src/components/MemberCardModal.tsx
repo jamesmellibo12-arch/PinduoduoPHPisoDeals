@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Award, BookHeart, Cake, Crown, ShieldCheck, Sparkles, Trophy } from 'lucide-react';
 import { AvatarDisplay } from './AvatarDisplay';
 import { LeadershipBadge } from './LeadershipBadge';
+import { TicketBadge } from './TicketBadge';
 import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
@@ -42,6 +43,10 @@ function buildSeededCard(
     coins_balance:
       initialCard.coins_balance !== undefined && initialCard.coins_balance !== null
         ? Number(initialCard.coins_balance)
+        : null,
+    ticket_balance:
+      initialCard.ticket_balance !== undefined && initialCard.ticket_balance !== null
+        ? Number(initialCard.ticket_balance)
         : null,
     bio: initialCard.bio ?? null,
     favorite_verse: initialCard.favorite_verse ?? null,
@@ -88,6 +93,10 @@ export function MemberCardModal({
           res.data!.coins_balance !== undefined && res.data!.coins_balance !== null
             ? res.data!.coins_balance
             : prev?.coins_balance ?? null,
+        ticket_balance:
+          res.data!.ticket_balance !== undefined && res.data!.ticket_balance !== null
+            ? res.data!.ticket_balance
+            : prev?.ticket_balance ?? null,
         birthday: res.data!.birthday ?? prev?.birthday ?? null,
         hobbies: res.data!.hobbies ?? prev?.hobbies ?? null,
       }));
@@ -294,14 +303,8 @@ export function MemberCardModal({
                 </div>
               ) : null}
 
-              {/* Points & Coins Summary (Strictly NO phone, email, or address) */}
-              <div
-                className={`mt-4 grid gap-2.5 ${
-                  card.coins_balance !== null && card.coins_balance !== undefined
-                    ? 'grid-cols-3'
-                    : 'grid-cols-2'
-                }`}
-              >
+              {/* Points & Tickets Summary (Strictly NO phone, email, or address) */}
+              <div className="mt-4 grid grid-cols-3 gap-2.5">
                 <div className="rounded-2xl border border-[#E9D3A1] bg-[#FFF8EB] px-2.5 py-3 shadow-xs">
                   <p className="text-[10px] font-semibold text-[#8A6520]">Available Pts</p>
                   <p className="mt-0.5 font-display text-[18px] font-bold text-[#B8142C] tabular-nums">
@@ -321,15 +324,7 @@ export function MemberCardModal({
                   </p>
                   <p className="mt-0.5 text-[9px] text-[#827874]">Tier progress</p>
                 </div>
-                {card.coins_balance !== null && card.coins_balance !== undefined ? (
-                  <div className="rounded-2xl border border-[#E9D3A1] bg-[#FFFDF2] px-2.5 py-3">
-                    <p className="text-[10px] font-semibold text-[#8E6514]">Coins</p>
-                    <p className="mt-0.5 font-display text-[18px] font-bold text-[#7A4D05] tabular-nums">
-                      {card.coins_balance.toLocaleString()}
-                    </p>
-                    <p className="mt-0.5 text-[9px] text-[#8E6514]/90">Piso Deals</p>
-                  </div>
-                ) : null}
+                <TicketBadge variant="compact" count={Number(card.ticket_balance ?? 0)} />
               </div>
 
               {/* Bio */}

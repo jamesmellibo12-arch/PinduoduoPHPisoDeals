@@ -11,16 +11,18 @@ import {
 } from '../../data/phLocations';
 import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import { playRedeemSound } from '../../lib/soundEffects';
-import { redeemPisoDealCod, redeemReward, saveShippingAddress } from '../../services/memberService';
+import { redeemPromoWithTicket, redeemReward, saveShippingAddress } from '../../services/memberService';
 import {
-  COURIER_OPTIONS,
   DEFAULT_COURIER,
-  PISO_DEAL_COINS_COST,
+  isPromoCategory,
+  PROMO_PESO_PRICE,
+  PROMO_TICKET_COST,
   type ProductVariant,
   type ProductWithDetails,
   type ShippingAddress,
   type UserProfile,
 } from '../../types/domain';
+import { formatTicketCount } from '../TicketBadge';
 import { type OrderSuccessData } from './OrderSuccessView';
 
 interface RewardCheckoutViewProps {
@@ -157,22 +159,21 @@ export function RewardCheckoutView({
   const setMemberNote = (value: string) =>
     updateDraft((prev) => ({ ...prev, memberNote: value }));
 
-  const [selectedCourier, setSelectedCourier] = useState<string>(DEFAULT_COURIER);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   const categoryMeta = getCategoryFulfillmentMeta(product?.category);
-  const isPisoDeal = product?.category === 'piso_deal';
+  const isPromo = isPromoCategory(product?.category);
   const safeAvailablePoints =
     typeof availablePoints === 'number' && Number.isFinite(availablePoints)
       ? availablePoints
       : typeof profile?.available_points === 'number' && Number.isFinite(profile.available_points)
         ? profile.available_points
         : 0;
-  const coinsBalance =
-    typeof profile?.coins_balance === 'number' && Number.isFinite(profile.coins_balance)
-      ? profile.coins_balance
+  const ticketBalance =
+    typeof profile?.ticket_balance === 'number' && Number.isFinite(profile.ticket_balance)
+      ? Math.max(0, Math.floor(profile.ticket_balance))
       : 0;
   const basePointsPrice =
     typeof product?.points_price === 'number' && Number.isFinite(product.points_price)
@@ -183,20 +184,20 @@ export function RewardCheckoutView({
     Number.isFinite(chosenVariant.points_price_override)
       ? chosenVariant.points_price_override
       : basePointsPrice;
-  const requiredCoins = PISO_DEAL_COINS_COST;
+  const requiredTickets = PROMO_TICKET_COST;
   const variantLabel = chosenVariant?.label?.trim() || 'Default';
   const mainStock =
     typeof product?.stock === 'number' && Number.isFinite(product.stock) ? product.stock : 0;
   const isUnavailable = !product?.is_available || Boolean(product?.is_archived);
   const isSoldOut = mainStock <= 0;
-  const canAfford = isPisoDeal
-    ? coinsBalance >= requiredCoins
+  const canAfford = isPromo
+    ? ticketBalance >= requiredTickets
     : safeAvailablePoints >= requiredPoints;
-  const shortfall = isPisoDeal
-    ? Math.max(0, requiredCoins - coinsBalance)
+  const shortfall = isPromo
+    ? Math.max(0, requiredTickets - ticketBalance)
     : Math.max(0, requiredPoints - safeAvailablePoints);
-  const balanceAfter = isPisoDeal
-    ? coinsBalance - requiredCoins
+  const balanceAfter = isPromo
+    ? ticketBalance - requiredTickets
     : safeAvailablePoints - requiredPoints;
   const placeOrderDisabled = isUnavailable || isSoldOut || !canAfford || submitting;
 
@@ -223,8 +224,8 @@ export function RewardCheckoutView({
     }
     if (!canAfford) {
       setErrorMsg(
-        isPisoDeal
-          ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+        isPromo
+          ? `Need ${requiredTickets} Ticket • Current balance: ${formatTicketCount(ticketBalance)}`
           : `Insufficient points — need ${shortfall.toLocaleString()} more pts.`,
       );
       return;
@@ -272,39 +273,38 @@ export function RewardCheckoutView({
         shippingAddressId = addrRes.data.id;
       }
 
-      if (isPisoDeal) {
+      if (isPromo) {
         const formattedAddress = formatShippingAddressString(form);
-        const codResult = await redeemPisoDealCod({
+        const promoResult = await redeemPromoWithTicket({
           productId: product.id,
           variant: variantLabel,
           shippingAddress: formattedAddress,
-          courier: selectedCourier,
         });
 
-        if (codResult.status !== 'success' || !codResult.data) {
+        if (promoResult.status !== 'success' || !promoResult.data) {
           setErrorMsg(
-            codResult.message ?? 'Could not place your Piso Deal COD order. Please try again.',
+            promoResult.message ?? 'Could not place your Promo order. Please try again.',
           );
           return;
         }
 
         playRedeemSound();
         onOrderSuccess({
-          orderNumber: codResult.data.order_number,
+          orderNumber: promoResult.data.order_number,
           productName: product.name,
           variantLabel,
           imageUrl: coverImage && !imgFailed ? coverImage : null,
-          totalPoints: codResult.data.coins_used ?? requiredCoins,
+          totalPoints: promoResult.data.tickets_used ?? requiredTickets,
           remainingBalance:
-            typeof codResult.data.new_coins_balance === 'number'
-              ? codResult.data.new_coins_balance
-              : coinsBalance - requiredCoins,
-          courier: selectedCourier,
+            typeof promoResult.data.new_ticket_balance === 'number'
+              ? promoResult.data.new_ticket_balance
+              : Math.max(0, ticketBalance - requiredTickets),
+          courier: 'J&T Express / Flash Express • Assigned by Seller',
           estimatedDelivery: categoryMeta.estimatedDelivery,
           priceLabel: categoryMeta.formatPrice(requiredPoints),
           origin: categoryMeta.origin,
-          currencyLabel: 'Coins',
-          paymentMethod: 'Cash on Delivery (₱40 payable to rider)',
+          currencyLabel: 'Ticket',
+          paymentMethod: `₱${PROMO_PESO_PRICE} COD • Assigned by Seller (1 Ticket used)`,
         });
         return;
       }
@@ -374,8 +374,8 @@ export function RewardCheckoutView({
         </h1>
 
         <div className="rounded-full border border-[#F5D487]/50 bg-black/20 px-2.5 py-1 text-[11px] font-semibold text-[#FFF5E4] tabular-nums whitespace-nowrap">
-          {isPisoDeal
-            ? `${coinsBalance.toLocaleString()} coins`
+          {isPromo
+            ? formatTicketCount(ticketBalance)
             : `${safeAvailablePoints.toLocaleString()} pts`}
         </div>
       </header>
@@ -602,7 +602,7 @@ export function RewardCheckoutView({
           </div>
         </section>
 
-        {/* Shipping Option: Courier selector for Piso Deals, Free J&T Express for Rewards */}
+        {/* Shipping Option: Static Free Delivery (Seller assigns courier for Promo) */}
         <section
           aria-label="Shipping method"
           className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-2.5 card-elevated"
@@ -613,121 +613,74 @@ export function RewardCheckoutView({
               <span>Shipping Option</span>
             </h2>
             <span className="text-[11px] font-medium text-[#827874]">
-              {isPisoDeal ? 'Choose courier' : 'Pre-selected'}
+              {isPromo ? 'Assigned by Seller' : 'Pre-selected'}
             </span>
           </div>
 
-          {isPisoDeal ? (
-            <div className="space-y-2">
-              {COURIER_OPTIONS.map((option) => {
-                const isSelected = selectedCourier === option;
-                const isJntOption = option.toLowerCase().includes('j&t');
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => setSelectedCourier(option)}
-                    className={`flex w-full items-start justify-between gap-3 rounded-xl border-2 p-3 text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'border-[#1F7A5A] bg-[#F4FBF7]'
-                        : 'border-[#E5DDD5] bg-white hover:border-[#B8142C]/40'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isJntOption ? <JntExpressBadge compact /> : null}
-                        <span className="font-display text-[13px] font-bold text-[#1A1615]">
-                          {option}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-full border border-[#E6C782] bg-[#FFF8E6] px-2 py-0.5 text-[10px] font-bold text-[#7A5416]">
-                          ₱40 Cash on Delivery
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
-                          <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
-                          <span>{categoryMeta.estimatedDelivery}</span>
-                        </span>
-                      </div>
-                    </div>
-                    {isSelected ? (
-                      <CheckCircle2
-                        className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div
-              role="radio"
-              aria-checked="true"
-              tabIndex={0}
-              className="flex items-start justify-between gap-3 rounded-xl border-2 border-[#1F7A5A] bg-[#F4FBF7] p-3"
-            >
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <JntExpressBadge />
-                  <span className="font-display text-[13px] font-bold text-[#1A1615]">
-                    {DEFAULT_COURIER}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full border border-[#A8DDC6] bg-gradient-to-r from-[#0F7B55] to-[#1A9A6B] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
-                    Free Delivery
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
-                    <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
-                    <span>{categoryMeta.estimatedDelivery}</span>
-                  </span>
-                </div>
-                <p className="text-[11px] font-medium text-[#5E4E33]">{categoryMeta.origin}</p>
+          <div
+            role="radio"
+            aria-checked="true"
+            tabIndex={0}
+            className="flex items-start justify-between gap-3 rounded-xl border-2 border-[#1F7A5A] bg-[#F4FBF7] p-3"
+          >
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isPromo ? <JntExpressBadge /> : null}
+                <span className="font-display text-[13px] font-bold text-[#1A1615]">
+                  {isPromo
+                    ? 'J&T Express / Flash Express • Assigned by Seller'
+                    : DEFAULT_COURIER}
+                </span>
               </div>
-
-              <CheckCircle2
-                className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
-                aria-hidden="true"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full border border-[#A8DDC6] bg-gradient-to-r from-[#0F7B55] to-[#1A9A6B] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
+                  Free Delivery
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E4E33]">
+                  <Clock className="h-3 w-3 text-[#A97E2F]" aria-hidden="true" />
+                  <span>{categoryMeta.estimatedDelivery}</span>
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-[#5E4E33]">{categoryMeta.origin}</p>
             </div>
-          )}
+
+            <CheckCircle2
+              className="mt-0.5 h-5 w-5 shrink-0 text-[#1F7A5A]"
+              aria-hidden="true"
+            />
+          </div>
         </section>
 
         {/* Payment & Wallet Breakdown */}
         <section className="rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] p-4 space-y-2 text-[13px]">
-          {isPisoDeal ? (
+          {isPromo ? (
             <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold text-[#7A5416]">
-              Payment Method: <strong>Cash on Delivery (₱40 payable to rider)</strong>
+              Payment: <strong>₱{PROMO_PESO_PRICE} + 1 Ticket</strong> · Courier assigned by Seller
             </div>
           ) : null}
           <div className="flex justify-between text-[#5E4E33]">
             <span>Item Total (Qty: 1)</span>
             <span className="font-display font-bold text-[#1A1615] tabular-nums">
-              {isPisoDeal
-                ? `₱40 COD · ${requiredCoins} Coins`
+              {isPromo
+                ? `₱${PROMO_PESO_PRICE} · 1 Ticket`
                 : categoryMeta.formatPrice(requiredPoints)}
             </span>
           </div>
           <div className="flex justify-between text-[#5E4E33]">
-            <span>Shipping ({isPisoDeal ? selectedCourier : DEFAULT_COURIER})</span>
-            <span className="font-bold text-[#0F7B55]">
-              {isPisoDeal ? 'Estimated 5–7 days' : 'Free Delivery'}
-            </span>
+            <span>Shipping</span>
+            <span className="font-bold text-[#0F7B55]">Free Delivery</span>
           </div>
           <div className="flex justify-between text-[#5E4E33]">
-            <span>{isPisoDeal ? 'Current Coins Balance' : 'Current Points Balance'}</span>
+            <span>{isPromo ? 'Current Ticket Balance' : 'Current Points Balance'}</span>
             <span className="font-semibold text-[#1A1615] tabular-nums">
-              {isPisoDeal
-                ? `${coinsBalance.toLocaleString()} Coins`
+              {isPromo
+                ? formatTicketCount(ticketBalance)
                 : `${safeAvailablePoints.toLocaleString()} pts`}
             </span>
           </div>
           <div className="flex justify-between border-t border-[#E8DAC0] pt-2">
             <span className="font-semibold text-[#5E4E33]">
-              {isPisoDeal ? 'Remaining Coins' : 'Remaining Points'}
+              {isPromo ? 'Remaining Tickets' : 'Remaining Points'}
             </span>
             <span
               className={`font-display font-extrabold tabular-nums ${
@@ -735,11 +688,11 @@ export function RewardCheckoutView({
               }`}
             >
               {canAfford
-                ? isPisoDeal
-                  ? `${balanceAfter.toLocaleString()} Coins`
+                ? isPromo
+                  ? formatTicketCount(balanceAfter)
                   : `${balanceAfter.toLocaleString()} pts`
-                : isPisoDeal
-                  ? `Need ${shortfall.toLocaleString()} more Coins`
+                : isPromo
+                  ? `Need ${shortfall} more Ticket`
                   : `Need ${shortfall.toLocaleString()} more pts`}
             </span>
           </div>
@@ -770,8 +723,8 @@ export function RewardCheckoutView({
             </p>
             {!canAfford && !isUnavailable && !isSoldOut ? (
               <p className="text-[10px] font-semibold text-[#B8142C] leading-tight">
-                {isPisoDeal
-                  ? `Need ${requiredCoins} Coins • Current balance: ${coinsBalance.toLocaleString()} Coins`
+                {isPromo
+                  ? `Need 1 Ticket • Balance: ${formatTicketCount(ticketBalance)}`
                   : `Insufficient points — need ${shortfall.toLocaleString()} more pts`}
               </p>
             ) : null}

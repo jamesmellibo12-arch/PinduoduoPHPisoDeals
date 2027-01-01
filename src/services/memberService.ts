@@ -29,6 +29,7 @@ import {
   type ServiceResult,
   type ShippingAddress,
   type StoreMaintenanceSettings,
+  type TicketLedgerRow,
   type UserProfile,
 } from '../types/domain';
 import { DEFAULT_AUDIO_SETTINGS } from '../lib/soundEffects';
@@ -172,6 +173,10 @@ function normalizeLeaderboardEntry(
     coins_balance:
       raw.coins_balance !== undefined && raw.coins_balance !== null && Number.isFinite(Number(raw.coins_balance))
         ? Number(raw.coins_balance)
+        : undefined,
+    ticket_balance:
+      raw.ticket_balance !== undefined && raw.ticket_balance !== null && Number.isFinite(Number(raw.ticket_balance))
+        ? Number(raw.ticket_balance)
         : undefined,
     avatar_url: typeof raw.avatar_url === 'string' && raw.avatar_url.trim() ? raw.avatar_url.trim() : null,
     avatar_preset:
@@ -456,6 +461,81 @@ export async function redeemPisoDealCod(params: {
         err instanceof Error
           ? err.message
           : 'Unexpected error while submitting your Piso Deal COD order.',
+    };
+  }
+}
+
+export async function redeemPromoWithTicket(params: {
+  productId: string;
+  variant: string;
+  shippingAddress: string;
+}): Promise<
+  ServiceResult<{
+    order_id?: string;
+    order_number: string;
+    tickets_used: number;
+    new_ticket_balance?: number;
+  }>
+> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  try {
+    const safeVariant = params.variant?.trim() || 'Default';
+    const safeAddress = params.shippingAddress?.trim();
+
+    if (!safeAddress) {
+      return {
+        status: 'error',
+        data: null,
+        message: 'Complete shipping address is required to redeem a Promo item.',
+      };
+    }
+
+    const { data, error: rpcError } = await supabase.rpc('redeem_promo_with_ticket', {
+      p_product_id: params.productId,
+      p_variant: safeVariant,
+      p_shipping_address: safeAddress,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(
+          rpcError,
+          'Could not complete Promo ticket redemption. Please try again.',
+        ),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const orderNumber =
+      row && typeof row.order_number === 'string' && row.order_number.trim()
+        ? row.order_number.trim()
+        : typeof row?.order_id === 'string'
+          ? row.order_id
+          : 'PROMO';
+    const parsedTickets = Number(row?.new_ticket_balance ?? row?.ticket_balance);
+    const parsedUsed = Number(row?.tickets_used ?? 1);
+
+    return {
+      status: 'success',
+      data: {
+        order_id: typeof row?.order_id === 'string' ? row.order_id : undefined,
+        order_number: orderNumber,
+        tickets_used: Number.isFinite(parsedUsed) && parsedUsed > 0 ? parsedUsed : 1,
+        new_ticket_balance: Number.isFinite(parsedTickets) ? Math.max(0, parsedTickets) : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Unexpected error while submitting your Promo order.',
     };
   }
 }
@@ -908,6 +988,7 @@ const PROFILE_FRESH_LEGACY_SELECT =
 function normalizeFreshProfile(raw: unknown): UserProfile {
   const row = raw as UserProfile;
   const coercedCoins = Number(row.coins_balance ?? 0);
+  const coercedTickets = Number(row.ticket_balance ?? 0);
   const coercedAvailable = Number(row.available_points ?? 0);
   const coercedLifetime = Number(row.lifetime_points ?? 0);
   const coercedRedeemed = Number(row.redeemed_points ?? 0);
@@ -915,6 +996,7 @@ function normalizeFreshProfile(raw: unknown): UserProfile {
     ...row,
     available_points: Number.isFinite(coercedAvailable) ? coercedAvailable : 0,
     coins_balance: Number.isFinite(coercedCoins) ? coercedCoins : 0,
+    ticket_balance: Number.isFinite(coercedTickets) ? coercedTickets : 0,
     lifetime_points: Number.isFinite(coercedLifetime) ? coercedLifetime : 0,
     redeemed_points: Number.isFinite(coercedRedeemed) ? coercedRedeemed : 0,
     referral_code: row.referral_code ?? null,
@@ -1065,9 +1147,12 @@ export async function updateOwnProfileNames(
     .single();
 
   if (dbError && (dbError.code === '42703' || dbError.message.toLowerCase().includes('column'))) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.birthday;
+    delete fallbackPayload.hobbies;
     const retry = await supabase
       .from('profiles')
-      .update(payload)
+      .update(fallbackPayload)
       .eq('id', userId)
       .select(PROFILE_FRESH_LEGACY_SELECT)
       .single();
@@ -1667,6 +1752,80 @@ export async function fetchCoinsLedger(userId: string): Promise<ServiceResult<Co
       status: 'error',
       data: [],
       message: err instanceof Error ? err.message : 'Could not load coins history.',
+    };
+  }
+}
+
+export async function fetchTicketLedger(userId: string): Promise<ServiceResult<TicketLedgerRow[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('ticket_ledger')
+      .select('id, user_id, amount, prev_balance, new_balance, reason, type, ref_id, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (dbError) {
+      if (
+        dbError.code === '42703' ||
+        dbError.code === 'PGRST204' ||
+        /column/i.test(dbError.message ?? '')
+      ) {
+        const retry = await supabase
+          .from('ticket_ledger')
+          .select('id, user_id, amount, prev_balance, new_balance, reason, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!retry.error) {
+          return {
+            status: 'success',
+            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) => ({
+              id: String(r.id),
+              user_id: String(r.user_id),
+              amount: Number(r.amount ?? 0) || 0,
+              prev_balance: Number(r.prev_balance ?? 0) || 0,
+              new_balance: Number(r.new_balance ?? 0) || 0,
+              reason: typeof r.reason === 'string' ? r.reason : 'Ticket transaction',
+              created_at: String(r.created_at),
+            })),
+          };
+        }
+      }
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: [] };
+      }
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(dbError, 'Could not load ticket history.'),
+      };
+    }
+
+    const rows: TicketLedgerRow[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      user_id: String(r.user_id),
+      amount: Number(r.amount ?? 0) || 0,
+      prev_balance: Number(r.prev_balance ?? 0) || 0,
+      new_balance: Number(r.new_balance ?? 0) || 0,
+      reason: typeof r.reason === 'string' ? r.reason : 'Ticket transaction',
+      type: typeof r.type === 'string' ? r.type : null,
+      ref_id: typeof r.ref_id === 'string' ? r.ref_id : null,
+      created_at: String(r.created_at),
+    }));
+    return { status: 'success', data: rows };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load ticket history.',
     };
   }
 }

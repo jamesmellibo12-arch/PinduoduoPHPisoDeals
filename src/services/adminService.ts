@@ -202,7 +202,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     supabase
       .from('profiles')
       .select(
-        'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at',
+        'id, phone_number, first_name, last_name, role, status, available_points, coins_balance, ticket_balance, referral_code, lifetime_points, redeemed_points, avatar_url, avatar_preset, bio, favorite_verse, created_at, updated_at',
       )
       .order('created_at', { ascending: false }),
     supabase
@@ -267,7 +267,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
     profilesRes.error &&
     (profilesRes.error.code === 'PGRST204' ||
       profilesRes.error.code === '42703' ||
-      /avatar_preset|favorite_verse|\bbio\b|coins_balance|referral_code/i.test(
+      /avatar_preset|favorite_verse|\bbio\b|coins_balance|ticket_balance|referral_code/i.test(
         profilesRes.error.message ?? '',
       ))
   ) {
@@ -281,6 +281,7 @@ export async function fetchAdminDashboardBundle(): Promise<ServiceResult<AdminDa
       resolvedProfiles = (fallbackProfiles.data ?? []).map((p) => ({
         ...(p as UserProfile),
         coins_balance: 0,
+        ticket_balance: 0,
         referral_code: null,
       }));
     }
@@ -2577,3 +2578,55 @@ export async function adminModerateProductReview(params: {
     };
   }
 }
+
+export async function adminSendMemberTickets(params: {
+  memberId: string;
+  amount: number;
+  note?: string;
+}): Promise<ServiceResult<{ new_ticket_balance: number }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safeAmount = Math.round(Number(params.amount));
+  if (!Number.isFinite(safeAmount) || safeAmount === 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'Enter a valid non-zero whole number of Tickets.',
+    };
+  }
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('admin_send_member_tickets', {
+      p_member_id: params.memberId,
+      p_amount: safeAmount,
+      p_note: params.note?.trim() || null,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not send Tickets to this member.'),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const rawBalance = Number(
+      row?.new_ticket_balance ?? row?.ticket_balance ?? row?.new_balance ?? data,
+    );
+    return {
+      status: 'success',
+      data: {
+        new_ticket_balance: Number.isFinite(rawBalance) ? Math.max(0, rawBalance) : 0,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not send Tickets.',
+    };
+  }
+}
+

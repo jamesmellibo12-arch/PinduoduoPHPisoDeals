@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft, Search, UserCheck, Users, UserX } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Search, Ticket, UserCheck, Users, UserX } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
+import { formatTicketCount, TicketBadge } from '../TicketBadge';
 import { formatPhoneDisplay } from '../../config/phoneAuth';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import {
   adminAdjustMemberWallet,
+  adminSendMemberTickets,
   adminSetMemberStatus,
   fetchMemberDetailBundle,
   getMemberRankName,
@@ -55,7 +57,7 @@ export function AdminMembersView({
     orders: OrderWithItems[];
   } | null>(null);
 
-  // Wallet adjustment form state (Points or Coins)
+  // Wallet adjustment form state (Points or Tickets)
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustFromDrawer, setAdjustFromDrawer] = useState(false);
   const [adjustCurrency, setAdjustCurrency] = useState<WalletCurrency>('points');
@@ -65,6 +67,13 @@ export function AdminMembersView({
   const [adjustError, setAdjustError] = useState<string | null>(null);
   const [confirmAdjustOpen, setConfirmAdjustOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Send Promo Tickets modal state
+  const [ticketTarget, setTicketTarget] = useState<UserProfile | null>(null);
+  const [ticketAmount, setTicketAmount] = useState('1');
+  const [ticketNote, setTicketNote] = useState('');
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [sendingTickets, setSendingTickets] = useState(false);
 
   // Suspend / Reactivate confirmation state
   const [statusConfirmTarget, setStatusConfirmTarget] = useState<UserProfile | null>(null);
@@ -78,8 +87,12 @@ export function AdminMembersView({
     setAdjustFromDrawer(false);
   };
 
-  useBackNavigation(Boolean(selectedMember) && !adjustOpen, () => setSelectedMember(null));
+  useBackNavigation(
+    Boolean(selectedMember) && !adjustOpen && !ticketTarget,
+    () => setSelectedMember(null),
+  );
   useBackNavigation(adjustOpen && Boolean(selectedMember) && !busy, closeAdjustModal);
+  useBackNavigation(Boolean(ticketTarget) && !sendingTickets, () => setTicketTarget(null));
 
   // Duplicate detection (manual review hint ONLY — never auto-suspends)
   const duplicateIds = useMemo(() => {
@@ -152,11 +165,60 @@ export function AdminMembersView({
     setAdjustOpen(true);
   };
 
+  const openSendTicketsModal = (member: UserProfile) => {
+    setTicketTarget(member);
+    setTicketAmount('1');
+    setTicketNote('');
+    setTicketError(null);
+  };
+
+  const handleSendTickets = async () => {
+    if (!ticketTarget) return;
+    setTicketError(null);
+    const parsed = Math.round(Number(ticketAmount));
+    if (!Number.isFinite(parsed) || parsed === 0) {
+      setTicketError('Enter a non-zero whole number of Tickets.');
+      return;
+    }
+    setSendingTickets(true);
+    try {
+      const res = await adminSendMemberTickets({
+        memberId: ticketTarget.id,
+        amount: parsed,
+        note: ticketNote.trim() || undefined,
+      });
+      if (res.status !== 'success' || !res.data) {
+        setTicketError(res.message ?? 'Could not send Tickets.');
+        return;
+      }
+      const nextBalance = res.data.new_ticket_balance;
+      const targetName = ticketTarget.first_name || 'Member';
+      setTicketTarget(null);
+      setFeedback({
+        tone: 'neutral',
+        message: `Updated ${targetName}'s Promo Tickets to ${formatTicketCount(nextBalance)}.`,
+      });
+      await onChanged();
+      if (selectedMember?.id === ticketTarget.id) {
+        const freshRes = await fetchFreshProfileRow(ticketTarget.id);
+        setSelectedMember(
+          freshRes.status === 'success' && freshRes.data
+            ? freshRes.data
+            : { ...selectedMember, ticket_balance: nextBalance },
+        );
+      }
+    } catch (err) {
+      setTicketError(err instanceof Error ? err.message : 'Could not send Tickets.');
+    } finally {
+      setSendingTickets(false);
+    }
+  };
+
   const handleValidateAdjust = () => {
     setAdjustError(null);
     const parsed = Math.round(Number(adjustAmount));
     if (!Number.isFinite(parsed) || parsed === 0) {
-      setAdjustError(`Enter a non-zero whole number of ${adjustCurrency === 'coins' ? 'Coins' : 'Points'}.`);
+      setAdjustError(`Enter a non-zero whole number of ${adjustCurrency === 'coins' ? 'Tickets' : 'Points'}.`);
       return;
     }
     if (adjustMode !== 'correction' && parsed < 0) {
@@ -185,17 +247,17 @@ export function AdminMembersView({
       });
 
       if (res.status !== 'success' || !res.data) {
-        setAdjustError(res.message ?? `Could not adjust member ${adjustCurrency}.`);
+        setAdjustError(res.message ?? `Could not adjust member ${adjustCurrency === 'coins' ? 'Tickets' : 'Points'}.`);
         setConfirmAdjustOpen(false);
         return;
       }
 
-      const unit = adjustCurrency === 'coins' ? 'Coins' : 'pts';
+      const unit = adjustCurrency === 'coins' ? 'Tickets' : 'pts';
       setConfirmAdjustOpen(false);
       setAdjustOpen(false);
       setFeedback({
         tone: 'neutral',
-        message: `Updated ${selectedMember.first_name || 'Member'} ${adjustCurrency} balance to ${res.data.new_balance.toLocaleString()} ${unit}.`,
+        message: `Updated ${selectedMember.first_name || 'Member'} ${adjustCurrency === 'coins' ? 'Tickets' : 'Points'} balance to ${res.data.new_balance.toLocaleString()} ${unit}.`,
       });
       await onChanged();
       const freshProfileRes = await fetchFreshProfileRow(selectedMember.id);
@@ -361,25 +423,36 @@ export function AdminMembersView({
                       {flagged ? ' · Possible duplicate' : ''}
                     </p>
                   </div>
-                  <p className="font-display text-[15px] font-bold text-[#B8142C] tabular-nums shrink-0">
-                    {member.available_points.toLocaleString()} pts
-                  </p>
+                  <div className="shrink-0 text-right space-y-1">
+                    <p className="font-display text-[15px] font-bold text-[#B8142C] tabular-nums">
+                      {member.available_points.toLocaleString()} pts
+                    </p>
+                    <TicketBadge variant="pill" count={Number(member.ticket_balance ?? 0)} />
+                  </div>
                 </div>
 
-                <div className="flex gap-2 border-t border-[#F0EBE8] pt-3">
+                <div className="flex flex-wrap gap-2 border-t border-[#F0EBE8] pt-3">
                   <button
                     type="button"
                     onClick={() => void openMember(member)}
-                    className="min-h-[40px] flex-1 rounded-lg border border-[#DDD6D2] bg-white text-[12px] font-semibold text-[#1A1615] cursor-pointer"
+                    className="min-h-[40px] flex-1 rounded-lg border border-[#DDD6D2] bg-white px-2 text-[12px] font-semibold text-[#1A1615] cursor-pointer whitespace-nowrap"
                   >
                     Details
                   </button>
                   <button
                     type="button"
-                    onClick={() => openAdjustModal(member)}
-                    className="min-h-[40px] flex-1 rounded-lg bg-[#191615] text-[12px] font-semibold text-white cursor-pointer"
+                    onClick={() => openSendTicketsModal(member)}
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-lg border border-[#D4AF37] bg-[#FFF8E6] px-2 text-[12px] font-bold text-[#7A4D05] hover:bg-[#FCECC0] cursor-pointer whitespace-nowrap"
                   >
-                    Adjust Points
+                    <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Send Tickets</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAdjustModal(member)}
+                    className="min-h-[40px] flex-1 rounded-lg bg-[#191615] px-2 text-[12px] font-semibold text-white cursor-pointer whitespace-nowrap"
+                  >
+                    Points
                   </button>
                 </div>
               </article>
@@ -443,7 +516,17 @@ export function AdminMembersView({
                 </div>
               </div>
 
+              <TicketBadge count={Number(selectedMember.ticket_balance ?? 0)} />
+
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => openSendTicketsModal(selectedMember)}
+                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37] bg-gradient-to-r from-[#FFF7DF] to-[#F8E2A6] px-4 text-[13px] font-bold text-[#6E0816] hover:brightness-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Ticket className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Send Tickets</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => openAdjustModal(selectedMember, true)}
@@ -586,14 +669,14 @@ export function AdminMembersView({
                 Adjust Wallet Balance
               </h3>
               <p className="text-[11px] text-[#FFF5E4]/85 tabular-nums">
-                Points: {selectedMember.available_points.toLocaleString()} pts · Coins:{' '}
-                {(selectedMember.coins_balance ?? 0).toLocaleString()}
+                Points: {selectedMember.available_points.toLocaleString()} pts · Tickets:{' '}
+                {Number(selectedMember.ticket_balance ?? 0).toLocaleString()}
               </p>
             </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
-            {/* Currency selector: Points vs Coins */}
+            {/* Currency selector: Points vs Tickets */}
             <div>
               <p className="mb-1.5 text-[12px] font-semibold text-[#1A1615]">Select Wallet</p>
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] p-1">
@@ -617,7 +700,7 @@ export function AdminMembersView({
                       : 'text-[#5E5552] hover:text-[#1A1615]'
                   }`}
                 >
-                  Coins (₱40 Deals)
+                  Tickets
                 </button>
               </div>
             </div>
@@ -645,14 +728,14 @@ export function AdminMembersView({
 
             <div>
               <label className="mb-1 block text-[12px] font-medium text-[#1A1615]">
-                Amount ({adjustCurrency === 'coins' ? 'Coins' : 'Points'}){' '}
+                Amount ({adjustCurrency === 'coins' ? 'Tickets' : 'Points'}){' '}
                 {adjustMode === 'correction' ? '(use − for negative)' : ''}
               </label>
               <input
                 type="number"
                 value={adjustAmount}
                 onChange={(e) => setAdjustAmount(e.target.value)}
-                placeholder={adjustCurrency === 'coins' ? 'e.g. 40' : 'e.g. 50'}
+                placeholder={adjustCurrency === 'coins' ? 'e.g. 1' : 'e.g. 50'}
                 className="h-11 w-full rounded-xl border border-[#DDD6D2] px-3.5 text-[14px] tabular-nums"
               />
             </div>
@@ -694,9 +777,9 @@ export function AdminMembersView({
 
       <ConfirmActionDialog
         open={confirmAdjustOpen}
-        title={`Confirm ${adjustCurrency === 'coins' ? 'Coins' : 'Points'} Adjustment`}
+        title={`Confirm ${adjustCurrency === 'coins' ? 'Tickets' : 'Points'} Adjustment`}
         description={`Apply ${signedAdjustAmount >= 0 ? '+' : ''}${signedAdjustAmount} ${
-          adjustCurrency === 'coins' ? 'Coins' : 'pts'
+          adjustCurrency === 'coins' ? 'Tickets' : 'pts'
         } to ${selectedMember?.first_name || 'this member'}?${
           adjustReason.trim() ? ` Note: "${adjustReason.trim()}".` : ''
         }`}
@@ -725,6 +808,86 @@ export function AdminMembersView({
         onConfirm={executeStatusChange}
         onCancel={() => setStatusConfirmTarget(null)}
       />
+
+      {ticketTarget ? (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex w-full max-w-[430px] flex-col justify-end bg-black/55 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="send-tickets-title"
+        >
+          <div className="rounded-t-3xl border-t border-[#D4AF37] bg-[#FFFDF9] p-5 pb-[max(20px,env(safe-area-inset-bottom))] space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3
+                  id="send-tickets-title"
+                  className="inline-flex items-center gap-1.5 font-display text-[17px] font-bold text-[#6E0816]"
+                >
+                  <Ticket className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                  <span>Send Promo Tickets</span>
+                </h3>
+                <p className="mt-0.5 text-[12px] text-[#5E5552]">
+                  Member:{' '}
+                  <strong>
+                    {[ticketTarget.first_name, ticketTarget.last_name].filter(Boolean).join(' ') ||
+                      'Member'}
+                  </strong>{' '}
+                  · Current: {formatTicketCount(Number(ticketTarget.ticket_balance ?? 0))}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[12px] font-semibold text-[#1A1615]">
+                  Tickets to Send (use − to deduct)
+                </label>
+                <input
+                  type="number"
+                  step={1}
+                  value={ticketAmount}
+                  onChange={(e) => setTicketAmount(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[14px] font-bold tabular-nums focus:border-[#B8142C] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-[#5E5552]">
+                  Note <span className="text-[#827874]">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={ticketNote}
+                  onChange={(e) => setTicketNote(e.target.value)}
+                  placeholder="e.g. Reward for Photo/Video task"
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[13px] focus:border-[#B8142C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {ticketError ? <StatusNotice tone="warning" message={ticketError} /> : null}
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                disabled={sendingTickets}
+                onClick={() => setTicketTarget(null)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sendingTickets}
+                onClick={() => void handleSendTickets()}
+                className="min-h-[44px] flex-1 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] text-[13px] font-bold text-white hover:brightness-105 cursor-pointer disabled:opacity-60"
+              >
+                {sendingTickets ? 'Sending…' : 'Send Tickets'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

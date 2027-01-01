@@ -393,7 +393,7 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
           <EmptyState
             icon={<Tag className="h-5 w-5" aria-hidden="true" />}
             title="No products in this view"
-            description="Add a Piso Deal, Freebie, or Reward product with up to 5 compressed photos, badges, and variants."
+            description="Add a Promo, Reward, or Freebie product with up to 5 compressed photos, badges, and variants."
             compact
           />
         </div>
@@ -417,6 +417,8 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
                     <img
                       src={cover}
                       alt={p.name}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() => setFailedThumbnails((prev) => ({ ...prev, [cover]: true }))}
                       className={`h-full w-full object-cover ${isSoldOut ? 'grayscale-[45%] opacity-75' : ''}`}
@@ -452,7 +454,7 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] font-medium text-[#A97E2F]">
-                        {p.category.replace('_', ' ')} ·{' '}
+                        {p.category === 'piso_deal' ? 'Promo' : p.category.replace('_', ' ')} ·{' '}
                         {p.is_archived ? 'Archived' : p.is_available ? 'Available' : 'Hidden'}
                       </p>
                       <h3 className="font-display text-[15px] font-bold text-[#1A1615] truncate">
@@ -585,9 +587,9 @@ export function AdminProductsView({ adminId, products, onChanged }: AdminProduct
                   onChange={(e) => setCategory(e.target.value as ProductCategory)}
                   className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3 text-[14px] focus:border-[#B8142C] focus:outline-none"
                 >
-                  <option value="piso_deal">Piso Deal</option>
-                  <option value="freebie">Freebie</option>
+                  <option value="piso_deal">Promo (₱45 + 1 Ticket)</option>
                   <option value="reward">Reward</option>
+                  <option value="freebie">Freebie</option>
                 </select>
               </div>
 

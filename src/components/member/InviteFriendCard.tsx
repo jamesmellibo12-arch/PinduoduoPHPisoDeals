@@ -38,7 +38,7 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
     }
   };
 
-  const shareText = `Join me on PINDUODUO PH and earn free Rewards & Piso Deals! Use my invite link: ${inviteLink}`;
+  const shareText = `Join me on PINDUODUO PH and earn free Rewards & Promo! Use my invite link: ${inviteLink}`;
   const messengerShareUrl = inviteLink
     ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteLink)}&quote=${encodeURIComponent(shareText)}`
     : '';

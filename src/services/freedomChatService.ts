@@ -134,6 +134,10 @@ function normalizeMemberCard(raw: Record<string, unknown>, fallbackUserId: strin
       raw.coins_balance !== undefined && raw.coins_balance !== null && Number.isFinite(Number(raw.coins_balance))
         ? Number(raw.coins_balance)
         : null,
+    ticket_balance:
+      raw.ticket_balance !== undefined && raw.ticket_balance !== null && Number.isFinite(Number(raw.ticket_balance))
+        ? Number(raw.ticket_balance)
+        : null,
     bio: typeof raw.bio === 'string' && raw.bio.trim() ? raw.bio.trim() : null,
     favorite_verse:
       typeof raw.favorite_verse === 'string' && raw.favorite_verse.trim()
@@ -549,15 +553,23 @@ export async function fetchPublicMemberCard(
 
   const card = normalizeMemberCard(row as Record<string, unknown>, userId);
 
-  if (card.birthday === null || card.hobbies === null) {
+  if (card.birthday === null || card.hobbies === null || card.ticket_balance === null) {
     try {
       const { data: extraRow, error: extraErr } = await supabase
         .from('profiles')
-        .select('birthday, hobbies')
+        .select('ticket_balance, birthday, hobbies')
         .eq('id', userId)
         .maybeSingle();
       if (!extraErr && extraRow && typeof extraRow === 'object') {
         const rec = extraRow as Record<string, unknown>;
+        if (
+          card.ticket_balance === null &&
+          rec.ticket_balance !== undefined &&
+          rec.ticket_balance !== null &&
+          Number.isFinite(Number(rec.ticket_balance))
+        ) {
+          card.ticket_balance = Number(rec.ticket_balance);
+        }
         if (card.birthday === null && typeof rec.birthday === 'string' && rec.birthday.trim()) {
           card.birthday = rec.birthday.trim();
         }

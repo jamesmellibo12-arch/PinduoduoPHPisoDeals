@@ -65,7 +65,7 @@ export function StorePausedScreen({
           </div>
 
           <div className="rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] px-4 py-3 text-[12px] text-[#6E511B]">
-            Your Points, Coins, and orders are safely saved while we restock.
+            Your Points, Tickets, and orders are safely saved while we restock.
           </div>
 
           <div className="space-y-2.5 pt-1">

@@ -88,6 +88,7 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
 
   const normalized = data as unknown as UserProfile;
   const coercedCoins = Number(normalized.coins_balance ?? 0);
+  const coercedTickets = Number(normalized.ticket_balance ?? 0);
   const coercedAvailable = Number(normalized.available_points ?? 0);
   const coercedLifetime = Number(normalized.lifetime_points ?? 0);
   const coercedRedeemed = Number(normalized.redeemed_points ?? 0);
@@ -97,6 +98,7 @@ export async function fetchVerifiedProfile(userId: string): Promise<ServiceResul
       ...normalized,
       available_points: Number.isFinite(coercedAvailable) ? coercedAvailable : 0,
       coins_balance: Number.isFinite(coercedCoins) ? coercedCoins : 0,
+      ticket_balance: Number.isFinite(coercedTickets) ? coercedTickets : 0,
       lifetime_points: Number.isFinite(coercedLifetime) ? coercedLifetime : 0,
       redeemed_points: Number.isFinite(coercedRedeemed) ? coercedRedeemed : 0,
       referral_code: normalized.referral_code ?? null,

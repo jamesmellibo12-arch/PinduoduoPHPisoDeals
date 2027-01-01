@@ -1,4 +1,4 @@
-import { AlertCircle, Coins, Gift, Sparkles, Star, X } from 'lucide-react';
+import { AlertCircle, Gift, Sparkles, Star, Ticket, X } from 'lucide-react';
 import { type WelcomeVoucherSettings } from '../../types/domain';
 
 export const WELCOME_VOUCHER_POPUP_KEY = 'pdd_show_welcome_voucher_popup';
@@ -95,8 +95,8 @@ export function WelcomeVoucherTicket({
             <span>+{bonusPoints.toLocaleString()} Points</span>
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFE59B]/70 bg-[#D4AF37]/25 px-3 py-1 text-[12px] font-extrabold text-[#FFFDF5] tabular-nums">
-            <Coins className="h-3.5 w-3.5 text-[#FFE59B]" aria-hidden="true" />
-            <span>+{bonusCoins.toLocaleString()} Coins</span>
+            <Ticket className="h-3.5 w-3.5 text-[#FFE59B]" aria-hidden="true" />
+            <span>+{bonusCoins.toLocaleString()} Tickets</span>
           </span>
         </div>
 

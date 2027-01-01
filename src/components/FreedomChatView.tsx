@@ -504,7 +504,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
               Welcome to Freedom Chat!
             </p>
             <p className="mt-1 max-w-xs text-[12px] text-[#5E5552]">
-              Say hello, share blessings, or celebrate your latest Piso Deal win with the community.
+              Say hello, share blessings, or celebrate your latest Promo win with the community.
             </p>
           </div>
         ) : (

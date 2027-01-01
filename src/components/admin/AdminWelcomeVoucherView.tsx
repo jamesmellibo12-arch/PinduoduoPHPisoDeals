@@ -77,7 +77,7 @@ export function AdminWelcomeVoucherView({ adminId }: { adminId: string }) {
     if (Number(bonusPoints) < 0 || Number(bonusCoins) < 0) {
       setFeedback({
         tone: 'warning',
-        message: 'Bonus Points and Bonus Coins must be 0 or higher.',
+        message: 'Bonus Points and Bonus Tickets must be 0 or higher.',
       });
       return;
     }
@@ -103,7 +103,7 @@ export function AdminWelcomeVoucherView({ adminId }: { adminId: string }) {
       setFeedback({
         tone: 'neutral',
         message: res.data.is_enabled
-          ? `Welcome Voucher saved! Unclaimed members will see +${res.data.bonus_points} Points & +${res.data.bonus_coins} Coins.`
+          ? `Welcome Voucher saved! Unclaimed members will see +${res.data.bonus_points} Points & +${res.data.bonus_coins} Tickets.`
           : 'Welcome Voucher saved and currently disabled.',
       });
     } catch (err) {
@@ -128,7 +128,7 @@ export function AdminWelcomeVoucherView({ adminId }: { adminId: string }) {
         <p className="text-[12px] leading-relaxed text-[#5E5552]">
           Configure the one-time bonus voucher shown as a surprise pop-up after registration and as
           a ticket right below Daily Check-In on Member Home until claimed. Once claimed, it credits
-          both Points and Coins directly into live balances and disappears permanently.
+          both Points and Tickets directly into live balances and disappears permanently.
         </p>
 
         {loading ? (
@@ -214,7 +214,7 @@ export function AdminWelcomeVoucherView({ adminId }: { adminId: string }) {
                   htmlFor="welcome-voucher-coins"
                   className="mb-1 block text-[12px] font-semibold text-[#4C4340]"
                 >
-                  Bonus Coins (&ge; 0)
+                  Bonus Tickets (&ge; 0)
                 </label>
                 <input
                   id="welcome-voucher-coins"

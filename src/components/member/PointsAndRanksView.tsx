@@ -8,7 +8,7 @@ import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
 } from '../../config/leadership';
-import { CoinsHistoryList } from './CoinsHistoryList';
+import { TicketHistoryList } from './TicketHistoryList';
 import {
   type CoinsLedgerRow,
   type LeaderboardEntry,
@@ -16,6 +16,7 @@ import {
   type MyLeaderboardRank,
   type PointsLedgerRow,
   type PublicMemberCard,
+  type TicketLedgerRow,
 } from '../../types/domain';
 
 interface PointsAndRanksViewProps {
@@ -24,6 +25,7 @@ interface PointsAndRanksViewProps {
   ranks: MembershipRank[];
   ledger: PointsLedgerRow[];
   coinsLedger?: CoinsLedgerRow[];
+  ticketLedger?: TicketLedgerRow[];
   leaderboard: LeaderboardEntry[];
   myRank: MyLeaderboardRank | null;
   loading: boolean;
@@ -37,7 +39,7 @@ export function PointsAndRanksView({
   lifetimePoints,
   ranks,
   ledger,
-  coinsLedger = [],
+  ticketLedger = [],
   leaderboard,
   myRank,
   loading,
@@ -45,7 +47,7 @@ export function PointsAndRanksView({
   hideOwnRank = false,
   onRefreshLeaderboard,
 }: PointsAndRanksViewProps) {
-  const [subTab, setSubTab] = useState<'ledger' | 'coins' | 'ranks' | 'leaderboard'>('ledger');
+  const [subTab, setSubTab] = useState<'ledger' | 'tickets' | 'ranks' | 'leaderboard'>('ledger');
   const [selectedMember, setSelectedMember] = useState<{
     userId: string;
     name: string;
@@ -100,7 +102,7 @@ export function PointsAndRanksView({
           {(
             [
               { id: 'ledger', label: 'Points History' },
-              { id: 'coins', label: 'Coins History' },
+              { id: 'tickets', label: 'Ticket History' },
               { id: 'ranks', label: 'Ranks' },
               { id: 'leaderboard', label: 'Top 5' },
             ] as const
@@ -189,15 +191,15 @@ export function PointsAndRanksView({
         </div>
       ) : null}
 
-      {subTab === 'coins' ? (
+      {subTab === 'tickets' ? (
         <div className="overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold">
           <div className="border-b border-[#EFE6DC] bg-[#FFFBF2] px-4 py-3">
-            <p className="font-display text-[14px] font-bold text-[#7A4D05]">Coins History</p>
+            <p className="font-display text-[14px] font-bold text-[#7A4D05]">Ticket History</p>
             <p className="text-[11px] text-[#8E6514]">
-              Welcome bonuses, ₱40 Piso Deal deductions, and Coin refunds
+              Tickets earned from Photo &amp; Video Tasks and ₱45 Promo order deductions
             </p>
           </div>
-          <CoinsHistoryList rows={coinsLedger} loading={loading} />
+          <TicketHistoryList rows={ticketLedger} loading={loading} />
         </div>
       ) : null}
 
@@ -402,6 +404,7 @@ export function PointsAndRanksView({
                           available_points: entry.available_points,
                           lifetime_points: entry.lifetime_points,
                           coins_balance: entry.coins_balance ?? null,
+                          ticket_balance: entry.ticket_balance ?? null,
                           phone_number: entry.phone_number ?? null,
                           birthday: entry.birthday ?? null,
                           hobbies: entry.hobbies ?? null,

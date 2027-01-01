@@ -25,6 +25,7 @@ export interface UserProfile {
   status: AccountStatus;
   available_points: number;
   coins_balance?: number;
+  ticket_balance?: number;
   referral_code?: string | null;
   welcome_voucher_claimed?: boolean;
   lifetime_points: number;
@@ -94,6 +95,15 @@ export interface CheckInRpcResult {
 
 export type ProductCategory = 'piso_deal' | 'freebie' | 'reward';
 
+/**
+ * Matches any legacy or new Promo/Piso Deal category value without deleting or hiding items.
+ */
+export function isPromoCategory(category: unknown): boolean {
+  if (typeof category !== 'string') return false;
+  const normalized = category.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return normalized === 'piso_deal' || normalized === 'piso_deals' || normalized === 'promo';
+}
+
 // Legacy aliases retained for existing AdminDashboard until Batch B
 export type DealCategory = 'piso_deal' | 'freebie';
 export type RedemptionStatus = 'pending' | 'approved' | 'declined' | 'fulfilled';
@@ -101,7 +111,7 @@ export type RedemptionStatus = 'pending' | 'approved' | 'declined' | 'fulfilled'
 export const PRODUCT_BADGE_PRESETS = [
   'Best Seller',
   'Hot Sell',
-  'Piso Deal',
+  'Promo',
   'Flash Freebie',
   'New Arrival',
   'Limited Stock',
@@ -117,6 +127,8 @@ export const DEFAULT_COURIER = 'J&T Express';
 export const COURIER_OPTIONS = ['J&T Express', 'Flash Express'] as const;
 export type CourierOption = (typeof COURIER_OPTIONS)[number];
 export const PISO_DEAL_COINS_COST = 40;
+export const PROMO_TICKET_COST = 1;
+export const PROMO_PESO_PRICE = 45;
 export const DEFAULT_ESTIMATED_DELIVERY = 'Estimated 30 days';
 
 export interface Product {
@@ -355,6 +367,7 @@ export interface LeaderboardEntry {
   available_points: number;
   lifetime_points: number;
   coins_balance?: number;
+  ticket_balance?: number;
   avatar_url?: string | null;
   avatar_preset?: string | null;
   phone_number?: string | null;
@@ -421,6 +434,7 @@ export interface PublicMemberCard {
   available_points: number;
   lifetime_points: number;
   coins_balance?: number | null;
+  ticket_balance?: number | null;
   bio: string | null;
   favorite_verse: string | null;
   birthday?: string | null;
@@ -546,6 +560,18 @@ export interface CoinsLedgerRow {
   created_at: string;
 }
 
+export interface TicketLedgerRow {
+  id: string;
+  user_id: string;
+  amount: number;
+  prev_balance: number;
+  new_balance: number;
+  reason: string;
+  type?: string | null;
+  ref_id?: string | null;
+  created_at: string;
+}
+
 export type ProductReviewStatus = 'Pending' | 'Approved' | 'Rejected';
 export type ProductReviewMediaType = 'photo' | 'video';
 
@@ -643,3 +669,88 @@ export interface VideoWatchClaimResult {
   already_claimed?: boolean;
 }
 
+export const PILIKART_LOCATIONS = ['Piligayon', 'Kibaga', 'Balubal'] as const;
+export type PilikartLocation = (typeof PILIKART_LOCATIONS)[number];
+
+export const PILIKART_PAYMENT_METHODS = ['GCash', 'Cash on Delivery'] as const;
+export type PilikartPaymentMethod = (typeof PILIKART_PAYMENT_METHODS)[number];
+
+export const PILIKART_ORDER_STATUSES = [
+  'Payment Pending',
+  'Pending',
+  'Processing',
+  'Confirmed',
+  'Out for Delivery',
+  'Delivered',
+  'Cancelled',
+] as const;
+export type PilikartOrderStatus = (typeof PILIKART_ORDER_STATUSES)[number];
+
+export const PILIKART_GCASH_NUMBER = '09618768471';
+export const PILIKART_GCASH_ACCOUNT_LABEL = '09618768471 - JM';
+export const PILIKART_CART_STORAGE_KEY = 'pdd_pilikart_cart';
+
+export interface PilikartCartItem {
+  key: string;
+  product_id: string;
+  name: string;
+  price_php: number;
+  stock: number;
+  quantity: number;
+  color: string | null;
+  size: string | null;
+  image_url: string | null;
+  selected: boolean;
+}
+
+export interface PilikartOrderCartItem {
+  product_id: string;
+  name: string;
+  price_php: number;
+  quantity: number;
+  color: string | null;
+  size: string | null;
+  image_url: string | null;
+}
+
+export interface PilikartProduct {
+  id: string;
+  name: string;
+  description: string;
+  price_php: number;
+  stock: number;
+  rating: number;
+  sold_count: number;
+  photo_urls: string[];
+  colors: string[];
+  sizes: string[];
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface PilikartOrder {
+  id: string;
+  order_number?: string | null;
+  user_id: string;
+  product_id: string | null;
+  product_name: string;
+  product_image?: string | null;
+  unit_price_php: number;
+  quantity: number;
+  total_php: number;
+  color: string | null;
+  size: string | null;
+  cart_items?: PilikartOrderCartItem[] | null;
+  location: PilikartLocation | string;
+  recipient_name: string;
+  phone_number: string;
+  street_address: string;
+  payment_method: PilikartPaymentMethod | string;
+  status: PilikartOrderStatus | string;
+  gcash_proof_url?: string | null;
+  cancel_reason?: string | null;
+  note?: string | null;
+  created_at: string;
+  updated_at?: string;
+}

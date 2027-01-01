@@ -9,6 +9,7 @@ const overlayStack: StackEntry[] = [];
 let listenerAttached = false;
 let pendingBackTimer: number | null = null;
 let pendingBackLayerId: string | null = null;
+let syntheticBackInFlight = 0;
 
 function cancelPendingBack(): string | null {
   if (pendingBackTimer !== null && typeof window !== 'undefined') {
@@ -21,6 +22,14 @@ function cancelPendingBack(): string | null {
 }
 
 function handleGlobalPopState(event: PopStateEvent) {
+  // If this popstate was caused by a programmatic window.history.back() issued
+  // by removeLayer() after a UI Back button already updated React state, consume
+  // it strictly for history alignment and never pop any underlying screen/tab.
+  if (syntheticBackInFlight > 0) {
+    syntheticBackInFlight -= 1;
+    return;
+  }
+
   // Clear any pending synthetic back scheduled before a user/browser popstate fired
   cancelPendingBack();
 
@@ -115,10 +124,11 @@ function removeLayer(id: string) {
       if (!targetId) return;
       try {
         if (window.history.state?.pddLayerId === targetId) {
+          syntheticBackInFlight += 1;
           window.history.back();
         }
       } catch {
-        // Ignore history API restrictions
+        syntheticBackInFlight = Math.max(0, syntheticBackInFlight - 1);
       }
     }, 0);
   }

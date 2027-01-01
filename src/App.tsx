@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandLogo } from './components/BrandLogo';
+import { NetworkStatusBanner } from './components/NetworkStatusBanner';
 import { PopupAnnouncementModal } from './components/PopupAnnouncementModal';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { SplashScreen } from './components/SplashScreen';
@@ -276,6 +277,7 @@ export default function App() {
   return (
     <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center">
       <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-clip shadow-2xl app-canvas-texture flex flex-col">
+        <NetworkStatusBanner />
         <PwaUpdateBanner />
         {renderMainContent()}
         <PopupAnnouncementModal ready={!showSplash && !booting} />

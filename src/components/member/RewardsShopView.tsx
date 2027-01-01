@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, MapPin, Search, ShoppingBag, Tag, X } from 'lucide-react';
 import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
 import { EmptyState } from '../EmptyState';
+import { FadeProductImage } from '../FadeProductImage';
 import { StarRatingDisplay } from '../StarRatingDisplay';
+import { TicketBadge } from '../TicketBadge';
 import {
+  isPromoCategory,
   type ProductCategory,
   type ProductWithDetails,
   type ShippingAddress,
@@ -102,7 +105,6 @@ export function RewardsShopView({
   const [filter, setFilter] = useState<'all' | ProductCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<ProductWithDetails | null>(null);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [shuffleState, setShuffleState] = useState<SessionShuffleState>(() => {
     return loadSessionShuffleState() ?? { ids: [], shuffledAt: 0 };
   });
@@ -222,7 +224,11 @@ export function RewardsShopView({
 
   const filtered = useMemo(() => {
     const byCategory =
-      filter === 'all' ? orderedProducts : orderedProducts.filter((p) => p.category === filter);
+      filter === 'all'
+        ? orderedProducts
+        : filter === 'piso_deal'
+          ? orderedProducts.filter((p) => isPromoCategory(p.category))
+          : orderedProducts.filter((p) => p.category === filter);
     const q = searchQuery.trim().toLowerCase();
     if (!q) return byCategory;
     return byCategory.filter(
@@ -264,13 +270,16 @@ export function RewardsShopView({
   return (
     <div className="space-y-4">
       <div className="animate-fade-up flex flex-col gap-3 rounded-2xl border border-[#E9D3A1] bg-white p-3.5 card-featured-gold">
-        <div className="px-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
-            Available Points
-          </p>
-          <p className="font-display text-[22px] font-bold text-[#B8142C] tabular-nums leading-tight">
-            {availablePoints.toLocaleString()} pts
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
+              Available Points
+            </p>
+            <p className="font-display text-[22px] font-bold text-[#B8142C] tabular-nums leading-tight">
+              {availablePoints.toLocaleString()} pts
+            </p>
+          </div>
+          <TicketBadge variant="pill" count={Number(profile?.ticket_balance ?? 0)} />
         </div>
 
         {/* Search input (preserved when returning from Product Detail) */}
@@ -283,7 +292,7 @@ export function RewardsShopView({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Piso Deals, Freebies, or Rewards…"
+            placeholder="Search Promo, Rewards, or Freebies…"
             aria-label="Search rewards"
             className="h-10 w-full rounded-xl border border-[#E5DDD5] bg-[#FFFDF9] pl-9 pr-9 text-[13px] text-[#1A1615] placeholder:text-[#9A908C] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
           />
@@ -307,9 +316,9 @@ export function RewardsShopView({
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'piso_deal', label: 'Piso Deals' },
-              { id: 'freebie', label: 'Freebies' },
+              { id: 'piso_deal', label: 'Promo' },
               { id: 'reward', label: 'Rewards' },
+              { id: 'freebie', label: 'Freebies' },
             ] as const
           ).map((tab) => (
             <button
@@ -338,8 +347,15 @@ export function RewardsShopView({
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="h-60 animate-pulse rounded-2xl border border-[#E9D3A1]/50 bg-white/80 card-elevated"
-            />
+              className="overflow-hidden rounded-2xl border border-[#E9D3A1]/50 bg-white card-elevated"
+            >
+              <div className="skeleton-ivory aspect-square w-full" />
+              <div className="space-y-2 p-2.5">
+                <div className="skeleton-ivory h-3 w-3/4 rounded-full" />
+                <div className="skeleton-ivory h-3 w-1/2 rounded-full" />
+                <div className="skeleton-ivory h-4 w-2/5 rounded-full" />
+              </div>
+            </div>
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -361,7 +377,6 @@ export function RewardsShopView({
               (a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order,
             );
             const cover = images[0]?.image_url ?? null;
-            const coverBroken = !cover || failedImages[cover];
             const totalStock = product.stock;
             const isSoldOut = totalStock <= 0;
             const meta = getCategoryFulfillmentMeta(product.category);
@@ -381,22 +396,16 @@ export function RewardsShopView({
                 aria-label={`View details for ${product.name}`}
                 className="group flex flex-col overflow-hidden rounded-2xl border border-[#E9D3A1]/70 bg-white text-left transition-all hover:border-[#C59B42] cursor-pointer card-elevated focus:outline-none focus:ring-2 focus:ring-[#B8142C]/35"
               >
-                <div className="relative aspect-square w-full overflow-hidden bg-[#F5F1EE]">
-                  {!coverBroken && cover ? (
-                    <img
-                      src={cover}
-                      alt={product.name}
-                      referrerPolicy="no-referrer"
-                      onError={() => setFailedImages((prev) => ({ ...prev, [cover]: true }))}
-                      className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-                        isSoldOut ? 'grayscale-[45%] opacity-75' : ''
-                      }`}
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
-                      <ShoppingBag className="h-8 w-8" aria-hidden="true" />
-                    </div>
-                  )}
+                <div className="relative aspect-square w-full overflow-hidden bg-[#F6EFE4]">
+                  <FadeProductImage
+                    src={cover}
+                    alt={product.name}
+                    dimmed={isSoldOut}
+                    className={`transition-transform duration-300 group-hover:scale-105 ${
+                      isSoldOut ? 'grayscale-[45%]' : ''
+                    }`}
+                    fallback={<ShoppingBag className="h-8 w-8" aria-hidden="true" />}
+                  />
 
                   {product.badge_label?.trim() ? (
                     <span className="absolute left-2 top-2 rounded-full border border-[#F5D487]/60 bg-gradient-to-r from-[#B8142C] to-[#8F0E21] px-2 py-0.5 text-[10px] font-bold text-[#FFF7E6] shadow-sm">

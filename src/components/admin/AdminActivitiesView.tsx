@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Image as ImageIcon, Plus, Trash2, Upload, Video, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Image as ImageIcon, Plus, Ticket, Trash2, Upload, Video, X } from 'lucide-react';
 import { EmptyState } from '../EmptyState';
 import { StatusNotice } from '../StatusNotice';
+import { formatTicketCount } from '../TicketBadge';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { getVideoLinkWarning } from '../../lib/imageCompression';
 import {
   adminDeleteActivity,
   adminReviewSubmission,
   adminSaveActivity,
+  adminSendMemberTickets,
   uploadActivitySampleMedia,
   type AdminSubmissionWithMeta,
 } from '../../services/adminService';
@@ -61,6 +63,54 @@ export function AdminActivitiesView({
   const [notesBySubId, setNotesBySubId] = useState<Record<string, string>>({});
   const [markingUnderReviewId, setMarkingUnderReviewId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Send Promo Tickets modal after reviewing a submission
+  const [ticketSub, setTicketSub] = useState<AdminSubmissionWithMeta | null>(null);
+  const [ticketAmount, setTicketAmount] = useState('1');
+  const [ticketNote, setTicketNote] = useState('');
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [sendingTickets, setSendingTickets] = useState(false);
+
+  useBackNavigation(Boolean(ticketSub) && !sendingTickets, () => setTicketSub(null));
+
+  const openSendTicketsForSub = (sub: AdminSubmissionWithMeta) => {
+    setTicketSub(sub);
+    setTicketAmount('1');
+    setTicketNote(`Task reward: ${sub.activity_title}`);
+    setTicketError(null);
+  };
+
+  const handleSendTicketsFromSub = async () => {
+    if (!ticketSub) return;
+    setTicketError(null);
+    const parsed = Math.round(Number(ticketAmount));
+    if (!Number.isFinite(parsed) || parsed === 0) {
+      setTicketError('Enter a non-zero whole number of Tickets.');
+      return;
+    }
+    setSendingTickets(true);
+    try {
+      const res = await adminSendMemberTickets({
+        memberId: ticketSub.user_id,
+        amount: parsed,
+        note: ticketNote.trim() || undefined,
+      });
+      if (res.status !== 'success' || !res.data) {
+        setTicketError(res.message ?? 'Could not send Tickets.');
+        return;
+      }
+      setFeedback({
+        tone: 'neutral',
+        message: `Sent ${formatTicketCount(parsed)} to ${ticketSub.member_name} (Balance: ${formatTicketCount(res.data.new_ticket_balance)}).`,
+      });
+      setTicketSub(null);
+      await onChanged();
+    } catch (err) {
+      setTicketError(err instanceof Error ? err.message : 'Could not send Tickets.');
+    } finally {
+      setSendingTickets(false);
+    }
+  };
 
   const getPointsInputValue = (sub: AdminSubmissionWithMeta) => {
     if (pointsBySubId[sub.id] !== undefined) return pointsBySubId[sub.id];
@@ -446,6 +496,14 @@ export function AdminActivitiesView({
                         >
                           Approve &amp; Send Points
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => openSendTicketsForSub(sub)}
+                          className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37] bg-[#FFF8E6] px-3 text-[12px] font-bold text-[#7A4D05] hover:bg-[#FCECC0] cursor-pointer"
+                        >
+                          <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>Send Promo Tickets</span>
+                        </button>
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -472,9 +530,19 @@ export function AdminActivitiesView({
                       </div>
                     </div>
                   ) : (
-                    <p className="text-[12px] font-medium text-[#1F7A5A] border-t border-[#F0EBE8] pt-2.5 tabular-nums">
-                      One-time reward paid (+{sub.reward_points_awarded} pts)
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EBE8] pt-2.5">
+                      <p className="text-[12px] font-medium text-[#1F7A5A] tabular-nums">
+                        One-time reward paid (+{sub.reward_points_awarded} pts)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openSendTicketsForSub(sub)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#D4AF37] bg-[#FFF8E6] px-2.5 text-[11px] font-bold text-[#7A4D05] hover:bg-[#FCECC0] cursor-pointer"
+                      >
+                        <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Send Tickets</span>
+                      </button>
+                    </div>
                   )}
                 </article>
               );
@@ -827,6 +895,79 @@ export function AdminActivitiesView({
         onConfirm={handleConfirmDeleteActivity}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      {ticketSub ? (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex w-full max-w-[430px] flex-col justify-end bg-black/55 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="activity-send-tickets-title"
+        >
+          <div className="rounded-t-3xl border-t border-[#D4AF37] bg-[#FFFDF9] p-5 pb-[max(20px,env(safe-area-inset-bottom))] space-y-4 shadow-2xl">
+            <div>
+              <h3
+                id="activity-send-tickets-title"
+                className="inline-flex items-center gap-1.5 font-display text-[17px] font-bold text-[#6E0816]"
+              >
+                <Ticket className="h-5 w-5 text-[#B8142C]" aria-hidden="true" />
+                <span>Send Promo Tickets</span>
+              </h3>
+              <p className="mt-0.5 text-[12px] text-[#5E5552]">
+                Award to <strong>{ticketSub.member_name}</strong> for &ldquo;{ticketSub.activity_title}&rdquo;
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[12px] font-semibold text-[#1A1615]">
+                  Number of Tickets
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={ticketAmount}
+                  onChange={(e) => setTicketAmount(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[14px] font-bold tabular-nums focus:border-[#B8142C] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-[#5E5552]">
+                  Note <span className="text-[#827874]">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={ticketNote}
+                  onChange={(e) => setTicketNote(e.target.value)}
+                  placeholder="Optional note for member"
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3.5 text-[13px] focus:border-[#B8142C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {ticketError ? <StatusNotice tone="warning" message={ticketError} /> : null}
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                disabled={sendingTickets}
+                onClick={() => setTicketSub(null)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sendingTickets}
+                onClick={() => void handleSendTicketsFromSub()}
+                className="min-h-[44px] flex-1 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] text-[13px] font-bold text-white hover:brightness-105 cursor-pointer disabled:opacity-60"
+              >
+                {sendingTickets ? 'Sending…' : 'Send Tickets'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
