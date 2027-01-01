@@ -407,6 +407,78 @@
   animation: burst-pop 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes checkin-spring-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(24px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-4px);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(0.985) translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes checkin-points-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes checkin-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2) rotate(18deg);
+  }
+}
+
+@keyframes checkin-gift-glow {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(255, 229, 155, 0.45), 0 0 36px rgba(212, 175, 55, 0.28);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 28px rgba(255, 229, 155, 0.85), 0 0 54px rgba(212, 175, 55, 0.48);
+    transform: scale(1.05);
+  }
+}
+
+.checkin-modal-pop {
+  animation: checkin-spring-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.checkin-points-reveal {
+  animation: checkin-points-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.checkin-star-twinkle {
+  animation: checkin-twinkle 1.6s ease-in-out infinite;
+}
+
+.checkin-gift-emblem {
+  animation: checkin-gift-glow 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .sparkle-bokeh,
@@ -421,7 +493,11 @@
   .popup-sparkle-soft,
   .btn-shimmer-gold::after,
   .confetti-coin,
-  .burst-badge {
+  .burst-badge,
+  .checkin-modal-pop,
+  .checkin-points-reveal,
+  .checkin-star-twinkle,
+  .checkin-gift-emblem {
     animation: none !important;
   }
 

@@ -104,10 +104,40 @@ export function ProductDetailView({
     };
   }, [product.id]);
 
+  // Guarantee no stuck scroll/pointer lock can ever persist on unmount
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+        document.body.style.pointerEvents = '';
+        document.documentElement.style.overflow = '';
+        document.documentElement.style.pointerEvents = '';
+        const rootEl = document.getElementById('root');
+        if (rootEl) {
+          rootEl.style.overflow = '';
+          rootEl.style.pointerEvents = '';
+        }
+      }
+    };
+  }, []);
+
+  const closeVariantSheet = useCallback(() => {
+    setVariantSheetOpen(false);
+  }, []);
+
+  // Always keep variant sheet closed whenever leaving the detail step
+  useEffect(() => {
+    if (step !== 'detail') {
+      setVariantSheetOpen(false);
+    }
+  }, [step]);
+
   // Separate Back layers ensure hardware/browser Back steps:
   // variantSheet -> Product Detail -> Rewards tab, and checkout -> Product Detail -> Rewards tab
   // (useBackNavigation swaps layers via history.replaceState when transitioning Sheet -> Checkout).
   const handleRootBack = useCallback(() => {
+    setVariantSheetOpen(false);
+    setReviewLightbox(null);
     if (step === 'success') {
       void onBackToRewards();
       return;
@@ -115,9 +145,16 @@ export function ProductDetailView({
     onClose();
   }, [onBackToRewards, onClose, step]);
 
+  const handleCheckoutBack = useCallback(() => {
+    setVariantSheetOpen(false);
+    setStep('detail');
+  }, []);
+
+  const isVariantSheetActive = variantSheetOpen && step === 'detail';
+
   useBackNavigation(true, handleRootBack);
-  useBackNavigation(step === 'checkout', () => setStep('detail'));
-  useBackNavigation(variantSheetOpen, () => setVariantSheetOpen(false));
+  useBackNavigation(step === 'checkout', handleCheckoutBack);
+  useBackNavigation(isVariantSheetActive, closeVariantSheet);
   useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
 
   // Always keep a valid variant selected when options exist, or safely null (displayed as "Default").
@@ -207,7 +244,7 @@ export function ProductDetailView({
         availablePoints={safeAvailablePoints}
         draft={checkoutDraft}
         onDraftChange={setCheckoutDraft}
-        onBack={() => setStep('detail')}
+        onBack={handleCheckoutBack}
         onOrderSuccess={(order) => {
           setCompletedOrder(order);
           setStep('success');
@@ -628,21 +665,21 @@ export function ProductDetailView({
       </div>
 
       {/* Shopee / Lazada-Style Bottom Confirmation Sheet on "Redeem" */}
-      {variantSheetOpen ? (
+      {isVariantSheetActive ? (
         <div
-          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col justify-end"
+          key="variant-confirmation-sheet"
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col justify-end pointer-events-auto"
           role="dialog"
           aria-modal="true"
           aria-label="Confirm reward selection"
         >
-          <button
-            type="button"
-            aria-label="Close selection sheet"
-            onClick={() => setVariantSheetOpen(false)}
-            className="absolute inset-0 bg-black/50 backdrop-blur-[1px] cursor-pointer"
+          <div
+            onClick={closeVariantSheet}
+            aria-hidden="true"
+            className="absolute inset-0 bg-black/50 cursor-pointer pointer-events-auto"
           />
 
-          <div className="relative z-10 flex max-h-[82dvh] flex-col rounded-t-3xl border-t border-[#E9D3A1] bg-[#FFFDF9] shadow-2xl">
+          <div className="relative z-10 flex max-h-[82dvh] flex-col rounded-t-3xl border-t border-[#E9D3A1] bg-[#FFFDF9] shadow-2xl pointer-events-auto">
             {/* Sheet Header: Thumbnail, Price & Close */}
             <div className="flex items-start gap-3 border-b border-[#EFE6DC] p-4">
               <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#E9D3A1] bg-[#F5F1EE]">
@@ -674,7 +711,7 @@ export function ProductDetailView({
 
               <button
                 type="button"
-                onClick={() => setVariantSheetOpen(false)}
+                onClick={closeVariantSheet}
                 aria-label="Close"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5DDD5] bg-white text-[#5E5552] hover:bg-[#FAF5EA] cursor-pointer"
               >
@@ -761,10 +798,10 @@ export function ProductDetailView({
                     ) {
                       setSelectedVariantId(activeVariants[0]?.id ?? null);
                     }
-                    setVariantSheetOpen(false);
+                    closeVariantSheet();
                     setStep('checkout');
                   } catch {
-                    setVariantSheetOpen(false);
+                    closeVariantSheet();
                   }
                 }}
                 className="btn-shimmer-gold press-tactile min-h-[48px] w-full rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-5 text-[15px] font-bold text-white shadow-md hover:brightness-105 disabled:opacity-55 disabled:pointer-events-none cursor-pointer"

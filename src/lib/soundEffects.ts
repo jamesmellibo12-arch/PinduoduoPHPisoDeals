@@ -680,16 +680,18 @@ function readyContext(): AudioContext | null {
   return ctx;
 }
 
-/** Cheerful rising coin-chime arpeggio for Daily Check-In points awards. */
+/** Celebratory coin-sparkle fanfare for Daily Check-In surprise points awards. */
 export function playCheckInSound(): void {
   const ctx = readyContext();
   if (!ctx) return;
   try {
-    playTone(ctx, 523.25, 0.0, 0.14, { type: 'triangle', volume: 0.09 }); // C5
-    playTone(ctx, 659.25, 0.07, 0.16, { type: 'triangle', volume: 0.09 }); // E5
-    playTone(ctx, 783.99, 0.14, 0.18, { type: 'triangle', volume: 0.1 }); // G5
-    playTone(ctx, 1046.5, 0.22, 0.34, { type: 'sine', volume: 0.1 }); // C6
-    playTone(ctx, 1567.98, 0.28, 0.26, { type: 'sine', volume: 0.05 }); // G6 sparkle
+    playTone(ctx, 523.25, 0.0, 0.15, { type: 'triangle', volume: 0.09 }); // C5
+    playTone(ctx, 659.25, 0.06, 0.16, { type: 'triangle', volume: 0.09 }); // E5
+    playTone(ctx, 783.99, 0.12, 0.18, { type: 'triangle', volume: 0.1 }); // G5
+    playTone(ctx, 1046.5, 0.19, 0.36, { type: 'sine', volume: 0.11 }); // C6
+    playTone(ctx, 1318.51, 0.25, 0.28, { type: 'sine', volume: 0.07 }); // E6 sparkle
+    playTone(ctx, 1567.98, 0.31, 0.32, { type: 'sine', volume: 0.06 }); // G6 sparkle
+    playTone(ctx, 2093.0, 0.37, 0.3, { type: 'sine', volume: 0.04 }); // C7 shimmer
   } catch {
     // Ignore audio errors on restricted devices
   }
