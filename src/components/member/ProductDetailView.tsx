@@ -561,7 +561,15 @@ export function ProductDetailView({
             ) : (
               <div className="divide-y divide-[#F0EBE8]">
                 {reviews.map((review) => {
-                  const safeMedia = sanitizeExternalUrl(review.media_url);
+                  const mediaList = (
+                    Array.isArray(review.media_urls) && review.media_urls.length > 0
+                      ? review.media_urls
+                      : review.media_url
+                        ? [review.media_url]
+                        : []
+                  )
+                    .map((u) => sanitizeExternalUrl(u))
+                    .filter((u): u is string => Boolean(u));
                   const mediaType = review.media_type === 'video' ? 'video' : 'photo';
                   return (
                     <article key={review.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
@@ -597,26 +605,31 @@ export function ProductDetailView({
                         </p>
                       ) : null}
 
-                      {safeMedia ? (
-                        <button
-                          type="button"
-                          onClick={() => setReviewLightbox({ url: safeMedia, type: mediaType })}
-                          className="mt-1 inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F5F1EE] cursor-pointer"
-                        >
-                          {mediaType === 'video' ? (
-                            <div className="flex flex-col items-center justify-center text-[#7A0918]">
-                              <Play className="h-5 w-5 fill-current" aria-hidden="true" />
-                              <span className="text-[9px] font-bold">Video</span>
-                            </div>
-                          ) : (
-                            <img
-                              src={safeMedia}
-                              alt="Buyer review photo"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover"
-                            />
-                          )}
-                        </button>
+                      {mediaList.length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {mediaList.map((url, idx) => (
+                            <button
+                              key={`${url}-${idx}`}
+                              type="button"
+                              onClick={() => setReviewLightbox({ url, type: mediaType })}
+                              className="inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F6EFE4] cursor-pointer"
+                            >
+                              {mediaType === 'video' ? (
+                                <div className="flex flex-col items-center justify-center text-[#7A0918]">
+                                  <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                                  <span className="text-[9px] font-bold">Video</span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={url}
+                                  alt={`Buyer review photo ${idx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-cover"
+                                />
+                              )}
+                            </button>
+                          ))}
+                        </div>
                       ) : null}
                     </article>
                   );

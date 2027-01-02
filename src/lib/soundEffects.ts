@@ -963,6 +963,54 @@ export function unlockAndTriggerDeliveryAlarm(): boolean {
   }
 }
 
+/** Plays a single warm two-tone bell chime for non-alarm order status updates. */
+export function playDeliveryStatusChime(options?: {
+  onAutoplayBlocked?: (blocked: boolean) => void;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+  stopDeliveryAlarm();
+
+  if (!getSoundEnabled()) {
+    options?.onAutoplayBlocked?.(false);
+    return false;
+  }
+
+  const ctx = ensureAlarmContext();
+  if (!ctx) {
+    options?.onAutoplayBlocked?.(false);
+    return false;
+  }
+
+  const playOnce = () => {
+    if (!getSoundEnabled() || ctx.state !== 'running') return;
+    try {
+      scheduleAlarmBellTone(ctx, 659.25, 0.0, 0.36, { type: 'triangle', volume: 0.085 });
+      scheduleAlarmBellTone(ctx, 880.0, 0.16, 0.42, { type: 'sine', volume: 0.075 });
+      options?.onAutoplayBlocked?.(false);
+    } catch {
+      // Ignore synthesis errors in restricted WebViews
+    }
+  };
+
+  if (ctx.state !== 'running') {
+    options?.onAutoplayBlocked?.(true);
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running' && getSoundEnabled()) {
+          playOnce();
+        }
+      })
+      .catch(() => {
+        options?.onAutoplayBlocked?.(true);
+      });
+    return true;
+  }
+
+  playOnce();
+  return true;
+}
+
 /** Stops the delivery alarm timer and cuts off any active alarm oscillator immediately. */
 export function stopDeliveryAlarm(): void {
   deliveryAlarmActive = false;

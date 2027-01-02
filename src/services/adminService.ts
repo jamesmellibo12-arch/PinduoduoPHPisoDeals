@@ -1023,84 +1023,64 @@ export async function adminUpdateOrderStatus(params: {
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
   const cleanNote = params.note?.trim() || '';
-  if (cleanNote) {
-    try {
-      const { data: existingOrder } = await supabase
-        .from('orders')
-        .select('shipping_snapshot')
-        .eq('id', params.orderId)
-        .maybeSingle();
-
-      const existingSnapshot =
-        existingOrder?.shipping_snapshot &&
-        typeof existingOrder.shipping_snapshot === 'object' &&
-        !Array.isArray(existingOrder.shipping_snapshot)
-          ? (existingOrder.shipping_snapshot as Record<string, unknown>)
-          : null;
-
-      const prePayload: Record<string, unknown> = {
-        admin_note: cleanNote,
-        ...(existingSnapshot
-          ? {
-              shipping_snapshot: {
-                ...existingSnapshot,
-                seller_note: cleanNote,
-              },
-            }
-          : {}),
-      };
-
-      const { error: preNoteError } = await supabase
-        .from('orders')
-        .update(prePayload)
-        .eq('id', params.orderId);
-
-      if (preNoteError && existingSnapshot) {
-        // Fallback: save admin_note directly if shipping_snapshot update was rejected
-        await supabase
-          .from('orders')
-          .update({ admin_note: cleanNote })
-          .eq('id', params.orderId);
-      }
-    } catch {
-      // Non-fatal: continue updating status via RPC so p_note still applies
-    }
-  }
-
-  const { data, error: rpcError } = await supabase.rpc('admin_update_order_status', {
-    p_order_id: params.orderId,
-    p_new_status: params.status,
-    p_courier: params.courier?.trim() || null,
-    p_tracking_number: params.trackingNumber?.trim() || null,
-    p_note: cleanNote || null,
-  });
-
-  if (rpcError) {
-    return { status: 'error', data: null, message: formatDbError(rpcError, 'Order update failed.') };
-  }
-
+  const cleanCourier = params.courier?.trim() || null;
+  const cleanTracking = params.trackingNumber?.trim() || null;
   const warnings: string[] = [];
+
+  // Read existing shipping_snapshot & status_timeline so we merge seller_note safely
+  const { data: existingOrder, error: readError } = await supabase
+    .from('orders')
+    .select('shipping_snapshot, status_timeline')
+    .eq('id', params.orderId)
+    .maybeSingle();
+
+  if (readError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(readError, 'Could not read order before updating.'),
+    };
+  }
+
+  const existingSnapshot =
+    existingOrder?.shipping_snapshot &&
+    typeof existingOrder.shipping_snapshot === 'object' &&
+    !Array.isArray(existingOrder.shipping_snapshot)
+      ? (existingOrder.shipping_snapshot as Record<string, unknown>)
+      : null;
+
+  const existingStatusTimeline = Array.isArray(existingOrder?.status_timeline)
+    ? (existingOrder.status_timeline as Array<Record<string, unknown>>)
+    : [];
+
+  const nextStatusTimeline = [
+    ...existingStatusTimeline,
+    {
+      status: params.status,
+      note: cleanNote || `Status updated to ${params.status}.`,
+      timestamp: new Date().toISOString(),
+    },
+  ];
+
+  const directPayload: Record<string, unknown> = {
+    status: params.status,
+    courier: cleanCourier,
+    tracking_number: cleanTracking,
+    updated_at: new Date().toISOString(),
+    status_timeline: nextStatusTimeline,
+  };
+
+  if (cleanNote) {
+    directPayload.admin_note = cleanNote;
+    directPayload.shipping_snapshot = {
+      ...(existingSnapshot ?? {}),
+      seller_note: cleanNote,
+    };
+  }
+
   if (typeof params.estimatedDelivery === 'string') {
-    const cleanEstimate = params.estimatedDelivery.trim() || DEFAULT_ESTIMATED_DELIVERY;
-    const { error: estError } = await supabase
-      .from('orders')
-      .update({ estimated_delivery: cleanEstimate })
-      .eq('id', params.orderId);
-    if (estError) {
-      if (
-        estError.code === 'PGRST204' ||
-        estError.code === '42703' ||
-        isMissingOrderEstimateColumnError(estError)
-      ) {
-        warnings.push(
-          'public.orders.estimated_delivery is not added in Supabase yet (run ALTER TABLE in schema.sql).',
-        );
-      } else {
-        warnings.push(
-          `Delivery estimate could not be updated: ${formatDbError(estError, 'Update failed')}`,
-        );
-      }
-    }
+    directPayload.estimated_delivery =
+      params.estimatedDelivery.trim() || DEFAULT_ESTIMATED_DELIVERY;
   }
 
   if (Array.isArray(params.trackingTimeline)) {
@@ -1113,34 +1093,162 @@ export async function adminUpdateOrderStatus(params: {
         note: cp.note?.trim() || '',
         timestamp: cp.timestamp || new Date().toISOString(),
       }));
-
-    const { error: timelineError } = await supabase
-      .from('orders')
-      .update({ tracking_timeline: sanitizedTimeline })
-      .eq('id', params.orderId);
-    if (timelineError) {
-      if (
-        timelineError.code === 'PGRST204' ||
-        timelineError.code === '42703' ||
-        isMissingOrderTrackingTimelineColumnError(timelineError)
-      ) {
-        warnings.push(
-          'public.orders.tracking_timeline is not added in Supabase yet (run ALTER TABLE in src/lib/supabase/schema.sql).',
-        );
-      } else {
-        warnings.push(
-          `Tracking timeline could not be updated: ${formatDbError(timelineError, 'Update failed')}`,
-        );
-      }
-    }
+    directPayload.tracking_timeline = sanitizedTimeline;
   }
 
-  const rpcData = data as { order_number: string; status: OrderStatus };
+  // If cancelling an order, save optional seller note/courier first and invoke the
+  // refund-safe RPC so Points/Tickets refunds are guaranteed server-side.
+  if (params.status === 'Cancelled') {
+    if (cleanNote) {
+      const { error: noteErr } = await supabase
+        .from('orders')
+        .update({
+          admin_note: cleanNote,
+          shipping_snapshot: {
+            ...(existingSnapshot ?? {}),
+            seller_note: cleanNote,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', params.orderId);
+      if (noteErr) {
+        return {
+          status: 'error',
+          data: null,
+          message: formatDbError(noteErr, 'Could not save cancellation note.'),
+        };
+      }
+    }
+
+    const { data: rpcCancelData, error: rpcCancelError } = await supabase.rpc(
+      'admin_update_order_status',
+      {
+        p_order_id: params.orderId,
+        p_new_status: params.status,
+        p_courier: cleanCourier,
+        p_tracking_number: cleanTracking,
+        p_note: cleanNote || null,
+      },
+    );
+    if (rpcCancelError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcCancelError, 'Order cancellation failed.'),
+      };
+    }
+    const cancelRes = rpcCancelData as { order_number: string; status: OrderStatus };
+    return {
+      status: 'success',
+      data: {
+        ...cancelRes,
+        warning: null,
+      },
+    };
+  }
+
+  // Explicit direct update on public.orders so DB triggers read shipping_snapshot.seller_note
+  // and admin_note atomically with the new status; never swallow RLS/DB errors.
+  let { data: updatedRow, error: directError } = await supabase
+    .from('orders')
+    .update(directPayload)
+    .eq('id', params.orderId)
+    .select('id, order_number, status')
+    .maybeSingle();
+
+  // If optional columns (estimated_delivery / tracking_timeline) are missing in schema, retry without them
+  if (
+    directError &&
+    (directError.code === 'PGRST204' ||
+      directError.code === '42703' ||
+      isMissingOrderEstimateColumnError(directError) ||
+      isMissingOrderTrackingTimelineColumnError(directError))
+  ) {
+    const fallbackPayload = { ...directPayload };
+    if (
+      'estimated_delivery' in fallbackPayload &&
+      isMissingOrderEstimateColumnError(directError)
+    ) {
+      delete fallbackPayload.estimated_delivery;
+      warnings.push(
+        'public.orders.estimated_delivery is not added in Supabase yet (run ALTER TABLE in schema.sql).',
+      );
+    }
+    if (
+      'tracking_timeline' in fallbackPayload &&
+      isMissingOrderTrackingTimelineColumnError(directError)
+    ) {
+      delete fallbackPayload.tracking_timeline;
+      warnings.push(
+        'public.orders.tracking_timeline is not added in Supabase yet (run ALTER TABLE in src/lib/supabase/schema.sql).',
+      );
+    }
+    // In case a generic 42703 occurred without matching column name, drop both optional columns
+    if (
+      fallbackPayload.estimated_delivery !== undefined &&
+      directPayload.estimated_delivery !== undefined &&
+      Object.keys(fallbackPayload).length === Object.keys(directPayload).length
+    ) {
+      delete fallbackPayload.estimated_delivery;
+      delete fallbackPayload.tracking_timeline;
+      warnings.push('Optional tracking columns are not added in Supabase yet.');
+    }
+
+    const retry = await supabase
+      .from('orders')
+      .update(fallbackPayload)
+      .eq('id', params.orderId)
+      .select('id, order_number, status')
+      .maybeSingle();
+    updatedRow = retry.data;
+    directError = retry.error;
+  }
+
+  if (directError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(directError, 'Order update failed.'),
+    };
+  }
+
+  if (!updatedRow) {
+    // Zero rows updated usually indicates an RLS restriction or missing order row.
+    const { data: rpcData, error: rpcError } = await supabase.rpc('admin_update_order_status', {
+      p_order_id: params.orderId,
+      p_new_status: params.status,
+      p_courier: cleanCourier,
+      p_tracking_number: cleanTracking,
+      p_note: cleanNote || null,
+    });
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(
+          rpcError,
+          'Order update was blocked (0 rows updated — check admin RLS policy on public.orders).',
+        ),
+      };
+    }
+    const fallbackRpcData = rpcData as { order_number: string; status: OrderStatus };
+    return {
+      status: 'success',
+      data: {
+        ...fallbackRpcData,
+        warning:
+          warnings.length > 0 ? `Order status saved, with notice: ${warnings.join(' ')}` : null,
+      },
+    };
+  }
+
   return {
     status: 'success',
     data: {
-      ...rpcData,
-      warning: warnings.length > 0 ? `Order status saved, with notice: ${warnings.join(' ')}` : null,
+      order_number: String(updatedRow.order_number ?? ''),
+      status: updatedRow.status as OrderStatus,
+      warning:
+        warnings.length > 0 ? `Order status saved, with notice: ${warnings.join(' ')}` : null,
     },
   };
 }

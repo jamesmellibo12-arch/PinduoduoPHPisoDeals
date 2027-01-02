@@ -210,7 +210,7 @@ export function ActivitiesView({
                     const sampleUrl = sanitizeExternalUrl(activity.sample_media_url);
                     if (!sampleUrl) return null;
                     return (
-                      <div className="mt-3 overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#FAF7F3]">
+                      <div className="mt-3 overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#F6EFE4]">
                         <p className="border-b border-[#EFE6DC] bg-[#FFF8EB] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
                           Sample Example
                         </p>
@@ -220,14 +220,14 @@ export function ActivitiesView({
                             controls
                             playsInline
                             preload="metadata"
-                            className="max-h-52 w-full bg-black object-contain"
+                            className="w-full max-h-[340px] rounded-xl bg-[#F6EFE4] object-contain"
                           />
                         ) : (
                           <img
                             src={sampleUrl}
                             alt={`Sample example for ${activity.title}`}
                             referrerPolicy="no-referrer"
-                            className="max-h-52 w-full object-cover"
+                            className="w-full max-h-[340px] rounded-xl bg-[#F6EFE4] object-contain"
                           />
                         )}
                       </div>
@@ -322,7 +322,7 @@ export function ActivitiesView({
                 const sampleUrl = sanitizeExternalUrl(selectedActivity.sample_media_url);
                 if (!sampleUrl) return null;
                 return (
-                  <div className="overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#FAF7F3]">
+                  <div className="overflow-hidden rounded-xl border border-[#E9D3A1]/70 bg-[#F6EFE4]">
                     <p className="border-b border-[#EFE6DC] bg-[#FFF8EB] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
                       Sample Reference
                     </p>
@@ -332,14 +332,14 @@ export function ActivitiesView({
                         controls
                         playsInline
                         preload="metadata"
-                        className="max-h-48 w-full bg-black object-contain"
+                        className="w-full max-h-[340px] rounded-xl bg-[#F6EFE4] object-contain"
                       />
                     ) : (
                       <img
                         src={sampleUrl}
                         alt={`Sample reference for ${selectedActivity.title}`}
                         referrerPolicy="no-referrer"
-                        className="max-h-48 w-full object-contain"
+                        className="w-full max-h-[340px] rounded-xl bg-[#F6EFE4] object-contain"
                       />
                     )}
                   </div>

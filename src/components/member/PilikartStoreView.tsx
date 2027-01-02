@@ -7,6 +7,7 @@ import {
   ChevronRight,
   MapPin,
   Minus,
+  Play,
   Plus,
   Search,
   ShoppingBag,
@@ -21,7 +22,9 @@ import {
 } from 'lucide-react';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { playChatReceiveSound, playRedeemSound } from '../../lib/soundEffects';
+import { fetchApprovedProductReviews } from '../../services/memberService';
 import { placePilikartOrder, uploadGcashProofPhoto } from '../../services/pilikartService';
+import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import {
   PILIKART_CART_STORAGE_KEY,
   PILIKART_GCASH_ACCOUNT_LABEL,
@@ -33,6 +36,7 @@ import {
   type PilikartOrder,
   type PilikartPaymentMethod,
   type PilikartProduct,
+  type ProductReview,
   type UserProfile,
 } from '../../types/domain';
 import { CopyButton } from '../CopyButton';
@@ -208,6 +212,11 @@ export function PilikartStoreView({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [receiptZoomed, setReceiptZoomed] = useState(false);
+  const [productReviews, setProductReviews] = useState<ProductReview[]>([]);
+  const [reviewLightbox, setReviewLightbox] = useState<{
+    url: string;
+    type: 'photo' | 'video';
+  } | null>(null);
   const [shuffleState, setShuffleState] = useState<PilikartSessionShuffleState>(() => {
     return loadPilikartShuffleState() ?? { ids: [], shuffledAt: 0 };
   });
@@ -404,6 +413,24 @@ export function PilikartStoreView({
   useBackNavigation(step === 'checkout', handleBackFromCheckout);
   useBackNavigation(step === 'receipt', handleBackToGrid);
   useBackNavigation(receiptPreviewOpen, handleCloseReceiptPreview);
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
+
+  // Fetch approved verified-buyer reviews for the selected Pilikart product
+  useEffect(() => {
+    if (step !== 'detail' || !selectedProduct) {
+      setProductReviews([]);
+      return;
+    }
+    let active = true;
+    void fetchApprovedProductReviews(selectedProduct.id).then((res) => {
+      if (active && res.status === 'success') {
+        setProductReviews(res.data ?? []);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedProduct?.id, step]);
 
   // Sync sessionStorage product order when products load without reshuffling existing items
   useEffect(() => {
@@ -1769,6 +1796,115 @@ export function PilikartStoreView({
                 </p>
               </section>
             ) : null}
+
+            {/* Verified Buyer Customer Reviews (Approved Only) */}
+            <section className="rounded-2xl border border-[#E9D3A1] bg-white p-4 space-y-3 card-featured-gold">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-display text-[14px] font-bold text-[#1A1615]">
+                    Customer Reviews ({productReviews.length})
+                  </p>
+                  {productReviews.length > 0 ? (
+                    <p className="text-[11px] font-semibold text-[#A97E2F] tabular-nums">
+                      {(
+                        productReviews.reduce((sum, r) => sum + r.rating, 0) /
+                        productReviews.length
+                      ).toFixed(1)}{' '}
+                      / 5.0 average rating
+                    </p>
+                  ) : null}
+                </div>
+                <span className="rounded-full bg-[#EAF7F1] px-2.5 py-0.5 text-[10px] font-bold text-[#0F7B55]">
+                  Verified Buyers
+                </span>
+              </div>
+
+              {productReviews.length === 0 ? (
+                <p className="rounded-xl bg-[#FAF7F5] px-3.5 py-4 text-center text-[12px] text-[#827874]">
+                  No verified buyer reviews yet. Be the first to review after delivery!
+                </p>
+              ) : (
+                <div className="divide-y divide-[#F0EBE8]">
+                  {productReviews.map((review) => {
+                    const mediaList = (
+                      Array.isArray(review.media_urls) && review.media_urls.length > 0
+                        ? review.media_urls
+                        : review.media_url
+                          ? [review.media_url]
+                          : []
+                    )
+                      .map((u) => sanitizeExternalUrl(u))
+                      .filter((u): u is string => Boolean(u));
+                    const mediaType = review.media_type === 'video' ? 'video' : 'photo';
+                    return (
+                      <article key={review.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[12px] font-bold text-[#1A1615] truncate">
+                            {review.reviewer_name || 'Verified Buyer'}
+                          </p>
+                          <span className="shrink-0 text-[10px] text-[#8D827E] tabular-nums">
+                            {new Date(review.created_at).toLocaleDateString('en-PH', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        </div>
+
+                        <div
+                          className="flex items-center gap-0.5"
+                          aria-label={`${review.rating} out of 5 stars`}
+                        >
+                          {Array.from({ length: 5 }, (_, idx) => (
+                            <Star
+                              key={idx}
+                              className={`h-3.5 w-3.5 ${
+                                idx < review.rating
+                                  ? 'fill-[#D4AF37] text-[#D4AF37]'
+                                  : 'text-[#DDD6D2]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+
+                        {review.comment ? (
+                          <p className="whitespace-pre-line text-[12px] leading-relaxed text-[#4E4542]">
+                            {review.comment}
+                          </p>
+                        ) : null}
+
+                        {mediaList.length > 0 ? (
+                          <div className="mt-1 flex flex-wrap gap-2">
+                            {mediaList.map((url, idx) => (
+                              <button
+                                key={`${url}-${idx}`}
+                                type="button"
+                                onClick={() => setReviewLightbox({ url, type: mediaType })}
+                                className="inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F6EFE4] cursor-pointer"
+                              >
+                                {mediaType === 'video' ? (
+                                  <div className="flex flex-col items-center justify-center text-[#7A0918]">
+                                    <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                                    <span className="text-[9px] font-bold">Video</span>
+                                  </div>
+                                ) : (
+                                  <img
+                                    src={url}
+                                    alt={`Buyer review photo ${idx + 1}`}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         </main>
 
@@ -1845,6 +1981,52 @@ export function PilikartStoreView({
             </button>
           </div>
         </div>
+
+        {/* Full-Screen Review Media Lightbox */}
+        {reviewLightbox ? (
+          <div
+            className="fixed inset-0 z-[80] mx-auto flex w-full max-w-[430px] flex-col bg-black/95"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Review media preview"
+            onClick={() => setReviewLightbox(null)}
+          >
+            <div className="flex shrink-0 items-center justify-between px-4 py-3 text-white">
+              <span className="font-display text-[14px] font-bold">
+                {reviewLightbox.type === 'video' ? 'Review Video' : 'Review Photo'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setReviewLightbox(null)}
+                aria-label="Close review media"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div
+              className="flex flex-1 items-center justify-center overflow-auto p-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {reviewLightbox.type === 'video' ? (
+                <video
+                  src={reviewLightbox.url}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-h-full max-w-full rounded-lg bg-black object-contain"
+                />
+              ) : (
+                <img
+                  src={reviewLightbox.url}
+                  alt="Review media full view"
+                  referrerPolicy="no-referrer"
+                  className="max-h-full max-w-full rounded-lg object-contain"
+                />
+              )}
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -1940,7 +2122,9 @@ export function PilikartStoreView({
           </div>
         ) : null}
 
-        <PilikartPromoShowcase />
+        <div className="-mx-3.5">
+          <PilikartPromoShowcase containerClassName="grid grid-cols-2 gap-2.5 px-3 mb-3" />
+        </div>
 
         {loading ? (
           <div className="grid grid-cols-2 gap-3">

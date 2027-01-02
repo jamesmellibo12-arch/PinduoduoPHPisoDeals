@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   MapPin,
   Package,
+  Play,
   RotateCcw,
   ShoppingBag,
   Star,
@@ -25,9 +26,12 @@ import { JntExpressBadge } from '../JntExpressBadge';
 import { PilikartExpressBadge } from '../PilikartExpressBadge';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
+import { getSupabaseClient } from '../../lib/supabase/client';
 import {
   cancelMyOrder,
   confirmOrderReceivedAndReview,
+  fetchMySubmittedReviews,
+  submitVerifiedOrderReview,
   uploadReviewMedia,
 } from '../../services/memberService';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
@@ -47,13 +51,26 @@ import {
   type OrderStatus,
   type OrderWithItems,
   type PilikartOrder,
+  type ProductReview,
   type ProductReviewMediaType,
   type ProductWithDetails,
   type TrackingCheckpoint,
 } from '../../types/domain';
 
-type OrderTabKey = 'processing' | 'shipped' | 'delivered' | 'cancelled';
+type OrderTabKey = 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'reviews';
 type SellerLabel = 'Pinduoduo Store' | 'Lazada Piligayon' | 'Pilikart Store';
+type ReviewStoreType = 'rewards' | 'promo' | 'pilikart';
+
+interface ReviewTarget {
+  kind: 'marketplace' | 'pilikart';
+  orderId: string;
+  orderNumber: string;
+  productId: string | null;
+  productName: string;
+  productImage: string | null;
+  storeType: ReviewStoreType;
+  orderReceivedAt?: string | null;
+}
 
 type UnifiedOrderEntry =
   | {
@@ -80,6 +97,7 @@ interface OrdersViewProps {
   products?: ProductWithDetails[];
   loading: boolean;
   onOrderChanged: () => Promise<void>;
+  onSilentRefreshOrders?: () => Promise<void>;
   onBrowseRewards?: () => void;
   onReorderPilikart?: (order: PilikartOrder) => void;
   onOverlayChange?: (open: boolean) => void;
@@ -125,6 +143,7 @@ const ORDER_TABS: Array<{
   { id: 'shipped', label: 'Shipped', icon: Truck },
   { id: 'delivered', label: 'Delivered', icon: CheckCircle2 },
   { id: 'cancelled', label: 'Cancelled', icon: XCircle },
+  { id: 'reviews', label: 'Reviews', icon: Star },
 ];
 
 function formatDateTime(iso: string): string {
@@ -257,6 +276,7 @@ export function OrdersView({
   products = [],
   loading,
   onOrderChanged,
+  onSilentRefreshOrders,
   onBrowseRewards,
   onReorderPilikart,
   onOverlayChange,
@@ -268,19 +288,115 @@ export function OrdersView({
   const [cancelTarget, setCancelTarget] = useState<OrderWithItems | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
-  const [reviewTarget, setReviewTarget] = useState<OrderWithItems | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null);
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewComment, setReviewComment] = useState('');
-  const [reviewMediaUrl, setReviewMediaUrl] = useState('');
+  const [reviewMediaUrls, setReviewMediaUrls] = useState<string[]>([]);
   const [reviewMediaType, setReviewMediaType] = useState<ProductReviewMediaType>('photo');
   const [reviewUploadSummary, setReviewUploadSummary] = useState<string | null>(null);
   const [uploadingReviewMedia, setUploadingReviewMedia] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [myReviews, setMyReviews] = useState<ProductReview[]>([]);
+  const [reviewLightbox, setReviewLightbox] = useState<{
+    url: string;
+    type: ProductReviewMediaType;
+  } | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
+  const onSilentRefreshRef = useRef(onSilentRefreshOrders ?? onOrderChanged);
+  onSilentRefreshRef.current = onSilentRefreshOrders ?? onOrderChanged;
+
+  const loadMyReviews = useCallback(async () => {
+    if (!userId) return;
+    const res = await fetchMySubmittedReviews(userId);
+    if (res.status === 'success') {
+      setMyReviews(res.data ?? []);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    void loadMyReviews();
+  }, [loadMyReviews]);
+
+  // Direct realtime sync on public.orders and public.pilikart_orders + mount/visibility re-fetch
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    let debounceTimer: number | null = null;
+
+    const triggerRefresh = () => {
+      if (!active) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        if (!active) return;
+        void onSilentRefreshRef.current();
+        void loadMyReviews();
+      }, 220);
+    };
+
+    // Re-fetch silently on tab mount so the latest Admin status updates appear immediately
+    void onSilentRefreshRef.current();
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      ? supabase
+          .channel(`member-orders-live-${userId}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'orders',
+              filter: `user_id=eq.${userId}`,
+            },
+            triggerRefresh,
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'pilikart_orders',
+              filter: `user_id=eq.${userId}`,
+            },
+            triggerRefresh,
+          )
+          .subscribe()
+      : null;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [loadMyReviews, userId]);
+
+  const reviewByOrderId = useMemo(() => {
+    const map = new Map<string, ProductReview>();
+    myReviews.forEach((rev) => {
+      if (rev.order_id && !map.has(rev.order_id)) {
+        map.set(rev.order_id, rev);
+      }
+    });
+    return map;
+  }, [myReviews]);
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductWithDetails>();
@@ -307,23 +423,31 @@ export function OrdersView({
   };
 
   const unifiedOrders = useMemo<UnifiedOrderEntry[]>(() => {
-    const mappedMarketplace: UnifiedOrderEntry[] = orders.map((order) => ({
-      kind: 'marketplace',
-      id: `mkt-${order.id}`,
-      createdAt: order.created_at,
-      tab: getUnifiedOrderTab(order.status),
-      seller: isOrderPromo(order) ? 'Lazada Piligayon' : 'Pinduoduo Store',
-      order,
-    }));
+    const mappedMarketplace: UnifiedOrderEntry[] = orders.map((order) => {
+      const baseTab = getUnifiedOrderTab(order.status);
+      const hasReview = reviewByOrderId.has(order.id);
+      return {
+        kind: 'marketplace',
+        id: `mkt-${order.id}`,
+        createdAt: order.created_at,
+        tab: baseTab === 'delivered' && hasReview ? 'reviews' : baseTab,
+        seller: isOrderPromo(order) ? 'Lazada Piligayon' : 'Pinduoduo Store',
+        order,
+      };
+    });
 
-    const mappedPilikart: UnifiedOrderEntry[] = pilikartOrders.map((order) => ({
-      kind: 'pilikart',
-      id: `pk-${order.id}`,
-      createdAt: order.created_at,
-      tab: getUnifiedOrderTab(order.status),
-      seller: 'Pilikart Store',
-      order,
-    }));
+    const mappedPilikart: UnifiedOrderEntry[] = pilikartOrders.map((order) => {
+      const baseTab = getUnifiedOrderTab(order.status);
+      const hasReview = reviewByOrderId.has(order.id);
+      return {
+        kind: 'pilikart',
+        id: `pk-${order.id}`,
+        createdAt: order.created_at,
+        tab: baseTab === 'delivered' && hasReview ? 'reviews' : baseTab,
+        seller: 'Pilikart Store',
+        order,
+      };
+    });
 
     return [...mappedMarketplace, ...mappedPilikart].sort((a, b) => {
       const ta = new Date(a.createdAt).getTime();
@@ -331,7 +455,7 @@ export function OrdersView({
       if (Number.isNaN(ta) || Number.isNaN(tb)) return 0;
       return tb - ta;
     });
-  }, [orders, pilikartOrders, productById]);
+  }, [orders, pilikartOrders, productById, reviewByOrderId]);
 
   const trackingOrder = useMemo(
     () => (trackingOrderId ? orders.find((o) => o.id === trackingOrderId) ?? null : null),
@@ -352,39 +476,135 @@ export function OrdersView({
         Boolean(trackingPilikartOrder) ||
         Boolean(cancelTarget) ||
         Boolean(reviewTarget) ||
-        Boolean(zoomedProofUrl),
+        Boolean(zoomedProofUrl) ||
+        Boolean(reviewLightbox),
     );
     return () => {
       onOverlayChange?.(false);
     };
-  }, [cancelTarget, onOverlayChange, reviewTarget, trackingOrder, trackingPilikartOrder, zoomedProofUrl]);
+  }, [
+    cancelTarget,
+    onOverlayChange,
+    reviewLightbox,
+    reviewTarget,
+    trackingOrder,
+    trackingPilikartOrder,
+    zoomedProofUrl,
+  ]);
 
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
   useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null));
   useBackNavigation(Boolean(cancelTarget) && !cancelling, () => setCancelTarget(null));
-  useBackNavigation(Boolean(reviewTarget) && !submittingReview, () => setReviewTarget(null));
   useBackNavigation(
-    Boolean(trackingOrder) && !cancelTarget && !reviewTarget && !zoomedProofUrl,
+    Boolean(reviewTarget) && !submittingReview && !reviewLightbox,
+    () => setReviewTarget(null),
+  );
+  useBackNavigation(
+    Boolean(trackingOrder) && !cancelTarget && !reviewTarget && !zoomedProofUrl && !reviewLightbox,
     () => setTrackingOrderId(null),
   );
   useBackNavigation(
-    Boolean(trackingPilikartOrder) && !zoomedProofUrl,
+    Boolean(trackingPilikartOrder) && !reviewTarget && !zoomedProofUrl && !reviewLightbox,
     () => setTrackingPilikartId(null),
   );
 
-  const openReviewSheet = (order: OrderWithItems) => {
-    setReviewTarget(order);
+  const openMarketplaceReviewSheet = (order: OrderWithItems) => {
+    const firstItem = order.order_items?.[0];
+    setReviewTarget({
+      kind: 'marketplace',
+      orderId: order.id,
+      orderNumber: order.order_number,
+      productId: firstItem?.product_id ?? null,
+      productName: firstItem?.product_name_snapshot ?? 'Marketplace Order',
+      productImage: firstItem?.image_url_snapshot ?? null,
+      storeType: isOrderPromo(order) ? 'promo' : 'rewards',
+      orderReceivedAt: order.order_received_at ?? null,
+    });
     setReviewRating(5);
     setReviewComment('');
-    setReviewMediaUrl('');
+    setReviewMediaUrls([]);
     setReviewMediaType('photo');
     setReviewUploadSummary(null);
     setReviewError(null);
   };
 
-  const handleReviewFileChange = async (file: File | undefined) => {
+  const openPilikartReviewSheet = (pk: PilikartOrder) => {
+    const fallbackProductId =
+      pk.product_id ?? pk.cart_items?.[0]?.product_id ?? null;
+    setReviewTarget({
+      kind: 'pilikart',
+      orderId: pk.id,
+      orderNumber: pk.order_number || `PK-${pk.id.slice(0, 6).toUpperCase()}`,
+      productId: fallbackProductId,
+      productName: pk.product_name,
+      productImage: pk.product_image ?? null,
+      storeType: 'pilikart',
+      orderReceivedAt: null,
+    });
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewMediaUrls([]);
+    setReviewMediaType('photo');
+    setReviewUploadSummary(null);
+    setReviewError(null);
+  };
+
+  const handleReviewPhotosChange = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    if (!userId) {
+      setReviewError('Please sign in again before uploading photos.');
+      return;
+    }
+
+    const currentPhotos = reviewMediaType === 'photo' ? reviewMediaUrls : [];
+    const remainingSlots = Math.max(0, 3 - currentPhotos.length);
+    if (remainingSlots === 0) {
+      setReviewError('You can attach up to 3 photos per review.');
+      return;
+    }
+
+    const selected = Array.from(files)
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, remainingSlots);
+    if (selected.length === 0) {
+      setReviewError('Please choose image files (JPG, PNG, or WebP).');
+      return;
+    }
+
+    setUploadingReviewMedia(true);
+    setReviewError(null);
+    setReviewUploadSummary(null);
+    try {
+      const uploadedUrls: string[] = [];
+      let lastSummary = '';
+      for (const file of selected) {
+        const res = await uploadReviewMedia(userId, file);
+        if (res.status !== 'success' || !res.data) {
+          setReviewError(res.message ?? 'Could not upload photo.');
+          break;
+        }
+        uploadedUrls.push(res.data.url);
+        lastSummary = res.data.summary;
+      }
+      if (uploadedUrls.length > 0) {
+        const nextPhotos = [...currentPhotos, ...uploadedUrls].slice(0, 3);
+        setReviewMediaType('photo');
+        setReviewMediaUrls(nextPhotos);
+        setReviewUploadSummary(`${nextPhotos.length}/3 photos ready · ${lastSummary}`);
+      }
+    } finally {
+      setUploadingReviewMedia(false);
+    }
+  };
+
+  const handleReviewVideoChange = async (file: File | undefined) => {
     if (!file) return;
     if (!userId) {
-      setReviewError('Please sign in again before uploading media.');
+      setReviewError('Please sign in again before uploading a video.');
+      return;
+    }
+    if (!file.type.startsWith('video/')) {
+      setReviewError('Please select a video file (MP4, WebM, or MOV).');
       return;
     }
     setUploadingReviewMedia(true);
@@ -393,11 +613,11 @@ export function OrdersView({
     try {
       const res = await uploadReviewMedia(userId, file);
       if (res.status !== 'success' || !res.data) {
-        setReviewError(res.message ?? 'Could not upload photo or video.');
+        setReviewError(res.message ?? 'Could not upload video.');
         return;
       }
-      setReviewMediaUrl(res.data.url);
-      setReviewMediaType(res.data.mediaType);
+      setReviewMediaType('video');
+      setReviewMediaUrls([res.data.url]);
       setReviewUploadSummary(res.data.summary);
     } finally {
       setUploadingReviewMedia(false);
@@ -408,35 +628,60 @@ export function OrdersView({
     if (!reviewTarget || submittingReview) return;
     setReviewError(null);
 
-    const rawUrl = reviewMediaUrl.trim();
-    if (includeReview && rawUrl && !sanitizeExternalUrl(rawUrl)) {
-      setReviewError('Media URL must start with http:// or https://.');
-      return;
-    }
-
     setSubmittingReview(true);
     try {
-      const res = await confirmOrderReceivedAndReview({
-        orderId: reviewTarget.id,
-        rating: includeReview ? reviewRating : null,
-        comment: includeReview ? reviewComment.trim() || null : null,
-        mediaUrl: includeReview && rawUrl ? rawUrl : null,
-        mediaType: includeReview && rawUrl ? reviewMediaType : null,
-      });
-      if (res.status !== 'success') {
-        setReviewError(res.message ?? 'Could not confirm order receipt.');
-        return;
+      if (includeReview) {
+        const reviewRes = await submitVerifiedOrderReview({
+          orderId: reviewTarget.orderId,
+          productId: reviewTarget.productId,
+          storeType: reviewTarget.storeType,
+          rating: reviewRating,
+          comment: reviewComment,
+          mediaUrls: reviewMediaUrls,
+          mediaType: reviewMediaUrls.length > 0 ? reviewMediaType : null,
+        });
+        if (reviewRes.status !== 'success') {
+          setReviewError(reviewRes.message ?? 'Could not submit your review.');
+          return;
+        }
+        // Also mark marketplace receipt if not yet recorded
+        if (reviewTarget.kind === 'marketplace' && !reviewTarget.orderReceivedAt) {
+          await confirmOrderReceivedAndReview({
+            orderId: reviewTarget.orderId,
+            rating: null,
+            comment: null,
+            mediaUrl: null,
+            mediaType: null,
+          });
+        }
+      } else if (reviewTarget.kind === 'marketplace') {
+        const receiptRes = await confirmOrderReceivedAndReview({
+          orderId: reviewTarget.orderId,
+          rating: null,
+          comment: null,
+          mediaUrl: null,
+          mediaType: null,
+        });
+        if (receiptRes.status !== 'success') {
+          setReviewError(receiptRes.message ?? 'Could not confirm order receipt.');
+          return;
+        }
       }
-      const orderNum = reviewTarget.order_number;
+
+      const orderNum = reviewTarget.orderNumber;
       setReviewTarget(null);
       setTrackingOrderId(null);
+      setTrackingPilikartId(null);
+      if (includeReview) {
+        setActiveTab('reviews');
+      }
       setFeedback({
         tone: 'neutral',
         message: includeReview
-          ? `Order ${orderNum} marked received! Thank you — your review is submitted for Seller approval.`
+          ? `Thank you! Your ${reviewRating}-star review for ${orderNum} is submitted and moved to Reviews.`
           : `Order ${orderNum} marked as received. Thank you for shopping with us!`,
       });
-      await onOrderChanged();
+      await Promise.all([loadMyReviews(), onOrderChanged()]);
     } finally {
       setSubmittingReview(false);
     }
@@ -448,6 +693,7 @@ export function OrdersView({
       shipped: 0,
       delivered: 0,
       cancelled: 0,
+      reviews: 0,
     };
     unifiedOrders.forEach((entry) => {
       counts[entry.tab] += 1;
@@ -513,11 +759,11 @@ export function OrdersView({
 
   return (
     <div className="space-y-3.5">
-      {/* Unified 4-Icon Horizontal Order Status Tabs */}
+      {/* Unified 5-Icon Horizontal Order Status Tabs */}
       <div
         role="tablist"
         aria-label="Filter orders by fulfillment status"
-        className="grid grid-cols-4 gap-1 rounded-2xl border border-[#E9D3A1] bg-white p-1.5 card-featured-gold"
+        className="grid grid-cols-5 gap-1 rounded-2xl border border-[#E9D3A1] bg-white p-1.5 card-featured-gold"
       >
         {ORDER_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -598,20 +844,157 @@ export function OrdersView({
         <div className="rounded-2xl border border-[#E9D3A1] bg-white card-elevated">
           <EmptyState
             icon={<Package className="h-5 w-5" aria-hidden="true" />}
-            title={`No ${activeTab} orders`}
-            description="Orders automatically move into the matching tab as soon as the Seller updates their status."
+            title={activeTab === 'reviews' ? 'No submitted reviews yet' : `No ${activeTab} orders`}
+            description={
+              activeTab === 'reviews'
+                ? 'Delivered orders you rate and review across Rewards, Promo, and Pilikart Store will appear here.'
+                : 'Orders automatically move into the matching tab as soon as the Seller updates their status.'
+            }
             compact
           />
         </div>
       ) : (
         <div className="space-y-3.5">
           {filteredEntries.map((entry) => {
+            const submittedReview = reviewByOrderId.get(entry.order.id) ?? null;
+            const isReviewsTab = entry.tab === 'reviews' && Boolean(submittedReview);
+
+            if (isReviewsTab && submittedReview) {
+              const orderCode =
+                entry.kind === 'pilikart'
+                  ? entry.order.order_number || `PK-${entry.order.id.slice(0, 6).toUpperCase()}`
+                  : entry.order.order_number;
+              const thumb =
+                entry.kind === 'pilikart'
+                  ? entry.order.product_image ?? null
+                  : entry.order.order_items?.[0]?.image_url_snapshot ?? null;
+              const productTitle =
+                entry.kind === 'pilikart'
+                  ? entry.order.product_name
+                  : entry.order.order_items?.[0]?.product_name_snapshot ?? 'Order Item';
+              const broken = !thumb || failedThumbnails[thumb];
+              const mediaList =
+                Array.isArray(submittedReview.media_urls) && submittedReview.media_urls.length > 0
+                  ? submittedReview.media_urls
+                  : submittedReview.media_url
+                    ? [submittedReview.media_url]
+                    : [];
+              const mediaType: ProductReviewMediaType =
+                submittedReview.media_type === 'video' ? 'video' : 'photo';
+
+              return (
+                <article
+                  key={`rev-${entry.id}`}
+                  className="overflow-hidden rounded-2xl border border-[#E9D3A1] bg-white card-featured-gold"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE6DC] bg-[#FFFDF9] px-4 py-2.5">
+                    {renderSellerBadge(entry.seller)}
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        submittedReview.status === 'Approved'
+                          ? 'border border-[#A8DDC6] bg-[#EAF7F1] text-[#0F7B55]'
+                          : submittedReview.status === 'Rejected'
+                            ? 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
+                            : 'border border-[#E8DAC0] bg-[#FAF5EA] text-[#8A6520]'
+                      }`}
+                    >
+                      {submittedReview.status === 'Pending'
+                        ? 'Pending Review'
+                        : submittedReview.status}
+                    </span>
+                  </div>
+
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[#ECE4DC] bg-[#F6EFE4]">
+                        {!broken && thumb ? (
+                          <img
+                            src={thumb}
+                            alt={productTitle}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedThumbnails((prev) => ({ ...prev, [thumb]: true }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[13px] text-[#1A1615] line-clamp-2 leading-snug">
+                          {productTitle}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-[#827874] truncate">
+                          {orderCode} · {formatDateTime(submittedReview.created_at)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#EFE2CA] bg-[#FFFBF4] p-3 space-y-2">
+                      <div className="flex items-center gap-1" aria-label={`${submittedReview.rating} out of 5 stars`}>
+                        {Array.from({ length: 5 }, (_, idx) => (
+                          <Star
+                            key={idx}
+                            className={`h-4 w-4 ${
+                              idx < submittedReview.rating
+                                ? 'fill-[#D4AF37] text-[#D4AF37]'
+                                : 'text-[#DDD6D2]'
+                            }`}
+                          />
+                        ))}
+                        <span className="ml-1 font-display text-[12px] font-bold text-[#7A0918] tabular-nums">
+                          {submittedReview.rating}.0 / 5
+                        </span>
+                      </div>
+
+                      {submittedReview.comment ? (
+                        <p className="whitespace-pre-line text-[12px] leading-relaxed text-[#4E4542]">
+                          {submittedReview.comment}
+                        </p>
+                      ) : null}
+
+                      {mediaList.length > 0 ? (
+                        <div className="flex flex-wrap gap-2 pt-0.5">
+                          {mediaList.map((url, idx) => (
+                            <button
+                              key={`${url}-${idx}`}
+                              type="button"
+                              onClick={() => setReviewLightbox({ url, type: mediaType })}
+                              className="press-tactile inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F6EFE4] cursor-pointer"
+                            >
+                              {mediaType === 'video' ? (
+                                <div className="flex flex-col items-center justify-center text-[#7A0918]">
+                                  <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                                  <span className="text-[9px] font-bold">Video</span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={url}
+                                  alt={`Review media ${idx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-cover"
+                                />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </article>
+              );
+            }
+
             if (entry.kind === 'pilikart') {
               const pk = entry.order;
               const orderCode = pk.order_number || `PK-${pk.id.slice(0, 6).toUpperCase()}`;
               const thumb = pk.product_image ?? null;
               const broken = !thumb || failedThumbnails[thumb];
               const isCancelled = getUnifiedOrderTab(pk.status) === 'cancelled';
+              const isDelivered = entry.tab === 'delivered';
               const canReorder =
                 Boolean(onReorderPilikart) &&
                 (entry.tab === 'delivered' || entry.tab === 'cancelled');
@@ -701,7 +1084,20 @@ export function OrdersView({
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isDelivered && !submittedReview ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPilikartReviewSheet(pk);
+                          }}
+                          className="press-tactile inline-flex min-h-[30px] items-center gap-1 rounded-full bg-gradient-to-b from-[#C71A34] to-[#990F23] px-2.5 text-[11px] font-bold text-white shadow-xs hover:brightness-105 cursor-pointer whitespace-nowrap"
+                        >
+                          <Star className="h-3 w-3 shrink-0 fill-[#FFE59B] text-[#FFE59B]" aria-hidden="true" />
+                          <span>Rate &amp; Review</span>
+                        </button>
+                      ) : null}
                       {canReorder && onReorderPilikart ? (
                         <button
                           type="button"
@@ -874,17 +1270,17 @@ export function OrdersView({
                       </span>
                     )}
                     <div className="flex flex-wrap items-center gap-2">
-                      {order.status === 'Delivered' && !order.order_received_at ? (
+                      {order.status === 'Delivered' && !submittedReview ? (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            openReviewSheet(order);
+                            openMarketplaceReviewSheet(order);
                           }}
                           className="press-tactile inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-3 text-[12px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer whitespace-nowrap"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Order Received</span>
+                          <Star className="h-3.5 w-3.5 fill-[#FFE59B] text-[#FFE59B]" aria-hidden="true" />
+                          <span>Rate &amp; Review</span>
                         </button>
                       ) : order.status === 'Delivered' && order.order_received_at ? (
                         <span className="inline-flex min-h-[32px] items-center gap-1 rounded-xl bg-[#EAF7F1] px-2.5 text-[11px] font-bold text-[#0F7B55]">
@@ -1229,15 +1625,15 @@ export function OrdersView({
                 </section>
               ) : null}
 
-              {trackingOrder.status === 'Delivered' && !trackingOrder.order_received_at ? (
+              {trackingOrder.status === 'Delivered' && !reviewByOrderId.has(trackingOrder.id) ? (
                 <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() => openReviewSheet(trackingOrder)}
+                    onClick={() => openMarketplaceReviewSheet(trackingOrder)}
                     className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer"
                   >
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Order Received &amp; Leave Review</span>
+                    <Star className="h-4 w-4 fill-[#FFE59B] text-[#FFE59B]" aria-hidden="true" />
+                    <span>Rate &amp; Review</span>
                   </button>
                 </div>
               ) : trackingOrder.status === 'Delivered' && trackingOrder.order_received_at ? (
@@ -1436,6 +1832,18 @@ export function OrdersView({
                   </button>
                 </section>
               ) : null}
+              {pkTab === 'delivered' && !reviewByOrderId.has(pk.id) ? (
+                <section className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openPilikartReviewSheet(pk)}
+                    className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-5 text-[14px] font-extrabold text-white shadow-sm cursor-pointer"
+                  >
+                    <Star className="h-4 w-4 fill-[#FFE59B] text-[#FFE59B]" aria-hidden="true" />
+                    <span>Rate &amp; Review</span>
+                  </button>
+                </section>
+              ) : null}
               {canReorder && onReorderPilikart ? (
                 <section className="pt-1">
                   <button
@@ -1444,7 +1852,7 @@ export function OrdersView({
                       setTrackingPilikartId(null);
                       onReorderPilikart(pk);
                     }}
-                    className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-5 text-[14px] font-extrabold text-white shadow-sm cursor-pointer"
+                    className="press-tactile flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37] bg-[#FFF8E6] px-5 text-[13px] font-extrabold text-[#7A0918] hover:bg-[#FFF0CC] cursor-pointer"
                   >
                     <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Reorder to Pilikart Cart</span>
@@ -1562,13 +1970,13 @@ export function OrdersView({
         </div>
       ) : null}
 
-      {/* Full-Screen Order Received & Verified Buyer Review Sheet */}
+      {/* Full-Screen Unified Rate & Review Sheet (Rewards, Promo, Pilikart Store) */}
       {reviewTarget ? (
         <div
           className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm order received and leave review"
+          aria-label="Rate and review delivered order"
         >
           <div
             className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#D4AF37]/40 px-3.5 py-3 text-white"
@@ -1587,41 +1995,39 @@ export function OrdersView({
             </button>
             <div className="min-w-0 flex-1">
               <h3 className="font-display text-[16px] font-bold text-white truncate">
-                Order Received
+                Rate &amp; Review
               </h3>
               <p className="text-[11px] text-[#FFF5E4]/85 truncate font-mono">
-                {reviewTarget.order_number}
+                {reviewTarget.orderNumber}
               </p>
             </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 pb-28 space-y-4">
             <div className="rounded-2xl border border-[#E9D3A1] bg-[#FAF5EA] p-3.5 text-[12px] text-[#5E4E33]">
-              Confirm you received your parcel safely! You can confirm receipt right away or share a
-              verified buyer review (appears after Seller approval).
+              Share your verified buyer review (1–5 stars, comment, and up to 3 photos OR 1 video).
+              Your review moves to the Reviews tab and appears on the product page once approved.
             </div>
 
-            {reviewTarget.order_items?.[0] ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-[#E9E4E1] bg-white p-3">
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#ECE4DC] bg-[#F5F1EE]">
-                  {reviewTarget.order_items[0].image_url_snapshot ? (
-                    <img
-                      src={reviewTarget.order_items[0].image_url_snapshot}
-                      alt={reviewTarget.order_items[0].product_name_snapshot}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
-                      <ShoppingBag className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                  )}
-                </div>
-                <p className="min-w-0 flex-1 text-[13px] font-bold text-[#1A1615] line-clamp-2">
-                  {reviewTarget.order_items[0].product_name_snapshot}
-                </p>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E9E4E1] bg-white p-3">
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#ECE4DC] bg-[#F6EFE4]">
+                {reviewTarget.productImage ? (
+                  <img
+                    src={reviewTarget.productImage}
+                    alt={reviewTarget.productName}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                    <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                )}
               </div>
-            ) : null}
+              <p className="min-w-0 flex-1 text-[13px] font-bold text-[#1A1615] line-clamp-2">
+                {reviewTarget.productName}
+              </p>
+            </div>
 
             {/* 1–5 Star Rating */}
             <div className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-2.5">
@@ -1656,7 +2062,7 @@ export function OrdersView({
                 htmlFor="buyer-review-comment"
                 className="block text-[12px] font-semibold text-[#1A1615]"
               >
-                Write a short message <span className="font-normal text-[#827874]">(optional)</span>
+                Write a review comment <span className="font-normal text-[#827874]">(optional)</span>
               </label>
               <textarea
                 id="buyer-review-comment"
@@ -1669,17 +2075,18 @@ export function OrdersView({
               />
             </div>
 
-            {/* Photo or Video Upload / URL */}
+            {/* Up to 3 Photos (WebP <= 900px) OR 1 Video */}
             <div className="rounded-2xl border border-[#E9E4E1] bg-white p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-display text-[13px] font-bold text-[#1A1615]">
-                  Add Photo or Video <span className="font-normal text-[#827874]">(optional)</span>
+                  Up to 3 Photos or 1 Video{' '}
+                  <span className="font-normal text-[#827874]">(optional)</span>
                 </p>
-                {reviewMediaUrl ? (
+                {reviewMediaUrls.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => {
-                      setReviewMediaUrl('');
+                      setReviewMediaUrls([]);
                       setReviewUploadSummary(null);
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B8142C] cursor-pointer"
@@ -1693,23 +2100,31 @@ export function OrdersView({
               <div className="grid grid-cols-2 gap-2">
                 <label className="press-tactile flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9D3A1] bg-[#FAF5EA] px-3 text-[12px] font-semibold text-[#70531E] hover:bg-[#F3E7CC]">
                   <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{uploadingReviewMedia ? 'Uploading…' : 'Upload Photo'}</span>
+                  <span>
+                    {uploadingReviewMedia
+                      ? 'Uploading…'
+                      : `Photos (${reviewMediaType === 'photo' ? reviewMediaUrls.length : 0}/3)`}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
-                    disabled={uploadingReviewMedia}
+                    multiple
+                    disabled={
+                      uploadingReviewMedia ||
+                      (reviewMediaType === 'photo' && reviewMediaUrls.length >= 3)
+                    }
                     className="hidden"
                     onChange={(e) => {
-                      const file = e.target.files?.[0];
+                      const files = e.target.files;
+                      void handleReviewPhotosChange(files);
                       e.target.value = '';
-                      void handleReviewFileChange(file);
                     }}
                   />
                 </label>
 
                 <label className="press-tactile flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DDD6D2] bg-white px-3 text-[12px] font-semibold text-[#4C4340] hover:bg-[#FAF7F5]">
                   <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{uploadingReviewMedia ? 'Uploading…' : 'Upload Video'}</span>
+                  <span>{uploadingReviewMedia ? 'Uploading…' : 'Upload 1 Video'}</span>
                   <input
                     type="file"
                     accept="video/*"
@@ -1718,71 +2133,70 @@ export function OrdersView({
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       e.target.value = '';
-                      void handleReviewFileChange(file);
+                      void handleReviewVideoChange(file);
                     }}
                   />
                 </label>
               </div>
 
-              <div className="space-y-1.5">
-                <input
-                  type="url"
-                  value={reviewMediaUrl}
-                  onChange={(e) => setReviewMediaUrl(e.target.value)}
-                  placeholder="Or paste https:// photo/video link"
-                  className="h-10 w-full rounded-xl border border-[#DDD6D2] bg-[#FFFDF9] px-3 text-[12px] focus:border-[#B8142C] focus:outline-none focus:ring-2 focus:ring-[#B8142C]/15"
-                />
-                {reviewMediaUrl.trim() ? (
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="text-[#7A6F6B]">Link type:</span>
-                    <button
-                      type="button"
-                      onClick={() => setReviewMediaType('photo')}
-                      className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
-                        reviewMediaType === 'photo'
-                          ? 'bg-[#B8142C] text-white'
-                          : 'bg-[#F2ECE6] text-[#5E5552]'
-                      }`}
-                    >
-                      Photo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReviewMediaType('video')}
-                      className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
-                        reviewMediaType === 'video'
-                          ? 'bg-[#B8142C] text-white'
-                          : 'bg-[#F2ECE6] text-[#5E5552]'
-                      }`}
-                    >
-                      Video
-                    </button>
-                  </div>
-                ) : null}
-              </div>
+              <p className="text-[10px] text-[#827874]">
+                Photos auto-compress to WebP (≤ 900px). Attaching a video replaces photos (and vice
+                versa). Videos max 15 MB.
+              </p>
 
               {reviewUploadSummary ? (
                 <p className="text-[11px] font-medium text-[#0F7B55]">{reviewUploadSummary}</p>
               ) : null}
 
-              {sanitizeExternalUrl(reviewMediaUrl) ? (
-                <div className="overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F5F1EE]">
-                  {reviewMediaType === 'video' ? (
+              {reviewMediaUrls.length > 0 ? (
+                reviewMediaType === 'video' ? (
+                  <div className="relative overflow-hidden rounded-xl border border-[#E5DDD5] bg-black">
                     <video
-                      src={sanitizeExternalUrl(reviewMediaUrl) ?? undefined}
+                      src={reviewMediaUrls[0]}
                       controls
                       playsInline
-                      className="max-h-48 w-full bg-black"
+                      className="max-h-52 w-full bg-black object-contain"
                     />
-                  ) : (
-                    <img
-                      src={sanitizeExternalUrl(reviewMediaUrl) ?? undefined}
-                      alt="Review preview"
-                      referrerPolicy="no-referrer"
-                      className="max-h-48 w-full object-cover"
-                    />
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      aria-label="Remove video"
+                      onClick={() => {
+                        setReviewMediaUrls([]);
+                        setReviewUploadSummary(null);
+                      }}
+                      className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    {reviewMediaUrls.map((url, idx) => (
+                      <div
+                        key={`${url}-${idx}`}
+                        className="relative aspect-square overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F6EFE4]"
+                      >
+                        <img
+                          src={url}
+                          alt={`Selected review photo ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove photo ${idx + 1}`}
+                          onClick={() => {
+                            setReviewMediaUrls((prev) => prev.filter((_, i) => i !== idx));
+                            setReviewUploadSummary(null);
+                          }}
+                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )
               ) : null}
             </div>
 
@@ -1796,16 +2210,64 @@ export function OrdersView({
               onClick={() => void handleSubmitOrderReceived(true)}
               className="btn-shimmer-gold press-tactile flex min-h-[46px] w-full items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer"
             >
-              {submittingReview ? 'Submitting…' : 'Confirm Received & Submit Review'}
+              {submittingReview ? 'Submitting…' : 'Submit Review'}
             </button>
+            {reviewTarget.kind === 'marketplace' && !reviewTarget.orderReceivedAt ? (
+              <button
+                type="button"
+                disabled={submittingReview || uploadingReviewMedia}
+                onClick={() => void handleSubmitOrderReceived(false)}
+                className="min-h-[40px] w-full rounded-xl border border-[#DDD6D2] bg-white px-4 text-[12px] font-semibold text-[#5E5552] hover:bg-[#FAF7F5] disabled:opacity-60 cursor-pointer"
+              >
+                Confirm Receipt Only (Skip Review)
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Full-Screen Review Media Lightbox */}
+      {reviewLightbox ? (
+        <div
+          className="fixed inset-0 z-[80] mx-auto flex w-full max-w-[430px] flex-col bg-black/95"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review media preview"
+          onClick={() => setReviewLightbox(null)}
+        >
+          <div className="flex shrink-0 items-center justify-between px-4 py-3 text-white">
+            <span className="font-display text-[14px] font-bold">
+              {reviewLightbox.type === 'video' ? 'Review Video' : 'Review Photo'}
+            </span>
             <button
               type="button"
-              disabled={submittingReview || uploadingReviewMedia}
-              onClick={() => void handleSubmitOrderReceived(false)}
-              className="min-h-[40px] w-full rounded-xl border border-[#DDD6D2] bg-white px-4 text-[12px] font-semibold text-[#5E5552] hover:bg-[#FAF7F5] disabled:opacity-60 cursor-pointer"
+              onClick={() => setReviewLightbox(null)}
+              aria-label="Close review media"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
             >
-              Confirm Receipt Only (Skip Review)
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
+          </div>
+          <div
+            className="flex flex-1 items-center justify-center overflow-auto p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {reviewLightbox.type === 'video' ? (
+              <video
+                src={reviewLightbox.url}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-full max-w-full rounded-lg bg-black object-contain"
+              />
+            ) : (
+              <img
+                src={reviewLightbox.url}
+                alt="Review media full view"
+                referrerPolicy="no-referrer"
+                className="max-h-full max-w-full rounded-lg object-contain"
+              />
+            )}
           </div>
         </div>
       ) : null}

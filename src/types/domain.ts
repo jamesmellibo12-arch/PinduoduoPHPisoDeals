@@ -584,7 +584,9 @@ export interface ProductReview {
   rating: number;
   comment: string;
   media_url: string | null;
+  media_urls?: string[];
   media_type: ProductReviewMediaType | null;
+  store_type?: string | null;
   status: ProductReviewStatus;
   reviewer_name?: string;
   product_name?: string;

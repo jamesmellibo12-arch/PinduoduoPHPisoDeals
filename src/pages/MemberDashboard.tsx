@@ -326,7 +326,22 @@ export function MemberDashboard({
     activeDeliveryAlertRef.current = activeDeliveryAlert;
   }, [activeDeliveryAlert]);
 
-  useBackNavigation(activeTab !== 'home', () => setActiveTab('home'));
+  const hasInnerOverlay =
+    rewardsOverlayOpen ||
+    videoOverlayOpen ||
+    ordersOverlayOpen ||
+    pilikartStoreOpen ||
+    pilikartLocationModalOpen ||
+    addressFormOpen ||
+    notificationsOpen ||
+    Boolean(selectedMemberCard) ||
+    Boolean(activeAwardModal) ||
+    Boolean(activeDeliveryAlert) ||
+    Boolean(checkInPopup) ||
+    voucherPopupOpen ||
+    csOpen;
+
+  useBackNavigation(activeTab !== 'home' && !hasInnerOverlay, () => setActiveTab('home'));
 
   const inspectDeliveryAlerts = useCallback((list: NotificationItem[]): boolean => {
     const nextUnreadDelivery = list.find(
@@ -504,6 +519,15 @@ export function MemberDashboard({
     if (myRankRes.status === 'success') setMyRank(myRankRes.data);
     setProfilesSyncNonce((n) => n + 1);
   }, [onProfileChange, profile.id]);
+
+  const refreshOrdersOnly = useCallback(async () => {
+    const [ordersRes, pkOrdersRes] = await Promise.all([
+      fetchMyOrders(profile.id),
+      fetchMyPilikartOrders(profile.id),
+    ]);
+    if (ordersRes.status === 'success') setOrders(ordersRes.data ?? []);
+    if (pkOrdersRes.status === 'success') setPilikartOrders(pkOrdersRes.data ?? []);
+  }, [profile.id]);
 
   useEffect(() => {
     void loadMemberData();
@@ -1496,6 +1520,7 @@ export function MemberDashboard({
               products={products}
               loading={loading}
               onOrderChanged={loadMemberData}
+              onSilentRefreshOrders={refreshOrdersOnly}
               onBrowseRewards={() => setActiveTab('rewards')}
               onReorderPilikart={(order) => {
                 const liveMap = new Map(pilikartProducts.map((p) => [p.id, p]));

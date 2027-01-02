@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   MessageSquareQuote,
   Package,
   PackageCheck,
   Truck,
   Volume2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import {
   getSoundEnabled,
+  playDeliveryStatusChime,
   startDeliveryAlarm,
   stopDeliveryAlarm,
   subscribeSoundPreference,
@@ -21,8 +24,9 @@ import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
 export interface DeliveryAlertPayload {
   order_id: string | null;
-  status: 'Out for Delivery' | 'Delivered';
+  status: string;
   raw_status: string;
+  is_alarm: boolean;
   product_title: string;
   product_photo: string | null;
   courier: string | null;
@@ -37,12 +41,45 @@ interface DeliveryAlertModalProps {
   onAcknowledge: (notification: NotificationItem) => void | Promise<void>;
 }
 
-function normalizeStatusLabel(raw: string, fallbackTitle = '', fallbackBody = ''): 'Out for Delivery' | 'Delivered' {
-  const combined = `${raw} ${fallbackTitle} ${fallbackBody}`.toLowerCase();
+function isAlarmStatus(status: string): boolean {
+  const lower = status.trim().toLowerCase();
+  return (
+    lower.includes('out for delivery') ||
+    lower === 'delivered' ||
+    lower.includes('delivered') ||
+    lower.includes('received') ||
+    lower.includes('completed')
+  );
+}
+
+function normalizeStatusLabel(raw: string, fallbackTitle = '', fallbackBody = ''): string {
+  const direct = raw.trim();
+  if (direct) {
+    const lower = direct.toLowerCase();
+    if (lower.includes('out for delivery')) return 'Out for Delivery';
+    if (lower.includes('delivered') || lower.includes('received') || lower.includes('completed')) {
+      return 'Delivered';
+    }
+    if (lower.includes('cancel')) return 'Cancelled';
+    if (lower.includes('ship') || lower.includes('transit')) return 'Shipped';
+    if (lower.includes('process') || lower.includes('pack') || lower.includes('confirm')) {
+      return 'Processing';
+    }
+    if (lower.includes('pending') || lower.includes('placed')) return 'Pending';
+    return direct;
+  }
+
+  const combined = `${fallbackTitle} ${fallbackBody}`.toLowerCase();
   if (combined.includes('delivered') || combined.includes('received') || combined.includes('completed')) {
     return 'Delivered';
   }
-  return 'Out for Delivery';
+  if (combined.includes('out for delivery')) return 'Out for Delivery';
+  if (combined.includes('cancel')) return 'Cancelled';
+  if (combined.includes('ship') || combined.includes('transit')) return 'Shipped';
+  if (combined.includes('process') || combined.includes('pack') || combined.includes('confirm')) {
+    return 'Processing';
+  }
+  return 'Order Update';
 }
 
 function readOptionalString(value: unknown): string | null {
@@ -53,7 +90,7 @@ function readOptionalString(value: unknown): string | null {
 
 /**
  * Safely parses `notification.body` as JSON matching
- * `{ order_id, status, product_title, product_photo, courier, seller_note, source_table }`,
+ * `{ order_id, status, is_alarm, product_title, product_photo, courier, seller_note, source_table }`,
  * falling back cleanly to plain text if older rows are non-JSON.
  */
 export function parseDeliveryAlertBody(
@@ -74,11 +111,16 @@ export function parseDeliveryAlertBody(
           sourceTable === 'pilikart_orders' ? 'Pilikart Express' : rawCourier;
         const rawPhoto = readOptionalString(parsed.product_photo);
         const safePhoto = rawPhoto ? sanitizeExternalUrl(rawPhoto) : null;
+        const isAlarm =
+          typeof parsed.is_alarm === 'boolean'
+            ? parsed.is_alarm
+            : isAlarmStatus(status);
 
         return {
           order_id: readOptionalString(parsed.order_id),
           status,
           raw_status: rawStatus || status,
+          is_alarm: isAlarm,
           product_title:
             readOptionalString(parsed.product_title) ??
             fallbackTitle?.trim() ??
@@ -100,7 +142,8 @@ export function parseDeliveryAlertBody(
     order_id: null,
     status,
     raw_status: status,
-    product_title: fallbackTitle?.trim() || (status === 'Delivered' ? 'Order Delivered' : 'Order Out for Delivery'),
+    is_alarm: isAlarmStatus(status),
+    product_title: fallbackTitle?.trim() || `Order ${status}`,
     product_photo: null,
     courier: null,
     seller_note: null,
@@ -115,11 +158,14 @@ export function formatDeliveryAlertSummary(notification: NotificationItem): stri
   if (parsed.fallback_text) return parsed.fallback_text;
 
   const parts: string[] = [];
-  parts.push(
-    parsed.status === 'Delivered'
-      ? `${parsed.product_title} has been delivered.`
-      : `${parsed.product_title} is now Out for Delivery.`,
-  );
+  const lower = parsed.status.toLowerCase();
+  if (lower === 'delivered') {
+    parts.push(`${parsed.product_title} has been delivered.`);
+  } else if (lower === 'out for delivery') {
+    parts.push(`${parsed.product_title} is now Out for Delivery.`);
+  } else {
+    parts.push(`${parsed.product_title} status updated to ${parsed.status}.`);
+  }
   if (parsed.courier) {
     parts.push(`Courier: ${parsed.courier}.`);
   }
@@ -143,7 +189,11 @@ export function DeliveryAlertModal({
   const payload = notification
     ? parseDeliveryAlertBody(notification.body, notification.title)
     : null;
-  const isDelivered = payload?.status === 'Delivered';
+  const statusLower = (payload?.status ?? '').toLowerCase();
+  const isDelivered = statusLower === 'delivered';
+  const isOutForDelivery = statusLower === 'out for delivery';
+  const isCancelled = statusLower.includes('cancel');
+  const shouldAlarm = Boolean(payload?.is_alarm);
 
   useEffect(() => {
     closingRef.current = false;
@@ -151,20 +201,31 @@ export function DeliveryAlertModal({
     setImageFailed(false);
   }, [notification?.id]);
 
-  // Manage repeating Web Audio delivery alarm chime and header sound toggle
+  // Manage Web Audio chime: repeating alarm every 2.6s when is_alarm=true (or Out for Delivery/Delivered),
+  // single chime for all other status updates. Respects header sound toggle.
   useEffect(() => {
-    if (!notification) {
+    if (!notification || !payload) {
       stopDeliveryAlarm();
       setAudioBlocked(false);
       return;
     }
 
+    const triggerAudio = () => {
+      if (shouldAlarm) {
+        startDeliveryAlarm({
+          onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
+        });
+      } else {
+        playDeliveryStatusChime({
+          onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
+        });
+      }
+    };
+
     const enabled = getSoundEnabled();
     setSoundEnabledState(enabled);
     if (enabled) {
-      startDeliveryAlarm({
-        onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
-      });
+      triggerAudio();
     } else {
       stopDeliveryAlarm();
       setAudioBlocked(false);
@@ -173,9 +234,7 @@ export function DeliveryAlertModal({
     const unsubscribe = subscribeSoundPreference((nextEnabled) => {
       setSoundEnabledState(nextEnabled);
       if (nextEnabled) {
-        startDeliveryAlarm({
-          onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
-        });
+        triggerAudio();
       } else {
         stopDeliveryAlarm();
         setAudioBlocked(false);
@@ -186,14 +245,20 @@ export function DeliveryAlertModal({
       unsubscribe();
       stopDeliveryAlarm();
     };
-  }, [notification]);
+  }, [notification, payload?.status, shouldAlarm]);
 
-  // If browser blocked autoplay before first gesture, start alarm on next tap anywhere
+  // If browser blocked autoplay before first gesture, trigger sound on next tap anywhere
   useEffect(() => {
     if (!notification || !soundEnabled || !audioBlocked) return;
 
     const handleFirstGesture = () => {
-      unlockAndTriggerDeliveryAlarm();
+      if (shouldAlarm) {
+        unlockAndTriggerDeliveryAlarm();
+      } else {
+        playDeliveryStatusChime({
+          onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
+        });
+      }
     };
 
     window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
@@ -202,7 +267,7 @@ export function DeliveryAlertModal({
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('touchstart', handleFirstGesture);
     };
-  }, [notification, soundEnabled, audioBlocked]);
+  }, [notification, soundEnabled, audioBlocked, shouldAlarm]);
 
   const handleDismiss = useCallback(() => {
     if (!notification || closingRef.current || busy) return;
@@ -217,6 +282,32 @@ export function DeliveryAlertModal({
   if (!notification || !payload) return null;
 
   const showImage = Boolean(payload.product_photo && !imageFailed);
+
+  const kicker = isDelivered
+    ? 'Parcel Delivered'
+    : isOutForDelivery
+      ? 'Live Delivery Alert'
+      : isCancelled
+        ? 'Order Cancelled'
+        : 'Order Status Update';
+
+  const heading = isDelivered
+    ? 'Your Order Has Arrived!'
+    : isOutForDelivery
+      ? 'Out for Delivery Now!'
+      : isCancelled
+        ? 'Order Status Updated'
+        : `Order is ${payload.status}!`;
+
+  const ctaLabel = isDelivered ? 'Confirm Received' : 'Got It, Thank You';
+
+  const statusPillClasses = isDelivered
+    ? 'border border-[#A8DDC6] bg-[#EAF7F1] text-[#0F7B55]'
+    : isCancelled
+      ? 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
+      : isOutForDelivery
+        ? 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
+        : 'border border-[#E8DAC0] bg-[#FAF5EA] text-[#8A6520]';
 
   return (
     <div
@@ -253,14 +344,16 @@ export function DeliveryAlertModal({
             <X className="h-4.5 w-4.5" aria-hidden="true" />
           </button>
 
-          {/* Animated Pulsing Status Icon Badge */}
+          {/* Status Icon Badge (pulsing ring when alarm active) */}
           <div className="relative mx-auto mb-3 flex h-16 w-16 items-center justify-center">
-            <span
-              aria-hidden="true"
-              className={`absolute inset-0 rounded-full animate-ping opacity-35 ${
-                isDelivered ? 'bg-[#5BE3B0]' : 'bg-[#F7DC88]'
-              }`}
-            />
+            {shouldAlarm ? (
+              <span
+                aria-hidden="true"
+                className={`absolute inset-0 rounded-full animate-ping opacity-35 ${
+                  isDelivered ? 'bg-[#5BE3B0]' : 'bg-[#F7DC88]'
+                }`}
+              />
+            ) : null}
             <span
               className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-white/80 shadow-lg ${
                 isDelivered
@@ -270,20 +363,24 @@ export function DeliveryAlertModal({
             >
               {isDelivered ? (
                 <PackageCheck className="h-8 w-8 text-white drop-shadow-sm" aria-hidden="true" />
-              ) : (
+              ) : isCancelled ? (
+                <XCircle className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
+              ) : isOutForDelivery || statusLower.includes('ship') ? (
                 <Truck className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
+              ) : (
+                <Clock className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
               )}
             </span>
           </div>
 
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FCE6AA]">
-            {isDelivered ? 'Parcel Delivered' : 'Live Delivery Alert'}
+            {kicker}
           </p>
           <h2
             id="delivery-alert-title"
             className="mt-1 font-display text-[21px] font-extrabold leading-tight text-white"
           >
-            {isDelivered ? 'Your Order Has Arrived!' : 'Out for Delivery Now!'}
+            {heading}
           </h2>
         </div>
 
@@ -294,7 +391,15 @@ export function DeliveryAlertModal({
             <div className="flex justify-center">
               <button
                 type="button"
-                onClick={() => unlockAndTriggerDeliveryAlarm()}
+                onClick={() => {
+                  if (shouldAlarm) {
+                    unlockAndTriggerDeliveryAlarm();
+                  } else {
+                    playDeliveryStatusChime({
+                      onAutoplayBlocked: (blocked) => setAudioBlocked(blocked),
+                    });
+                  }
+                }}
                 className="press-tactile inline-flex items-center gap-1.5 rounded-full border border-[#E9D3A1] bg-[#FFF8EB] px-3 py-1 text-[11px] font-bold text-[#8A5A10] shadow-xs hover:bg-[#FDEFD1] cursor-pointer"
               >
                 <Volume2 className="h-3.5 w-3.5 text-[#B8142C]" aria-hidden="true" />
@@ -323,7 +428,7 @@ export function DeliveryAlertModal({
                       setImageFailed(true);
                       setImageLoaded(true);
                     }}
-                    className={`h-full w-full object-cover transition-opacity duration-200 ${
+                    className={`h-full w-full bg-[#F6EFE4] object-contain transition-opacity duration-200 ${
                       imageLoaded ? 'opacity-100' : 'opacity-0'
                     }`}
                   />
@@ -348,13 +453,9 @@ export function DeliveryAlertModal({
                   </span>
                 ) : null}
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isDelivered
-                      ? 'border border-[#A8DDC6] bg-[#EAF7F1] text-[#0F7B55]'
-                      : 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
-                  }`}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${statusPillClasses}`}
                 >
-                  {isDelivered ? 'Delivered' : 'Out for Delivery'}
+                  {payload.status}
                 </span>
               </div>
             </div>
@@ -395,9 +496,9 @@ export function DeliveryAlertModal({
             {isDelivered ? (
               <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
             ) : (
-              <Truck className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <Package className="h-5 w-5 shrink-0" aria-hidden="true" />
             )}
-            <span>{isDelivered ? 'Confirm Received' : 'Got It, Thank You'}</span>
+            <span>{ctaLabel}</span>
           </button>
         </div>
       </div>

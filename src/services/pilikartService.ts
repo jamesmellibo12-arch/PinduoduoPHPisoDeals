@@ -724,33 +724,22 @@ export async function adminUpdatePilikartOrderStatus(
   const trimmedReason = cancelReason?.trim() || '';
   const trimmedNote = sellerNote?.trim() || '';
 
-  // Persist optional Seller Note right before updating status so DB delivery_alert triggers read it
-  if (trimmedNote && status !== 'Cancelled') {
-    try {
-      await supabase
-        .from('pilikart_orders')
-        .update({
-          note: trimmedNote,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', orderId);
-    } catch {
-      // Non-fatal: still proceed with status update
-    }
-  }
-
   const payload: Record<string, unknown> = {
     status,
     updated_at: new Date().toISOString(),
   };
+  if (trimmedNote) {
+    payload.note = trimmedNote;
+  }
   if (status === 'Cancelled' && trimmedReason) {
     payload.cancel_reason = trimmedReason;
   }
 
-  let { error: dbError } = await supabase
+  let { data: updatedRows, error: dbError } = await supabase
     .from('pilikart_orders')
     .update(payload)
-    .eq('id', orderId);
+    .eq('id', orderId)
+    .select('id');
 
   if (dbError && isMissingColumnError(dbError) && /cancel_reason/i.test(dbError.message ?? '')) {
     const fallbackPayload: Record<string, unknown> = {
@@ -758,12 +747,18 @@ export async function adminUpdatePilikartOrderStatus(
       updated_at: new Date().toISOString(),
     };
     if (status === 'Cancelled' && trimmedReason) {
-      fallbackPayload.note = `Cancelled: ${trimmedReason}`;
+      fallbackPayload.note = trimmedNote
+        ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+        : `Cancelled: ${trimmedReason}`;
+    } else if (trimmedNote) {
+      fallbackPayload.note = trimmedNote;
     }
     const retry = await supabase
       .from('pilikart_orders')
       .update(fallbackPayload)
-      .eq('id', orderId);
+      .eq('id', orderId)
+      .select('id');
+    updatedRows = retry.data;
     dbError = retry.error;
   }
 
@@ -774,6 +769,14 @@ export async function adminUpdatePilikartOrderStatus(
       message: isMissingTableError(dbError)
         ? 'Table public.pilikart_orders is not created yet in Supabase.'
         : formatDbError(dbError, 'Could not update Pilikart order status.'),
+    };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return {
+      status: 'error',
+      data: null,
+      message: 'RLS/UPDATE blocked: no rows were updated in public.pilikart_orders.',
     };
   }
 

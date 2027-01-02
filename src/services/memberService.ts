@@ -1965,6 +1965,155 @@ export async function confirmOrderReceivedAndReview(params: {
   }
 }
 
+function normalizeReviewRow(
+  r: Record<string, unknown>,
+  options?: { fallbackReviewerName?: string; forceApproved?: boolean },
+): ProductReview {
+  const safeSingleUrl = sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null);
+  const rawUrls = Array.isArray(r.media_urls)
+    ? r.media_urls
+        .filter((u): u is string => typeof u === 'string')
+        .map((u) => sanitizeExternalUrl(u))
+        .filter((u): u is string => Boolean(u))
+    : [];
+  const mediaUrls = rawUrls.length > 0 ? rawUrls : safeSingleUrl ? [safeSingleUrl] : [];
+  const rawStatus = typeof r.status === 'string' ? r.status : 'Pending';
+  const normalizedStatus: ProductReview['status'] = options?.forceApproved
+    ? 'Approved'
+    : rawStatus === 'Approved' || rawStatus === 'Rejected'
+      ? rawStatus
+      : 'Pending';
+
+  return {
+    id: String(r.id),
+    order_id: typeof r.order_id === 'string' ? r.order_id : null,
+    product_id: String(r.product_id),
+    user_id: String(r.user_id),
+    rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
+    comment: typeof r.comment === 'string' ? r.comment : '',
+    media_url: safeSingleUrl ?? mediaUrls[0] ?? null,
+    media_urls: mediaUrls,
+    media_type: r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
+    store_type: typeof r.store_type === 'string' ? r.store_type : null,
+    status: normalizedStatus,
+    reviewer_name:
+      typeof r.reviewer_name === 'string' && r.reviewer_name.trim()
+        ? r.reviewer_name.trim()
+        : (options?.fallbackReviewerName ?? 'Verified Buyer'),
+    created_at: String(r.created_at),
+    reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
+  };
+}
+
+export async function submitVerifiedOrderReview(params: {
+  orderId: string;
+  productId: string | null;
+  storeType: 'rewards' | 'promo' | 'pilikart';
+  rating: number;
+  comment: string;
+  mediaUrls: string[];
+  mediaType: ProductReviewMediaType | null;
+}): Promise<ServiceResult<{ review_id?: string | null }>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const safeRating = Math.max(1, Math.min(5, Math.round(params.rating || 5)));
+  const cleanComment = params.comment.trim().slice(0, 600);
+  const safeMediaUrls = params.mediaUrls
+    .map((u) => sanitizeExternalUrl(u.trim()))
+    .filter((u): u is string => Boolean(u));
+  const safeMediaType =
+    safeMediaUrls.length > 0 ? (params.mediaType === 'video' ? 'video' : 'photo') : null;
+
+  const { data, error: rpcError } = await supabase.rpc('submit_verified_order_review', {
+    p_order_id: params.orderId,
+    p_product_id: params.productId,
+    p_store_type: params.storeType,
+    p_rating: safeRating,
+    p_comment: cleanComment,
+    p_media_urls: safeMediaUrls,
+    p_media_type: safeMediaType,
+  });
+
+  if (rpcError) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Could not submit your review.'),
+    };
+  }
+
+  return {
+    status: 'success',
+    data: (data ?? {}) as { review_id?: string | null },
+  };
+}
+
+export async function fetchMySubmittedReviews(
+  userId: string,
+): Promise<ServiceResult<ProductReview[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: dbError } = await supabase
+      .from('product_reviews')
+      .select(
+        'id, order_id, product_id, user_id, rating, comment, media_url, media_urls, media_type, store_type, status, reviewer_name, created_at, reviewed_at',
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (dbError) {
+      if (
+        dbError.code === '42703' ||
+        /media_urls|store_type|reviewer_name/i.test(dbError.message ?? '')
+      ) {
+        const retry = await supabase
+          .from('product_reviews')
+          .select(
+            'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at',
+          )
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!retry.error) {
+          return {
+            status: 'success',
+            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) =>
+              normalizeReviewRow(r),
+            ),
+          };
+        }
+      }
+      if (
+        dbError.code === 'PGRST205' ||
+        dbError.code === '42P01' ||
+        dbError.code === '42501'
+      ) {
+        return { status: 'success', data: [] };
+      }
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(dbError, 'Could not load your submitted reviews.'),
+      };
+    }
+
+    return {
+      status: 'success',
+      data: ((data ?? []) as Record<string, unknown>[]).map((r) => normalizeReviewRow(r)),
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load your submitted reviews.',
+    };
+  }
+}
+
 export async function fetchApprovedProductReviews(
   productId: string,
 ): Promise<ServiceResult<ProductReview[]>> {
@@ -1975,7 +2124,7 @@ export async function fetchApprovedProductReviews(
     const { data, error: dbError } = await supabase
       .from('product_reviews')
       .select(
-        'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, reviewer_name, created_at, reviewed_at',
+        'id, order_id, product_id, user_id, rating, comment, media_url, media_urls, media_type, store_type, status, reviewer_name, created_at, reviewed_at',
       )
       .eq('product_id', productId)
       .eq('status', 'Approved')
@@ -1983,10 +2132,15 @@ export async function fetchApprovedProductReviews(
       .limit(50);
 
     if (dbError) {
-      if (dbError.code === '42703' || /reviewer_name/i.test(dbError.message ?? '')) {
+      if (
+        dbError.code === '42703' ||
+        /media_urls|store_type|reviewer_name/i.test(dbError.message ?? '')
+      ) {
         const retry = await supabase
           .from('product_reviews')
-          .select('id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at')
+          .select(
+            'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at',
+          )
           .eq('product_id', productId)
           .eq('status', 'Approved')
           .order('created_at', { ascending: false })
@@ -1994,21 +2148,9 @@ export async function fetchApprovedProductReviews(
         if (!retry.error) {
           return {
             status: 'success',
-            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) => ({
-              id: String(r.id),
-              order_id: typeof r.order_id === 'string' ? r.order_id : null,
-              product_id: String(r.product_id),
-              user_id: String(r.user_id),
-              rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
-              comment: typeof r.comment === 'string' ? r.comment : '',
-              media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
-              media_type:
-                r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
-              status: 'Approved' as const,
-              reviewer_name: 'Verified Buyer',
-              created_at: String(r.created_at),
-              reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
-            })),
+            data: ((retry.data ?? []) as Record<string, unknown>[]).map((r) =>
+              normalizeReviewRow(r, { forceApproved: true }),
+            ),
           };
         }
       }
@@ -2026,23 +2168,9 @@ export async function fetchApprovedProductReviews(
       };
     }
 
-    const rows: ProductReview[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-      id: String(r.id),
-      order_id: typeof r.order_id === 'string' ? r.order_id : null,
-      product_id: String(r.product_id),
-      user_id: String(r.user_id),
-      rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
-      comment: typeof r.comment === 'string' ? r.comment : '',
-      media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
-      media_type: r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
-      status: 'Approved',
-      reviewer_name:
-        typeof r.reviewer_name === 'string' && r.reviewer_name.trim()
-          ? r.reviewer_name.trim()
-          : 'Verified Buyer',
-      created_at: String(r.created_at),
-      reviewed_at: typeof r.reviewed_at === 'string' ? r.reviewed_at : null,
-    }));
+    const rows: ProductReview[] = ((data ?? []) as Record<string, unknown>[]).map((r) =>
+      normalizeReviewRow(r, { forceApproved: true }),
+    );
 
     return { status: 'success', data: rows };
   } catch (err) {

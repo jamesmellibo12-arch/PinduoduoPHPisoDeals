@@ -149,7 +149,7 @@ interface PilikartPromoShowcaseProps {
 
 export function PilikartPromoShowcase({
   previewData,
-  containerClassName = 'grid grid-cols-2 gap-2.5 mb-3',
+  containerClassName = 'grid grid-cols-2 gap-2.5 px-3 mb-3',
 }: PilikartPromoShowcaseProps) {
   const [showcase, setShowcase] = useState<PilikartPromoShowcaseData | null>(previewData ?? null);
   const isControlled = previewData !== undefined;
