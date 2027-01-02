@@ -815,78 +815,163 @@ export async function adminUpdatePilikartOrderStatus(
     }
   }
 
-  let { data: updatedRows, error: dbError } = await supabase
-    .from('pilikart_orders')
-    .update(payload)
-    .eq('id', orderId)
-    .select('id');
+  const combinedNote =
+    status === 'Cancelled' && trimmedReason
+      ? trimmedNote
+        ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+        : `Cancelled: ${trimmedReason}`
+      : trimmedNote;
 
-  if (dbError && isMissingColumnError(dbError)) {
-    const fallbackPayload: Record<string, unknown> = {
-      status,
-      updated_at: new Date().toISOString(),
-    };
-    const msg = dbError.message ?? '';
+  const isMissingForceRpc = (err: { code?: string | null; message?: string | null } | null) => {
+    if (!err) return false;
+    const code = (err.code ?? '').toUpperCase();
+    const msg = err.message ?? '';
+    return (
+      code === 'PGRST202' ||
+      code === '42883' ||
+      /could not find the function.*seller_force_update_order/i.test(msg) ||
+      /function .*seller_force_update_order.* does not exist/i.test(msg)
+    );
+  };
+
+  const extractForceUpdatedRows = (data: unknown): number | null => {
+    const row = Array.isArray(data) ? data[0] : data;
+    if (typeof row === 'number' && Number.isFinite(row)) return row;
+    if (row && typeof row === 'object') {
+      const rec = row as Record<string, unknown>;
+      if (typeof rec.updated_rows === 'number' && Number.isFinite(rec.updated_rows)) {
+        return rec.updated_rows;
+      }
+      if (typeof rec.updated_rows === 'string' && /^\d+$/.test(rec.updated_rows.trim())) {
+        return Number(rec.updated_rows.trim());
+      }
+    }
+    return null;
+  };
+
+  const { data: forceData, error: forceError } = await supabase.rpc(
+    'seller_force_update_order',
+    {
+      p_source_table: 'pilikart_orders',
+      p_order_id: orderId,
+      p_status: status,
+      p_courier: 'Pilikart Express',
+      p_tracking_number: null,
+      p_note: combinedNote || null,
+    },
+  );
+
+  let forceSucceeded = false;
+  if (!forceError) {
+    const updatedCount = extractForceUpdatedRows(forceData);
+    if (updatedCount === 0) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          'Pilikart order update failed (updated_rows = 0). No matching row was updated in public.pilikart_orders.',
+      };
+    }
+    forceSucceeded = true;
+    // Best-effort sync of optional cancel_reason / cancelled_at fields
     if (status === 'Cancelled') {
-      if (!/cancelled_at/i.test(msg)) {
-        fallbackPayload.cancelled_at = new Date().toISOString();
-      }
-      if (trimmedReason) {
-        if (/cancel_reason/i.test(msg)) {
-          fallbackPayload.note = trimmedNote
-            ? `${trimmedNote} | Cancelled: ${trimmedReason}`
-            : `Cancelled: ${trimmedReason}`;
-        } else {
-          fallbackPayload.cancel_reason = trimmedReason;
-        }
+      const cancelMeta: Record<string, unknown> = {
+        cancelled_at: new Date().toISOString(),
+      };
+      if (trimmedReason) cancelMeta.cancel_reason = trimmedReason;
+      const { error: metaErr } = await supabase
+        .from('pilikart_orders')
+        .update(cancelMeta)
+        .eq('id', orderId);
+      if (metaErr && !isMissingColumnError(metaErr)) {
+        console.warn('Optional Pilikart cancel metadata warning:', metaErr);
       }
     }
-    if (trimmedNote && !('note' in fallbackPayload)) {
-      fallbackPayload.note = trimmedNote;
-    }
-    let retry = await supabase
+  } else if (!isMissingForceRpc(forceError)) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(
+        forceError,
+        'Could not update Pilikart order status via seller_force_update_order.',
+      ),
+    };
+  }
+
+  if (!forceSucceeded) {
+    let { data: updatedRows, error: dbError } = await supabase
       .from('pilikart_orders')
-      .update(fallbackPayload)
+      .update(payload)
       .eq('id', orderId)
       .select('id');
-    if (retry.error && isMissingColumnError(retry.error)) {
-      const minimalPayload: Record<string, unknown> = {
+
+    if (dbError && isMissingColumnError(dbError)) {
+      const fallbackPayload: Record<string, unknown> = {
         status,
         updated_at: new Date().toISOString(),
       };
-      if (status === 'Cancelled' && trimmedReason) {
-        minimalPayload.note = trimmedNote
-          ? `${trimmedNote} | Cancelled: ${trimmedReason}`
-          : `Cancelled: ${trimmedReason}`;
-      } else if (trimmedNote) {
-        minimalPayload.note = trimmedNote;
+      const msg = dbError.message ?? '';
+      if (status === 'Cancelled') {
+        if (!/cancelled_at/i.test(msg)) {
+          fallbackPayload.cancelled_at = new Date().toISOString();
+        }
+        if (trimmedReason) {
+          if (/cancel_reason/i.test(msg)) {
+            fallbackPayload.note = trimmedNote
+              ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+              : `Cancelled: ${trimmedReason}`;
+          } else {
+            fallbackPayload.cancel_reason = trimmedReason;
+          }
+        }
       }
-      retry = await supabase
+      if (trimmedNote && !('note' in fallbackPayload)) {
+        fallbackPayload.note = trimmedNote;
+      }
+      let retry = await supabase
         .from('pilikart_orders')
-        .update(minimalPayload)
+        .update(fallbackPayload)
         .eq('id', orderId)
         .select('id');
+      if (retry.error && isMissingColumnError(retry.error)) {
+        const minimalPayload: Record<string, unknown> = {
+          status,
+          updated_at: new Date().toISOString(),
+        };
+        if (status === 'Cancelled' && trimmedReason) {
+          minimalPayload.note = trimmedNote
+            ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+            : `Cancelled: ${trimmedReason}`;
+        } else if (trimmedNote) {
+          minimalPayload.note = trimmedNote;
+        }
+        retry = await supabase
+          .from('pilikart_orders')
+          .update(minimalPayload)
+          .eq('id', orderId)
+          .select('id');
+      }
+      updatedRows = retry.data;
+      dbError = retry.error;
     }
-    updatedRows = retry.data;
-    dbError = retry.error;
-  }
 
-  if (dbError) {
-    return {
-      status: 'error',
-      data: null,
-      message: isMissingTableError(dbError)
-        ? 'Table public.pilikart_orders is not created yet in Supabase.'
-        : formatDbError(dbError, 'Could not update Pilikart order status.'),
-    };
-  }
+    if (dbError) {
+      return {
+        status: 'error',
+        data: null,
+        message: isMissingTableError(dbError)
+          ? 'Table public.pilikart_orders is not created yet in Supabase.'
+          : formatDbError(dbError, 'Could not update Pilikart order status.'),
+      };
+    }
 
-  if (!updatedRows || updatedRows.length === 0) {
-    return {
-      status: 'error',
-      data: null,
-      message: 'RLS/UPDATE blocked: no rows were updated in public.pilikart_orders.',
-    };
+    if (!updatedRows || updatedRows.length === 0) {
+      return {
+        status: 'error',
+        data: null,
+        message: 'RLS/UPDATE blocked: no rows were updated in public.pilikart_orders.',
+      };
+    }
   }
 
   // Insert deduplicated delivery_alert notification so member sees an instant pop-up

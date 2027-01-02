@@ -30,11 +30,16 @@ import { StatusNotice } from '../components/StatusNotice';
 import { TicketBadge } from '../components/TicketBadge';
 import { ActivitiesView } from '../components/member/ActivitiesView';
 import { ActivityAwardModal } from '../components/member/ActivityAwardModal';
+import { AdminAnnouncementModal } from '../components/member/AdminAnnouncementModal';
 import { BannerCarousel } from '../components/member/BannerCarousel';
 import { CheckInBurst } from '../components/member/CheckInBurst';
 import { CustomerServiceWidget } from '../components/member/CustomerServiceWidget';
 import { DailyVerseCard } from '../components/member/DailyVerseCard';
 import { DeliveryAlertModal } from '../components/member/DeliveryAlertModal';
+import {
+  GiftCodeCelebrationModal,
+  type GiftCodeCelebrationData,
+} from '../components/member/GiftCodeCelebrationModal';
 import { GiftCodeClaimCard } from '../components/member/GiftCodeClaimCard';
 import { InviteFriendCard } from '../components/member/InviteFriendCard';
 import { MemberProfileView } from '../components/member/MemberProfileView';
@@ -309,6 +314,10 @@ export function MemberDashboard({
   const [acknowledgingAward, setAcknowledgingAward] = useState(false);
   const [activeDeliveryAlert, setActiveDeliveryAlert] = useState<NotificationItem | null>(null);
   const [acknowledgingDelivery, setAcknowledgingDelivery] = useState(false);
+  const [activeAnnouncement, setActiveAnnouncement] = useState<NotificationItem | null>(null);
+  const [acknowledgingAnnouncement, setAcknowledgingAnnouncement] = useState(false);
+  const [giftCodeCelebration, setGiftCodeCelebration] =
+    useState<GiftCodeCelebrationData | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [profilesSyncNonce, setProfilesSyncNonce] = useState(0);
   const prevUnreadRef = useRef<number | null>(null);
@@ -317,6 +326,8 @@ export function MemberDashboard({
   const activeAwardModalRef = useRef<NotificationItem | null>(null);
   const dismissedDeliveryIdsRef = useRef<Set<string>>(new Set());
   const activeDeliveryAlertRef = useRef<NotificationItem | null>(null);
+  const dismissedAnnouncementIdsRef = useRef<Set<string>>(new Set());
+  const activeAnnouncementRef = useRef<NotificationItem | null>(null);
   const hasMountedTabRef = useRef(false);
 
   useEffect(() => {
@@ -326,6 +337,10 @@ export function MemberDashboard({
   useEffect(() => {
     activeDeliveryAlertRef.current = activeDeliveryAlert;
   }, [activeDeliveryAlert]);
+
+  useEffect(() => {
+    activeAnnouncementRef.current = activeAnnouncement;
+  }, [activeAnnouncement]);
 
   const hasInnerOverlay =
     rewardsOverlayOpen ||
@@ -338,12 +353,24 @@ export function MemberDashboard({
     Boolean(selectedMemberCard) ||
     Boolean(activeAwardModal) ||
     Boolean(activeDeliveryAlert) ||
+    Boolean(activeAnnouncement) ||
+    Boolean(giftCodeCelebration) ||
     Boolean(checkInPopup) ||
     voucherPopupOpen ||
     csOpen;
 
-  useBackNavigation(activeTab !== 'home' && !hasInnerOverlay && !returnTab, () =>
-    setActiveTab('home'),
+  const hasInnerOverlayRef = useRef(hasInnerOverlay);
+  hasInnerOverlayRef.current = hasInnerOverlay;
+  const returnTabRef = useRef(returnTab);
+  returnTabRef.current = returnTab;
+
+  useBackNavigation(
+    activeTab !== 'home' && !hasInnerOverlay && !returnTab,
+    () => {
+      if (hasInnerOverlayRef.current || returnTabRef.current) return;
+      setActiveTab('home');
+    },
+    0,
   );
 
   const returnTabClearTimerRef = useRef<number | null>(null);
@@ -388,6 +415,55 @@ export function MemberDashboard({
     setActiveDeliveryAlert(nextUnreadDelivery);
     return true;
   }, []);
+
+  const isAdminAnnouncementNotification = useCallback((n: NotificationItem): boolean => {
+    if (n.is_read) return false;
+    const t = (n.type ?? '').trim().toLowerCase();
+    const excluded = new Set([
+      'delivery_alert',
+      'wallet_award',
+      'activity_award',
+      'video_reward',
+      'gift_code',
+      'referral',
+      'checkin',
+      'check_in',
+      'order_update',
+      'order_status',
+    ]);
+    if (excluded.has(t)) return false;
+    const explicit = new Set([
+      'announcement',
+      'admin_announcement',
+      'broadcast',
+      'admin_message',
+      'general',
+      'system',
+      'notice',
+    ]);
+    if (!t || explicit.has(t)) return true;
+    return !t.includes('delivery') && !t.includes('award') && !t.includes('reward') && !t.includes('order');
+  }, []);
+
+  const inspectAnnouncements = useCallback(
+    (list: NotificationItem[]): boolean => {
+      const nextUnreadAnnouncement = list.find(
+        (n) =>
+          isAdminAnnouncementNotification(n) &&
+          !dismissedAnnouncementIdsRef.current.has(n.id),
+      );
+      if (!nextUnreadAnnouncement) {
+        return false;
+      }
+      if (activeAnnouncementRef.current) {
+        return true;
+      }
+      activeAnnouncementRef.current = nextUnreadAnnouncement;
+      setActiveAnnouncement(nextUnreadAnnouncement);
+      return true;
+    },
+    [isAdminAnnouncementNotification],
+  );
 
   const inspectActivityAwards = useCallback((list: NotificationItem[]): boolean => {
     const nextUnreadAward = list.find(
@@ -475,10 +551,17 @@ export function MemberDashboard({
       setSubmissions(actRes.data?.submissions ?? []);
       const nextNotifs = notifRes.data ?? [];
       const showedDeliveryPopup = inspectDeliveryAlerts(nextNotifs);
-      const showedAwardPopup = showedDeliveryPopup ? false : inspectActivityAwards(nextNotifs);
+      const showedAnnouncementPopup = showedDeliveryPopup
+        ? false
+        : inspectAnnouncements(nextNotifs);
+      const showedAwardPopup =
+        showedDeliveryPopup || showedAnnouncementPopup
+          ? false
+          : inspectActivityAwards(nextNotifs);
       const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
       if (
         !showedDeliveryPopup &&
+        !showedAnnouncementPopup &&
         !showedAwardPopup &&
         prevUnreadRef.current !== null &&
         nextUnread > prevUnreadRef.current
@@ -699,10 +782,13 @@ export function MemberDashboard({
         if (!active || notifRes.status !== 'success') return;
         const nextNotifs = notifRes.data ?? [];
         const showedDelivery = inspectDeliveryAlerts(nextNotifs);
-        const showedAward = showedDelivery ? false : inspectActivityAwards(nextNotifs);
+        const showedAnnouncement = showedDelivery ? false : inspectAnnouncements(nextNotifs);
+        const showedAward =
+          showedDelivery || showedAnnouncement ? false : inspectActivityAwards(nextNotifs);
         const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
         if (
           !showedDelivery &&
+          !showedAnnouncement &&
           !showedAward &&
           prevUnreadRef.current !== null &&
           nextUnread > prevUnreadRef.current
@@ -773,7 +859,13 @@ export function MemberDashboard({
         void supabase.removeChannel(channel);
       }
     };
-  }, [inspectActivityAwards, inspectDeliveryAlerts, onProfileChange, profile.id]);
+  }, [
+    inspectActivityAwards,
+    inspectAnnouncements,
+    inspectDeliveryAlerts,
+    onProfileChange,
+    profile.id,
+  ]);
 
   const checkInStatus = getManilaCheckInStatus(nowMs, todayCheckIn?.created_at ?? null);
   const isCheckInLocked = checkInStatus.state !== 'open';
@@ -924,6 +1016,8 @@ export function MemberDashboard({
         if (nextQueuedDelivery) {
           activeDeliveryAlertRef.current = nextQueuedDelivery;
           setActiveDeliveryAlert(nextQueuedDelivery);
+        } else if (!inspectAnnouncements(remaining)) {
+          inspectActivityAwards(remaining);
         }
 
         // Refresh orders quietly so Orders tab reflects latest status immediately
@@ -937,7 +1031,42 @@ export function MemberDashboard({
         setAcknowledgingDelivery(false);
       }
     },
-    [notifications, profile.id],
+    [inspectActivityAwards, inspectAnnouncements, notifications, profile.id],
+  );
+
+  const handleAcknowledgeAnnouncement = useCallback(
+    async (notif: NotificationItem) => {
+      dismissedAnnouncementIdsRef.current.add(notif.id);
+      activeAnnouncementRef.current = null;
+      setActiveAnnouncement(null);
+      setAcknowledgingAnnouncement(true);
+
+      const remaining = notifications.map((n) =>
+        n.id === notif.id ? { ...n, is_read: true } : n,
+      );
+      setNotifications(remaining);
+      prevUnreadRef.current = remaining.filter((n) => !n.is_read).length;
+
+      try {
+        await markNotificationRead(notif.id);
+
+        // Queue next unread Admin announcement if one exists
+        const nextQueuedAnnouncement = remaining.find(
+          (n) =>
+            isAdminAnnouncementNotification(n) &&
+            !dismissedAnnouncementIdsRef.current.has(n.id),
+        );
+        if (nextQueuedAnnouncement) {
+          activeAnnouncementRef.current = nextQueuedAnnouncement;
+          setActiveAnnouncement(nextQueuedAnnouncement);
+        } else {
+          inspectActivityAwards(remaining);
+        }
+      } finally {
+        setAcknowledgingAnnouncement(false);
+      }
+    },
+    [inspectActivityAwards, isAdminAnnouncementNotification, notifications],
   );
 
   const handleAcknowledgeAward = async (notif: NotificationItem) => {
@@ -1527,7 +1656,18 @@ export function MemberDashboard({
 
               {/* Festive Gift Code Claim Ticket Card (never exposes secret active codes) */}
               <GiftCodeClaimCard
-                onClaimed={async () => {
+                onClaimed={async (claimResult) => {
+                  setGiftCodeCelebration({
+                    code: claimResult.code,
+                    pointsAwarded: claimResult.points_awarded,
+                    newBalance: claimResult.new_balance,
+                  });
+                  if (Number.isFinite(claimResult.new_balance) && claimResult.new_balance >= 0) {
+                    onProfileChange({
+                      ...profile,
+                      available_points: claimResult.new_balance,
+                    });
+                  }
                   await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
                 }}
               />
@@ -1860,6 +2000,17 @@ export function MemberDashboard({
         onAcknowledge={handleAcknowledgeDeliveryAlert}
       />
 
+      <AdminAnnouncementModal
+        notification={activeAnnouncement}
+        busy={acknowledgingAnnouncement}
+        onAcknowledge={handleAcknowledgeAnnouncement}
+      />
+
+      <GiftCodeCelebrationModal
+        data={giftCodeCelebration}
+        onClose={() => setGiftCodeCelebration(null)}
+      />
+
       <WelcomeVoucherPopupModal
         open={voucherPopupOpen && profile.welcome_voucher_claimed !== true}
         settings={welcomeVoucher}
@@ -1923,7 +2074,9 @@ export function MemberDashboard({
         notificationsOpen ||
         Boolean(selectedMemberCard) ||
         Boolean(checkInPopup) ||
-        Boolean(activeDeliveryAlert)
+        Boolean(activeDeliveryAlert) ||
+        Boolean(activeAnnouncement) ||
+        Boolean(giftCodeCelebration)
       ) ? (
         <CustomerServiceWidget
           onOpenChange={setCsOpen}

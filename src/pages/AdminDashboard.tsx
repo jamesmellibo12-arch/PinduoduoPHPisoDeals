@@ -270,8 +270,8 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
 
   const supabaseConfig = getSupabaseConfig();
 
-  useBackNavigation(section !== 'overview', () => setSection('overview'));
-  useBackNavigation(drawerOpen, () => setDrawerOpen(false));
+  useBackNavigation(section !== 'overview', () => setSection('overview'), 0);
+  useBackNavigation(drawerOpen, () => setDrawerOpen(false), 20);
 
   const loadData = useCallback(async () => {
     setLoading(true);

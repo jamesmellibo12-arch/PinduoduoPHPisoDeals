@@ -44,7 +44,7 @@ export function OrderPlacedCelebrationModal({
   onViewOrders,
   onClose,
 }: OrderPlacedCelebrationModalProps) {
-  useBackNavigation(open, onClose);
+  useBackNavigation(open, onClose, 30);
 
   useEffect(() => {
     if (!open || !data) return;

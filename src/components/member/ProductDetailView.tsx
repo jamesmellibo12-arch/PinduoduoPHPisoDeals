@@ -161,10 +161,10 @@ export function ProductDetailView({
 
   const isVariantSheetActive = variantSheetOpen && step === 'detail';
 
-  useBackNavigation(true, handleRootBack);
-  useBackNavigation(step === 'checkout' && !reviewLightbox, handleCheckoutBack);
-  useBackNavigation(isVariantSheetActive && !reviewLightbox, closeVariantSheet);
-  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
+  useBackNavigation(true, handleRootBack, 10);
+  useBackNavigation(step === 'checkout' && !reviewLightbox, handleCheckoutBack, 20);
+  useBackNavigation(isVariantSheetActive && !reviewLightbox, closeVariantSheet, 25);
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null), 30);
 
   // Always keep a valid variant selected when options exist, or safely null (displayed as "Default").
   const chosenVariant =

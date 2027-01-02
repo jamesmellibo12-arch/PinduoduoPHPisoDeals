@@ -43,11 +43,15 @@ export function ActivityAwardModal({
   busy = false,
   onAcknowledge,
 }: ActivityAwardModalProps) {
-  useBackNavigation(Boolean(notification) && !busy, () => {
-    if (notification) {
-      void onAcknowledge(notification);
-    }
-  });
+  useBackNavigation(
+    Boolean(notification) && !busy,
+    () => {
+      if (notification) {
+        void onAcknowledge(notification);
+      }
+    },
+    30,
+  );
 
   if (!notification) return null;
 

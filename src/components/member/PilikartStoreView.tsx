@@ -224,6 +224,8 @@ export function PilikartStoreView({
   } | null>(null);
   const [optionSheetOpen, setOptionSheetOpen] = useState(false);
   const [refreshingStore, setRefreshingStore] = useState(false);
+  const savedGridScrollYRef = useRef(0);
+  const gridMainRef = useRef<HTMLElement | null>(null);
   const [shuffleState, setShuffleState] = useState<PilikartSessionShuffleState>(() => {
     try {
       const navEntries =
@@ -407,6 +409,15 @@ export function PilikartStoreView({
     onClose();
   }, [onClose]);
 
+  const restoreGridScroll = useCallback(() => {
+    const y = savedGridScrollYRef.current;
+    window.requestAnimationFrame(() => {
+      if (gridMainRef.current) {
+        gridMainRef.current.scrollTop = y;
+      }
+    });
+  }, []);
+
   const handleBackToGrid = useCallback(() => {
     setOptionSheetOpen(false);
     setReviewLightbox(null);
@@ -415,12 +426,14 @@ export function PilikartStoreView({
     setGcashProofUrl(null);
     setGcashProofSummary(null);
     setStep('grid');
-  }, []);
+    restoreGridScroll();
+  }, [restoreGridScroll]);
 
   const handleBackFromCart = useCallback(() => {
     setCheckoutError(null);
     setStep('grid');
-  }, []);
+    restoreGridScroll();
+  }, [restoreGridScroll]);
 
   const handleBackFromCheckout = useCallback(() => {
     setCheckoutError(null);
@@ -468,20 +481,22 @@ export function PilikartStoreView({
     }
   }, [step]);
 
-  useBackNavigation(true, handleCloseStore);
+  useBackNavigation(true, handleCloseStore, 10);
   useBackNavigation(
     step === 'detail' && !optionSheetOpen && !reviewLightbox,
     handleBackToGrid,
+    15,
   );
   useBackNavigation(
     step === 'detail' && optionSheetOpen && !reviewLightbox,
     () => setOptionSheetOpen(false),
+    25,
   );
-  useBackNavigation(step === 'cart', handleBackFromCart);
-  useBackNavigation(step === 'checkout' && !receiptPreviewOpen, handleBackFromCheckout);
-  useBackNavigation(step === 'receipt', handleBackToGrid);
-  useBackNavigation(receiptPreviewOpen, handleCloseReceiptPreview);
-  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
+  useBackNavigation(step === 'cart', handleBackFromCart, 15);
+  useBackNavigation(step === 'checkout' && !receiptPreviewOpen, handleBackFromCheckout, 20);
+  useBackNavigation(step === 'receipt', handleBackToGrid, 15);
+  useBackNavigation(receiptPreviewOpen, handleCloseReceiptPreview, 30);
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null), 30);
 
   // Fetch approved verified-buyer reviews for the selected Pilikart product
   useEffect(() => {
@@ -609,6 +624,7 @@ export function PilikartStoreView({
   }, [orderedProducts, searchQuery]);
 
   const openProduct = (product: PilikartProduct) => {
+    savedGridScrollYRef.current = gridMainRef.current?.scrollTop ?? 0;
     setSelectedProduct(product);
     setActivePhotoIdx(0);
     setSelectedColor(product.colors[0] ?? null);
@@ -2398,7 +2414,10 @@ export function PilikartStoreView({
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
+      <main
+        ref={gridMainRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3.5 py-4 pb-[max(24px,env(safe-area-inset-bottom))]"
+      >
         {error ? (
           <div className="mb-3">
             <StatusNotice tone="warning" message={error} />

@@ -277,7 +277,7 @@ export function DeliveryAlertModal({
     void onAcknowledge(notification);
   }, [busy, notification, onAcknowledge]);
 
-  useBackNavigation(Boolean(notification), handleDismiss);
+  useBackNavigation(Boolean(notification), handleDismiss, 30);
 
   if (!notification || !payload) return null;
 

@@ -1063,3 +1063,87 @@ export function playOrderCelebrationSound(): void {
     // Ignore audio context errors
   }
 }
+
+/**
+ * Plays a joyful celebratory Web Audio fanfare chime with sparkling high harmonics
+ * immediately after a member successfully claims a gift code.
+ */
+export function playGiftCodeCelebrationSound(): void {
+  if (typeof window === 'undefined' || !getSoundEnabled()) return;
+  const ctx = ensureAlarmContext();
+  if (!ctx) return;
+
+  const trigger = () => {
+    if (!getSoundEnabled() || ctx.state !== 'running') return;
+    try {
+      // Bright triumphant rising fanfare + shimmer sparkle notes
+      scheduleAlarmBellTone(ctx, 587.33, 0.0, 0.22, { type: 'triangle', volume: 0.095 }); // D5
+      scheduleAlarmBellTone(ctx, 739.99, 0.08, 0.22, { type: 'triangle', volume: 0.095 }); // F#5
+      scheduleAlarmBellTone(ctx, 880.0, 0.16, 0.26, { type: 'triangle', volume: 0.105 }); // A5
+      scheduleAlarmBellTone(ctx, 1174.66, 0.26, 0.56, { type: 'sine', volume: 0.115 }); // D6
+      scheduleAlarmBellTone(ctx, 1479.98, 0.32, 0.6, { type: 'sine', volume: 0.085 }); // F#6
+      scheduleAlarmBellTone(ctx, 1760.0, 0.4, 0.72, { type: 'sine', volume: 0.07 }); // A6
+      scheduleAlarmBellTone(ctx, 2349.32, 0.48, 0.64, { type: 'sine', volume: 0.045 }); // D7 sparkle
+    } catch {
+      // Ignore synthesis failures in restricted WebViews
+    }
+  };
+
+  try {
+    if (ctx.state === 'running') {
+      trigger();
+    } else {
+      void ctx
+        .resume()
+        .then(() => {
+          trigger();
+        })
+        .catch(() => {
+          // Ignore autoplay rejections
+        });
+    }
+  } catch {
+    // Ignore audio context errors
+  }
+}
+
+/**
+ * Plays a crisp, dignified royal bell chime when an Official Admin Announcement
+ * notification modal appears (respects header Sound toggle).
+ */
+export function playAnnouncementBellSound(): void {
+  if (typeof window === 'undefined' || !getSoundEnabled()) return;
+  const ctx = ensureAlarmContext();
+  if (!ctx) return;
+
+  const trigger = () => {
+    if (!getSoundEnabled() || ctx.state !== 'running') return;
+    try {
+      // Warm dignified double royal brass/crystal bell resonance
+      scheduleAlarmBellTone(ctx, 698.46, 0.0, 0.42, { type: 'sine', volume: 0.09 }); // F5
+      scheduleAlarmBellTone(ctx, 1396.91, 0.0, 0.3, { type: 'sine', volume: 0.045 }); // F6 overtone
+      scheduleAlarmBellTone(ctx, 1046.5, 0.18, 0.58, { type: 'sine', volume: 0.1 }); // C6
+      scheduleAlarmBellTone(ctx, 2093.0, 0.18, 0.42, { type: 'sine', volume: 0.04 }); // C7 sparkle
+    } catch {
+      // Ignore synthesis failures in restricted WebViews
+    }
+  };
+
+  try {
+    if (ctx.state === 'running') {
+      trigger();
+    } else {
+      void ctx
+        .resume()
+        .then(() => {
+          trigger();
+        })
+        .catch(() => {
+          // Ignore autoplay rejections
+        });
+    }
+  } catch {
+    // Ignore audio context errors
+  }
+}
+

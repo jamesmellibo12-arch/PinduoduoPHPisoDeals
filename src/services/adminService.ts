@@ -1406,6 +1406,130 @@ export async function adminUpdateOrderStatus(params: {
     directPayload.tracking_timeline = sanitizedTimeline;
   }
 
+  // Route all Admin order status updates through seller_force_update_order first so
+  // RLS edge cases never silently drop updates. Fall back to direct .update(...) only
+  // if the RPC is not yet deployed (PGRST202 / 42883).
+  const isMissingForceRpc = (err: { code?: string | null; message?: string | null } | null) => {
+    if (!err) return false;
+    const code = (err.code ?? '').toUpperCase();
+    const msg = err.message ?? '';
+    return (
+      code === 'PGRST202' ||
+      code === '42883' ||
+      /could not find the function.*seller_force_update_order/i.test(msg) ||
+      /function .*seller_force_update_order.* does not exist/i.test(msg)
+    );
+  };
+
+  const extractForceUpdatedRows = (payload: unknown): number | null => {
+    const row = Array.isArray(payload) ? payload[0] : payload;
+    if (typeof row === 'number' && Number.isFinite(row)) return row;
+    if (row && typeof row === 'object') {
+      const rec = row as Record<string, unknown>;
+      if (typeof rec.updated_rows === 'number' && Number.isFinite(rec.updated_rows)) {
+        return rec.updated_rows;
+      }
+      if (typeof rec.updated_rows === 'string' && /^\d+$/.test(rec.updated_rows.trim())) {
+        return Number(rec.updated_rows.trim());
+      }
+    }
+    return null;
+  };
+
+  const { data: forceData, error: forceError } = await supabase.rpc(
+    'seller_force_update_order',
+    {
+      p_source_table: 'orders',
+      p_order_id: params.orderId,
+      p_status: params.status,
+      p_courier: cleanCourier,
+      p_tracking_number: cleanTracking,
+      p_note: cleanNote || null,
+    },
+  );
+
+  if (!forceError) {
+    const forceRows = extractForceUpdatedRows(forceData);
+    if (forceRows === 0) {
+      return {
+        status: 'error',
+        data: null,
+        message:
+          'Order update failed (updated_rows = 0). No matching row was updated in public.orders.',
+      };
+    }
+
+    const forceObj = (Array.isArray(forceData) ? forceData[0] : forceData) as
+      | Record<string, unknown>
+      | null;
+
+    // Best-effort sync of optional UI fields (estimated_delivery, tracking_timeline,
+    // status_timeline, shipping_snapshot.seller_note) without failing the committed update.
+    const metaPayload: Record<string, unknown> = {
+      status_timeline: nextStatusTimeline,
+    };
+    if (cleanNote) {
+      metaPayload.admin_note = cleanNote;
+      metaPayload.shipping_snapshot = {
+        ...(existingSnapshot ?? {}),
+        seller_note: cleanNote,
+      };
+    }
+    if (typeof params.estimatedDelivery === 'string') {
+      metaPayload.estimated_delivery =
+        params.estimatedDelivery.trim() || DEFAULT_ESTIMATED_DELIVERY;
+    }
+    if (Array.isArray(params.trackingTimeline)) {
+      metaPayload.tracking_timeline = params.trackingTimeline
+        .filter((cp) => cp.status.trim().length > 0)
+        .map((cp) => ({
+          id: cp.id || `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          status: cp.status.trim(),
+          location: cp.location?.trim() || '',
+          note: cp.note?.trim() || '',
+          timestamp: cp.timestamp || new Date().toISOString(),
+        }));
+    }
+    if (Object.keys(metaPayload).length > 0) {
+      const { error: metaErr } = await supabase
+        .from('orders')
+        .update(metaPayload)
+        .eq('id', params.orderId);
+      if (metaErr) {
+        console.warn('Optional order metadata sync warning:', metaErr);
+      }
+    }
+
+    await ensureMarketplaceDeliveryAlert({
+      supabase,
+      orderId: params.orderId,
+      status: params.status,
+      courier: cleanCourier,
+      note: cleanNote || null,
+    });
+
+    return {
+      status: 'success',
+      data: {
+        order_number:
+          typeof forceObj?.order_number === 'string' && forceObj.order_number.trim()
+            ? forceObj.order_number
+            : '',
+        status: params.status,
+        warning: null,
+      },
+    };
+  }
+
+  if (!isMissingForceRpc(forceError)) {
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(forceError, 'Order update failed via seller_force_update_order.'),
+    };
+  }
+
+  // Fallback when seller_force_update_order is not deployed (PGRST202 / 42883):
   // If cancelling an order, save optional seller note/courier first and invoke the
   // refund-safe RPC so Points/Tickets refunds are guaranteed server-side.
   if (params.status === 'Cancelled') {

@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasActiveBackLayers } from './hooks/useBackNavigation';
 import { BrandLogo } from './components/BrandLogo';
 import { NetworkStatusBanner } from './components/NetworkStatusBanner';
 import { PopupAnnouncementModal } from './components/PopupAnnouncementModal';
@@ -135,9 +136,11 @@ export default function App() {
     const handlePopState = (event: PopStateEvent) => {
       // Ignore popstate events managed by the overlay/modal back stack
       if (
-        event.state &&
-        typeof event.state === 'object' &&
-        typeof (event.state as { pddLayerId?: unknown }).pddLayerId === 'string'
+        hasActiveBackLayers() ||
+        (event.state &&
+          typeof event.state === 'object' &&
+          ((event.state as { pddBackGuard?: unknown }).pddBackGuard === true ||
+            typeof (event.state as { pddLayerId?: unknown }).pddLayerId === 'string'))
       ) {
         return;
       }

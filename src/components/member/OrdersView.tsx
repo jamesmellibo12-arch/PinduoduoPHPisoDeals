@@ -207,10 +207,12 @@ function resolveTrackingCheckpoints(order: OrderWithItems): TrackingCheckpoint[]
       id: 'created',
       status: order.status,
       location: '',
-      note:
-        order.status === 'Cancelled'
+      note: (() => {
+        const norm = (order.status || '').trim().toLowerCase();
+        return norm === 'cancelled' || norm === 'canceled'
           ? 'This order was cancelled and refunded.'
-          : 'Order received and being prepared for fulfillment.',
+          : 'Order received and being prepared for fulfillment.';
+      })(),
       timestamp: order.updated_at || order.created_at,
     },
   ];
@@ -308,6 +310,7 @@ export function OrdersView({
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
+  const savedScrollYRef = useRef(0);
   const onSilentRefreshRef = useRef(onSilentRefreshOrders ?? onOrderChanged);
   onSilentRefreshRef.current = onSilentRefreshOrders ?? onOrderChanged;
 
@@ -378,11 +381,19 @@ export function OrdersView({
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
+    // Poll every 6 seconds while mounted so Admin updates appear promptly even if Realtime drops
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh();
+      }
+    }, 6000);
+
     return () => {
       active = false;
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
+      window.clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (supabase && channel) {
         void supabase.removeChannel(channel);
@@ -494,20 +505,49 @@ export function OrdersView({
     zoomedProofUrl,
   ]);
 
-  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
-  useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null));
-  useBackNavigation(Boolean(cancelTarget) && !cancelling, () => setCancelTarget(null));
+  const openTrackingOrder = useCallback((orderId: string) => {
+    savedScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+    setTrackingOrderId(orderId);
+  }, []);
+
+  const closeTrackingOrder = useCallback(() => {
+    setTrackingOrderId(null);
+    const y = savedScrollYRef.current;
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: y, behavior: 'auto' });
+    });
+  }, []);
+
+  const openTrackingPilikart = useCallback((orderId: string) => {
+    savedScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+    setTrackingPilikartId(orderId);
+  }, []);
+
+  const closeTrackingPilikart = useCallback(() => {
+    setTrackingPilikartId(null);
+    const y = savedScrollYRef.current;
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: y, behavior: 'auto' });
+    });
+  }, []);
+
+  useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null), 30);
+  useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null), 30);
+  useBackNavigation(Boolean(cancelTarget) && !cancelling, () => setCancelTarget(null), 20);
   useBackNavigation(
     Boolean(reviewTarget) && !submittingReview && !reviewLightbox,
     () => setReviewTarget(null),
+    20,
   );
   useBackNavigation(
     Boolean(trackingOrder) && !cancelTarget && !reviewTarget && !zoomedProofUrl && !reviewLightbox,
-    () => setTrackingOrderId(null),
+    closeTrackingOrder,
+    10,
   );
   useBackNavigation(
     Boolean(trackingPilikartOrder) && !reviewTarget && !zoomedProofUrl && !reviewLightbox,
-    () => setTrackingPilikartId(null),
+    closeTrackingPilikart,
+    10,
   );
 
   const openMarketplaceReviewSheet = (order: OrderWithItems) => {
@@ -1014,11 +1054,11 @@ export function OrdersView({
               return (
                 <article
                   key={entry.id}
-                  onClick={() => setTrackingPilikartId(pk.id)}
+                  onClick={() => openTrackingPilikart(pk.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      setTrackingPilikartId(pk.id);
+                      openTrackingPilikart(pk.id);
                     }
                   }}
                   role="button"
@@ -1136,17 +1176,17 @@ export function OrdersView({
             // Marketplace order (Pinduoduo Store or Lazada Piligayon)
             const order = entry.order;
             const isPromo = entry.seller === 'Lazada Piligayon';
-            const isCancelled = order.status === 'Cancelled';
+            const isCancelled = getUnifiedOrderTab(order.status) === 'cancelled';
             const latestCheckpoint = resolveTrackingCheckpoints(order)[0];
 
             return (
               <article
                 key={entry.id}
-                onClick={() => setTrackingOrderId(order.id)}
+                onClick={() => openTrackingOrder(order.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    setTrackingOrderId(order.id);
+                    openTrackingOrder(order.id);
                   }
                 }}
                 role="button"
@@ -1367,7 +1407,7 @@ export function OrdersView({
             >
               <button
                 type="button"
-                onClick={() => setTrackingOrderId(null)}
+                onClick={closeTrackingOrder}
                 aria-label="Back to My Orders"
                 className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#1A1615] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
               >
@@ -1714,7 +1754,7 @@ export function OrdersView({
             >
               <button
                 type="button"
-                onClick={() => setTrackingPilikartId(null)}
+                onClick={closeTrackingPilikart}
                 aria-label="Back to My Orders"
                 className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#0F7B55] shadow-sm hover:bg-[#EAF7F1] cursor-pointer"
               >

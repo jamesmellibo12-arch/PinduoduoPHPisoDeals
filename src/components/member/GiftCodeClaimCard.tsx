@@ -1,29 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AlertCircle, Gift, Sparkles, Ticket } from 'lucide-react';
-import { playCheckInSound } from '../../lib/soundEffects';
+import { useState, type FormEvent } from 'react';
+import { AlertCircle, Gift, Ticket } from 'lucide-react';
 import { claimGiftCode } from '../../services/memberService';
+import { type GiftCodeClaimResult } from '../../types/domain';
 
 interface GiftCodeClaimCardProps {
-  onClaimed: () => Promise<void> | void;
+  onClaimed: (result: GiftCodeClaimResult) => Promise<void> | void;
 }
 
 export function GiftCodeClaimCard({ onClaimed }: GiftCodeClaimCardProps) {
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [celebration, setCelebration] = useState<{
-    code: string;
-    points: number;
-  } | null>(null);
-  const clearTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (clearTimerRef.current !== null) {
-        window.clearTimeout(clearTimerRef.current);
-      }
-    };
-  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,7 +19,6 @@ export function GiftCodeClaimCard({ onClaimed }: GiftCodeClaimCardProps) {
 
     setSubmitting(true);
     setError(null);
-    setCelebration(null);
     try {
       const res = await claimGiftCode(cleaned);
       if (res.status !== 'success' || !res.data) {
@@ -40,22 +26,8 @@ export function GiftCodeClaimCard({ onClaimed }: GiftCodeClaimCardProps) {
         return;
       }
 
-      playCheckInSound();
-      setCelebration({
-        code: res.data.code,
-        points: res.data.points_awarded,
-      });
       setCode('');
-
-      if (clearTimerRef.current !== null) {
-        window.clearTimeout(clearTimerRef.current);
-      }
-      clearTimerRef.current = window.setTimeout(() => {
-        setCelebration(null);
-        clearTimerRef.current = null;
-      }, 6000);
-
-      await onClaimed();
+      await onClaimed(res.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not claim gift code. Please try again.');
     } finally {
@@ -133,20 +105,6 @@ export function GiftCodeClaimCard({ onClaimed }: GiftCodeClaimCardProps) {
             <span>{submitting ? 'Claiming…' : 'Claim'}</span>
           </button>
         </form>
-
-        {celebration ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="animate-fade-up flex items-center gap-2 rounded-xl border border-[#D4AF37] bg-gradient-to-r from-[#FFF6D6] via-[#FFE9A6] to-[#FFF6D6] px-3 py-2 text-[#6B4A0E] shadow-xs"
-          >
-            <Sparkles className="h-4 w-4 shrink-0 text-[#B8142C]" aria-hidden="true" />
-            <p className="text-[12px] font-bold leading-snug tabular-nums">
-              +{celebration.points.toLocaleString()} pts claimed!{' '}
-              <span className="font-mono text-[#7A0918]">({celebration.code})</span>
-            </p>
-          </div>
-        ) : null}
 
         {error ? (
           <div
