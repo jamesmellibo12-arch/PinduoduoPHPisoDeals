@@ -12,6 +12,7 @@ import {
 import { EmptyState } from '../EmptyState';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { type NotificationItem } from '../../types/domain';
+import { formatDeliveryAlertSummary } from './DeliveryAlertModal';
 
 export type NotificationTargetTab = 'activities' | 'orders' | 'points';
 
@@ -44,9 +45,14 @@ function getNotificationMeta(item: NotificationItem): NotificationMeta {
     };
   }
 
-  if (type.includes('order') || titleAndBody.includes('order') || titleAndBody.includes('tracking')) {
+  if (
+    type === 'delivery_alert' ||
+    type.includes('order') ||
+    titleAndBody.includes('order') ||
+    titleAndBody.includes('tracking')
+  ) {
     return {
-      label: 'Order',
+      label: type === 'delivery_alert' ? 'Delivery' : 'Order',
       badgeClass: 'border-[#F2CDD2] bg-[#FDF2F3] text-[#8E0E22]',
       target: 'orders',
       ctaLabel: 'View My Orders',
@@ -198,7 +204,9 @@ export function NotificationsSheet({
             </h3>
 
             <div className="rounded-xl border border-[#F0E6DA] bg-[#FFFBF5] px-4 py-3.5 text-[14px] leading-relaxed text-[#3B3330] whitespace-pre-wrap break-words">
-              {selected.body}
+              {selected.type === 'delivery_alert'
+                ? formatDeliveryAlertSummary(selected)
+                : selected.body}
             </div>
 
             <div className="flex flex-col gap-2.5 pt-1">
@@ -263,7 +271,9 @@ export function NotificationsSheet({
                       {item.title}
                     </p>
                     <p className="mt-0.5 text-[12px] text-[#5E5552] leading-snug line-clamp-2">
-                      {item.body}
+                      {item.type === 'delivery_alert'
+                        ? formatDeliveryAlertSummary(item)
+                        : item.body}
                     </p>
                     <p className="mt-1.5 text-[11px] text-[#827874] tabular-nums">
                       {formatNotificationTime(item.created_at)}

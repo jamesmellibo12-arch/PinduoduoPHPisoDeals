@@ -38,6 +38,11 @@ import {
   isFeedPublisherProfile,
 } from '../../config/feedPublisher';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
+import { formatBytes, MAX_VIDEO_BYTES } from '../../lib/imageCompression';
+import {
+  compressVideoFile,
+  VideoCompressionFallbackError,
+} from '../../lib/videoCompression';
 import {
   getSoundEnabled,
   setSoundEnabled,
@@ -957,6 +962,11 @@ export function VideoFeedView({
   const [videoUrl, setVideoUrl] = useState('');
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [uploadSummary, setUploadSummary] = useState<string | null>(null);
+  const [compressProgress, setCompressProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
+  const [fallbackVideoFile, setFallbackVideoFile] = useState<File | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [showRewardEditor, setShowRewardEditor] = useState(false);
@@ -1286,17 +1296,73 @@ export function VideoFeedView({
 
   const handleVideoFileChange = async (file: File | undefined) => {
     if (!file) return;
+    if (!file.type.startsWith('video/')) {
+      setComposerError('Please select a valid video file (MP4, WebM, or MOV).');
+      return;
+    }
+
     setUploadingMedia(true);
     setComposerError(null);
     setUploadSummary(null);
+    setCompressProgress(null);
+    setFallbackVideoFile(null);
+
     try {
-      const res = await uploadFeedVideo(profile.id, file);
+      let fileToUpload = file;
+      let compressionNote: string | null = null;
+
+      if (file.size > MAX_VIDEO_BYTES) {
+        try {
+          const compressed = await compressVideoFile(file, (progress) => {
+            setCompressProgress(progress);
+          });
+          fileToUpload = compressed.file;
+          compressionNote = compressed.summary;
+        } catch (err) {
+          setCompressProgress(null);
+          if (err instanceof VideoCompressionFallbackError) {
+            setFallbackVideoFile(file);
+            setComposerError(err.message);
+          } else {
+            setFallbackVideoFile(file);
+            setComposerError(
+              `Could not compress video (${formatBytes(file.size)}). You can try direct upload (if within the bucket limit) or paste an https:// MP4 URL.`,
+            );
+          }
+          return;
+        }
+      }
+
+      setCompressProgress(null);
+      const res = await uploadFeedVideo(profile.id, fileToUpload);
       if (res.status !== 'success' || !res.data) {
         setComposerError(res.message ?? 'Could not upload video.');
         return;
       }
       setVideoUrl(res.data.url);
+      setUploadSummary(compressionNote ?? res.data.summary);
+    } finally {
+      setCompressProgress(null);
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleDirectUploadFallback = async () => {
+    if (!fallbackVideoFile || uploadingMedia) return;
+    setUploadingMedia(true);
+    setComposerError(null);
+    setUploadSummary(null);
+    try {
+      const res = await uploadFeedVideo(profile.id, fallbackVideoFile, {
+        allowOversizedDirect: true,
+      });
+      if (res.status !== 'success' || !res.data) {
+        setComposerError(res.message ?? 'Direct upload failed. Try pasting an https:// MP4 URL.');
+        return;
+      }
+      setVideoUrl(res.data.url);
       setUploadSummary(res.data.summary);
+      setFallbackVideoFile(null);
     } finally {
       setUploadingMedia(false);
     }
@@ -1707,7 +1773,11 @@ export function VideoFeedView({
                   <label className="press-tactile flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#D4AF37] bg-[#FFFBF2] px-3 text-[12px] font-bold text-[#7A5416] hover:bg-[#FAF1D9]">
                     <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
-                      {uploadingMedia ? 'Uploading video…' : 'Upload Short Video (max 15 MB)'}
+                      {compressProgress
+                        ? 'Compressing video…'
+                        : uploadingMedia
+                          ? 'Uploading video…'
+                          : 'Upload Video (auto-compresses > 15 MB)'}
                     </span>
                     <input
                       type="file"
@@ -1721,6 +1791,36 @@ export function VideoFeedView({
                       }}
                     />
                   </label>
+
+                  {compressProgress ? (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[11px] font-bold text-[#7A4D05]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate">{compressProgress.label}</span>
+                        <span className="shrink-0 tabular-nums">{compressProgress.percent}%</span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE0BC]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#B8142C] to-[#D4AF37] transition-all duration-200"
+                          style={{ width: `${Math.min(100, Math.max(2, compressProgress.percent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {fallbackVideoFile && !uploadingMedia ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDirectUploadFallback()}
+                      className="press-tactile flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[#E6C782] bg-white px-3 text-[12px] font-bold text-[#7A0918] hover:bg-[#FDF2F3] cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Try Direct Upload ({formatBytes(fallbackVideoFile.size)})</span>
+                    </button>
+                  ) : null}
 
                   <input
                     type="url"

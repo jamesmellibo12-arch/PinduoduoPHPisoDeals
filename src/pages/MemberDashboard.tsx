@@ -34,6 +34,7 @@ import { BannerCarousel } from '../components/member/BannerCarousel';
 import { CheckInBurst } from '../components/member/CheckInBurst';
 import { CustomerServiceWidget } from '../components/member/CustomerServiceWidget';
 import { DailyVerseCard } from '../components/member/DailyVerseCard';
+import { DeliveryAlertModal } from '../components/member/DeliveryAlertModal';
 import { GiftCodeClaimCard } from '../components/member/GiftCodeClaimCard';
 import { InviteFriendCard } from '../components/member/InviteFriendCard';
 import { MemberProfileView } from '../components/member/MemberProfileView';
@@ -56,7 +57,7 @@ import {
   resolveLeadershipInfo,
 } from '../config/leadership';
 import { useBackNavigation } from '../hooks/useBackNavigation';
-import { playCheckInSound, playNotificationSound } from '../lib/soundEffects';
+import { playCheckInSound, playNotificationSound, stopDeliveryAlarm } from '../lib/soundEffects';
 import { getSupabaseClient } from '../lib/supabase/client';
 import { fetchVerifiedProfile } from '../services/authService';
 import { subscribeToAllProfileUpdates } from '../services/freedomChatService';
@@ -305,19 +306,45 @@ export function MemberDashboard({
   const [pilikartCartSyncNonce, setPilikartCartSyncNonce] = useState(0);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
   const [acknowledgingAward, setAcknowledgingAward] = useState(false);
+  const [activeDeliveryAlert, setActiveDeliveryAlert] = useState<NotificationItem | null>(null);
+  const [acknowledgingDelivery, setAcknowledgingDelivery] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [profilesSyncNonce, setProfilesSyncNonce] = useState(0);
   const prevUnreadRef = useRef<number | null>(null);
   const shownAwardIdsRef = useRef<Set<string>>(new Set());
   const shownVideoAwardPostIdsRef = useRef<Set<string>>(new Set());
   const activeAwardModalRef = useRef<NotificationItem | null>(null);
+  const dismissedDeliveryIdsRef = useRef<Set<string>>(new Set());
+  const activeDeliveryAlertRef = useRef<NotificationItem | null>(null);
   const hasMountedTabRef = useRef(false);
 
   useEffect(() => {
     activeAwardModalRef.current = activeAwardModal;
   }, [activeAwardModal]);
 
+  useEffect(() => {
+    activeDeliveryAlertRef.current = activeDeliveryAlert;
+  }, [activeDeliveryAlert]);
+
   useBackNavigation(activeTab !== 'home', () => setActiveTab('home'));
+
+  const inspectDeliveryAlerts = useCallback((list: NotificationItem[]): boolean => {
+    const nextUnreadDelivery = list.find(
+      (n) =>
+        n.type === 'delivery_alert' &&
+        !n.is_read &&
+        !dismissedDeliveryIdsRef.current.has(n.id),
+    );
+    if (!nextUnreadDelivery) {
+      return false;
+    }
+    if (activeDeliveryAlertRef.current) {
+      return true;
+    }
+    activeDeliveryAlertRef.current = nextUnreadDelivery;
+    setActiveDeliveryAlert(nextUnreadDelivery);
+    return true;
+  }, []);
 
   const inspectActivityAwards = useCallback((list: NotificationItem[]): boolean => {
     const nextUnreadAward = list.find(
@@ -404,9 +431,11 @@ export function MemberDashboard({
       setActivities(actRes.data?.activities ?? []);
       setSubmissions(actRes.data?.submissions ?? []);
       const nextNotifs = notifRes.data ?? [];
-      const showedAwardPopup = inspectActivityAwards(nextNotifs);
+      const showedDeliveryPopup = inspectDeliveryAlerts(nextNotifs);
+      const showedAwardPopup = showedDeliveryPopup ? false : inspectActivityAwards(nextNotifs);
       const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
       if (
+        !showedDeliveryPopup &&
         !showedAwardPopup &&
         prevUnreadRef.current !== null &&
         nextUnread > prevUnreadRef.current
@@ -460,7 +489,7 @@ export function MemberDashboard({
     } finally {
       setLoading(false);
     }
-  }, [inspectActivityAwards, onProfileChange, profile.id]);
+  }, [inspectActivityAwards, inspectDeliveryAlerts, onProfileChange, profile.id]);
 
   const refreshLeaderboardOnly = useCallback(async () => {
     const [profileRes, lbRes, myRankRes] = await Promise.all([
@@ -512,7 +541,8 @@ export function MemberDashboard({
     };
   }, [profile.id, refreshLeaderboardOnly]);
 
-  // Listen for new activity_award notifications via Supabase Realtime + gentle fallback poll
+  // Listen for new notifications (including delivery_alert & activity_award) via Supabase Realtime,
+  // foreground resume (visibilitychange), and gentle fallback poll
   useEffect(() => {
     let active = true;
 
@@ -521,9 +551,11 @@ export function MemberDashboard({
         const notifRes = await fetchNotifications(profile.id);
         if (!active || notifRes.status !== 'success') return;
         const nextNotifs = notifRes.data ?? [];
-        const showedAward = inspectActivityAwards(nextNotifs);
+        const showedDelivery = inspectDeliveryAlerts(nextNotifs);
+        const showedAward = showedDelivery ? false : inspectActivityAwards(nextNotifs);
         const nextUnread = nextNotifs.filter((n) => !n.is_read).length;
         if (
+          !showedDelivery &&
           !showedAward &&
           prevUnreadRef.current !== null &&
           nextUnread > prevUnreadRef.current
@@ -532,6 +564,17 @@ export function MemberDashboard({
         }
         prevUnreadRef.current = nextUnread;
         setNotifications(nextNotifs);
+
+        if (showedDelivery) {
+          const [ordersRes, pkOrdersRes] = await Promise.all([
+            fetchMyOrders(profile.id),
+            fetchMyPilikartOrders(profile.id),
+          ]);
+          if (active) {
+            if (ordersRes.status === 'success') setOrders(ordersRes.data ?? []);
+            if (pkOrdersRes.status === 'success') setPilikartOrders(pkOrdersRes.data ?? []);
+          }
+        }
 
         if (showedAward) {
           const profileRes = await fetchVerifiedProfile(profile.id);
@@ -563,18 +606,27 @@ export function MemberDashboard({
           .subscribe()
       : null;
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkNotificationsAndBalance();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     const pollInterval = window.setInterval(() => {
       void checkNotificationsAndBalance();
     }, 30000);
 
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(pollInterval);
       if (supabase && channel) {
         void supabase.removeChannel(channel);
       }
     };
-  }, [inspectActivityAwards, onProfileChange, profile.id]);
+  }, [inspectActivityAwards, inspectDeliveryAlerts, onProfileChange, profile.id]);
 
   const checkInStatus = getManilaCheckInStatus(nowMs, todayCheckIn?.created_at ?? null);
   const isCheckInLocked = checkInStatus.state !== 'open';
@@ -689,8 +741,57 @@ export function MemberDashboard({
       if (activeAwardModal?.id === id) {
         setActiveAwardModal(null);
       }
+      if (activeDeliveryAlert?.id === id) {
+        stopDeliveryAlarm();
+        dismissedDeliveryIdsRef.current.add(id);
+        activeDeliveryAlertRef.current = null;
+        setActiveDeliveryAlert(null);
+      }
     }
   };
+
+  const handleAcknowledgeDeliveryAlert = useCallback(
+    async (notif: NotificationItem) => {
+      stopDeliveryAlarm();
+      dismissedDeliveryIdsRef.current.add(notif.id);
+      activeDeliveryAlertRef.current = null;
+      setActiveDeliveryAlert(null);
+      setAcknowledgingDelivery(true);
+
+      const remaining = notifications.map((n) =>
+        n.id === notif.id ? { ...n, is_read: true } : n,
+      );
+      setNotifications(remaining);
+      prevUnreadRef.current = remaining.filter((n) => !n.is_read).length;
+
+      try {
+        await markNotificationRead(notif.id);
+
+        // If another unread delivery_alert is queued, present it next
+        const nextQueuedDelivery = remaining.find(
+          (n) =>
+            n.type === 'delivery_alert' &&
+            !n.is_read &&
+            !dismissedDeliveryIdsRef.current.has(n.id),
+        );
+        if (nextQueuedDelivery) {
+          activeDeliveryAlertRef.current = nextQueuedDelivery;
+          setActiveDeliveryAlert(nextQueuedDelivery);
+        }
+
+        // Refresh orders quietly so Orders tab reflects latest status immediately
+        const [ordersRes, pkOrdersRes] = await Promise.all([
+          fetchMyOrders(profile.id),
+          fetchMyPilikartOrders(profile.id),
+        ]);
+        if (ordersRes.status === 'success') setOrders(ordersRes.data ?? []);
+        if (pkOrdersRes.status === 'success') setPilikartOrders(pkOrdersRes.data ?? []);
+      } finally {
+        setAcknowledgingDelivery(false);
+      }
+    },
+    [notifications, profile.id],
+  );
 
   const handleAcknowledgeAward = async (notif: NotificationItem) => {
     setAcknowledgingAward(true);
@@ -1602,6 +1703,12 @@ export function MemberDashboard({
         onAcknowledge={handleAcknowledgeAward}
       />
 
+      <DeliveryAlertModal
+        notification={activeDeliveryAlert}
+        busy={acknowledgingDelivery}
+        onAcknowledge={handleAcknowledgeDeliveryAlert}
+      />
+
       <WelcomeVoucherPopupModal
         open={voucherPopupOpen && profile.welcome_voucher_claimed !== true}
         settings={welcomeVoucher}
@@ -1660,7 +1767,8 @@ export function MemberDashboard({
         pilikartLocationModalOpen ||
         notificationsOpen ||
         Boolean(selectedMemberCard) ||
-        Boolean(checkInPopup)
+        Boolean(checkInPopup) ||
+        Boolean(activeDeliveryAlert)
       ) ? (
         <CustomerServiceWidget
           onOpenChange={setCsOpen}

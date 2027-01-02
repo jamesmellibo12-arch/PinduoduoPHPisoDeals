@@ -10,6 +10,7 @@ import {
   type FreedomMessageReactionSummary,
   type PublicMemberCard,
   type ServiceResult,
+  type VideoReactionBoost,
   type VideoReactionType,
 } from '../types/domain';
 import { sanitizeExternalUrl } from '../utils/urlSafety';
@@ -34,6 +35,28 @@ function formatSupabaseError(
   const code = error.code ? `[${error.code}] ` : '';
   const message = error.message || fallback;
   return `${code}${message}`;
+}
+
+const BOOST_KEYS: VideoReactionType[] = ['like', 'heart', 'care', 'wow', 'sad', 'angry'];
+
+function createEmptyBoost(): Record<VideoReactionType, number> {
+  return { like: 0, heart: 0, care: 0, wow: 0, sad: 0, angry: 0 };
+}
+
+function normalizeBoostValue(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.floor(n);
+}
+
+export function normalizeFreedomBoost(raw: unknown): Record<VideoReactionType, number> {
+  const result = createEmptyBoost();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
+  const obj = raw as Record<string, unknown>;
+  for (const key of BOOST_KEYS) {
+    result[key] = normalizeBoostValue(obj[key]);
+  }
+  return result;
 }
 
 function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
@@ -87,6 +110,7 @@ function normalizeMessage(raw: Record<string, unknown>): FreedomChatMessage {
         : '#B07D56',
     phone_number: phoneNumber,
     image_url: sanitizeExternalUrl(typeof raw.image_url === 'string' ? raw.image_url : null),
+    boost_reactions: normalizeFreedomBoost(raw.boost_reactions),
   };
 }
 
@@ -219,30 +243,56 @@ export async function fetchFreedomChatMessages(
     .filter((m) => m.id.length > 0)
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
-  // Hydrate image_url if the RPC doesn't yet select it directly
-  const missingImageCheck = normalized.filter((m) => !m.image_url).map((m) => m.id);
-  if (missingImageCheck.length > 0) {
+  // Hydrate image_url and boost_reactions if the RPC doesn't yet select them directly
+  const allIds = normalized.map((m) => m.id);
+  if (allIds.length > 0) {
     try {
-      const { data: imgRows, error: imgErr } = await supabase
+      const { data: extraRows, error: extraErr } = await supabase
         .from('freedom_messages')
-        .select('id, image_url')
-        .in('id', missingImageCheck);
-      if (!imgErr && Array.isArray(imgRows)) {
-        const imgMap = new Map<string, string>();
-        for (const r of imgRows as Record<string, unknown>[]) {
+        .select('id, image_url, boost_reactions')
+        .in('id', allIds);
+
+      if (!extraErr && Array.isArray(extraRows)) {
+        const extraMap = new Map<string, Record<string, unknown>>();
+        for (const r of extraRows as Record<string, unknown>[]) {
           const id = String(r.id ?? '');
-          const safeUrl = sanitizeExternalUrl(typeof r.image_url === 'string' ? r.image_url : null);
-          if (id && safeUrl) imgMap.set(id, safeUrl);
+          if (id) extraMap.set(id, r);
         }
-        if (imgMap.size > 0) {
-          for (const msg of normalized) {
-            const hydrated = imgMap.get(msg.id);
-            if (hydrated) msg.image_url = hydrated;
+        for (const msg of normalized) {
+          const row = extraMap.get(msg.id);
+          if (!row) continue;
+          if (!msg.image_url) {
+            const safeUrl = sanitizeExternalUrl(typeof row.image_url === 'string' ? row.image_url : null);
+            if (safeUrl) msg.image_url = safeUrl;
+          }
+          if (row.boost_reactions !== undefined) {
+            msg.boost_reactions = normalizeFreedomBoost(row.boost_reactions);
+          }
+        }
+      } else if (extraErr && (extraErr.code === '42703' || extraErr.code === 'PGRST204')) {
+        // Retry hydrating image_url only if boost_reactions column isn't migrated yet
+        const missingImageCheck = normalized.filter((m) => !m.image_url).map((m) => m.id);
+        if (missingImageCheck.length > 0) {
+          const { data: imgRows, error: imgErr } = await supabase
+            .from('freedom_messages')
+            .select('id, image_url')
+            .in('id', missingImageCheck);
+          if (!imgErr && Array.isArray(imgRows)) {
+            const imgMap = new Map<string, string>();
+            for (const r of imgRows as Record<string, unknown>[]) {
+              const id = String(r.id ?? '');
+              const safeUrl = sanitizeExternalUrl(typeof r.image_url === 'string' ? r.image_url : null);
+              if (id && safeUrl) imgMap.set(id, safeUrl);
+            }
+            for (const msg of normalized) {
+              const hydrated = imgMap.get(msg.id);
+              if (hydrated) msg.image_url = hydrated;
+            }
           }
         }
       }
     } catch {
-      // Optional column fallback
+      // Optional column fallback; boost_reactions already defaulted to zeros
     }
   }
 
@@ -467,6 +517,65 @@ export async function setFreedomMessageReaction(
       status: 'error',
       data: null,
       message: err instanceof Error ? err.message : 'Could not update reaction.',
+    };
+  }
+}
+
+export async function fetchSingleFreedomReactionBoost(
+  messageId: string,
+): Promise<VideoReactionBoost | null> {
+  const { supabase } = requireClient();
+  if (!supabase || !messageId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('freedom_messages')
+      .select('id, boost_reactions')
+      .eq('id', messageId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Record<string, unknown>;
+    return normalizeFreedomBoost(row.boost_reactions);
+  } catch {
+    return null;
+  }
+}
+
+export async function adminSetFreedomReactionBoost(
+  messageId: string,
+  boost: VideoReactionBoost,
+): Promise<ServiceResult<VideoReactionBoost>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const payload = normalizeFreedomBoost(boost);
+
+  try {
+    const { error: rpcError } = await supabase.rpc('admin_set_freedom_reaction_boost', {
+      p_message_id: messageId,
+      p_boost: payload,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: isMissingTableError(rpcError)
+          ? 'Table public.freedom_messages is not created yet in Supabase.'
+          : formatSupabaseError(rpcError, 'Could not update reaction boost counts.'),
+      };
+    }
+
+    const persisted = await fetchSingleFreedomReactionBoost(messageId);
+    return {
+      status: 'success',
+      data: persisted ?? payload,
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message:
+        err instanceof Error ? err.message : 'Could not update reaction boost counts.',
     };
   }
 }

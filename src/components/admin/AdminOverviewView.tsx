@@ -4,6 +4,7 @@ import { type AdminOverviewStats } from '../../services/adminService';
 export type AdminSection =
   | 'overview'
   | 'chat'
+  | 'chat_reactions'
   | 'members'
   | 'referrals'
   | 'products'

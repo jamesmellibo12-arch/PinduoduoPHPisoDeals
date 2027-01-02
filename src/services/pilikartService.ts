@@ -716,11 +716,29 @@ export async function adminUpdatePilikartOrderStatus(
   orderId: string,
   status: PilikartOrderStatus,
   cancelReason?: string,
+  sellerNote?: string,
 ): Promise<ServiceResult<null>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
   const trimmedReason = cancelReason?.trim() || '';
+  const trimmedNote = sellerNote?.trim() || '';
+
+  // Persist optional Seller Note right before updating status so DB delivery_alert triggers read it
+  if (trimmedNote && status !== 'Cancelled') {
+    try {
+      await supabase
+        .from('pilikart_orders')
+        .update({
+          note: trimmedNote,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', orderId);
+    } catch {
+      // Non-fatal: still proceed with status update
+    }
+  }
+
   const payload: Record<string, unknown> = {
     status,
     updated_at: new Date().toISOString(),

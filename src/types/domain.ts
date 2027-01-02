@@ -415,6 +415,7 @@ export interface FreedomChatMessage {
   badge_color: string;
   phone_number?: string | null;
   image_url?: string | null;
+  boost_reactions?: VideoReactionBoost;
 }
 
 export interface FreedomMessageReactionSummary {

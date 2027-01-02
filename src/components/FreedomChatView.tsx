@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   SmilePlus,
   Trash2,
   X,
@@ -18,6 +19,8 @@ import { AvatarDisplay } from './AvatarDisplay';
 import { LeadershipBadge } from './LeadershipBadge';
 import { MemberCardModal } from './MemberCardModal';
 import { StatusNotice } from './StatusNotice';
+import { FreedomReactionBoostModal } from './admin/FreedomReactionBoostModal';
+import { isFeedPublisherProfile } from '../config/feedPublisher';
 import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
@@ -40,6 +43,7 @@ import {
   type FreedomChatMessage,
   type FreedomMessageReactionSummary,
   type UserProfile,
+  type VideoReactionBoost,
   type VideoReactionType,
 } from '../types/domain';
 import { sanitizeExternalUrl } from '../utils/urlSafety';
@@ -85,6 +89,10 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
     openNonce: number;
   } | null>(null);
   const [modalRefreshNonce, setModalRefreshNonce] = useState(0);
+  const [boostTargetMsg, setBoostTargetMsg] = useState<FreedomChatMessage | null>(null);
+
+  const canEditReactions =
+    (isAdmin || currentUser.role === 'admin') && isFeedPublisherProfile(currentUser);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const knownIdsRef = useRef<Set<string>>(new Set());
@@ -97,6 +105,7 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
 
   useBackNavigation(Boolean(lightboxUrl), () => setLightboxUrl(null));
   useBackNavigation(Boolean(pickerMsgId), () => setPickerMsgId(null));
+  useBackNavigation(Boolean(boostTargetMsg), () => setBoostTargetMsg(null));
 
   useEffect(() => {
     selectedMemberIdRef.current = selectedMember?.userId ?? null;
@@ -601,7 +610,24 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                   {/* Message Bubble + Messenger-Style Floating 6-Emoji Picker & Reaction Pills */}
                   {(() => {
                     const safePhotoUrl = sanitizeExternalUrl(msg.image_url);
-                    const reactionSummary = reactionsByMsg.get(msg.id) ?? EMPTY_CHAT_REACTIONS;
+                    const realSummary = reactionsByMsg.get(msg.id) ?? EMPTY_CHAT_REACTIONS;
+                    const boost = msg.boost_reactions ?? {};
+                    const mergedCounts: Partial<Record<VideoReactionType, number>> = {
+                      ...realSummary.counts,
+                    };
+                    let boostTotal = 0;
+                    for (const item of VIDEO_REACTIONS) {
+                      const add = Math.max(0, Math.floor(Number(boost[item.type] ?? 0) || 0));
+                      if (add > 0) {
+                        mergedCounts[item.type] = (mergedCounts[item.type] ?? 0) + add;
+                        boostTotal += add;
+                      }
+                    }
+                    const reactionSummary: FreedomMessageReactionSummary = {
+                      total: realSummary.total + boostTotal,
+                      counts: mergedCounts,
+                      myReaction: realSummary.myReaction,
+                    };
                     const topReactionEmojis = (
                       Object.entries(reactionSummary.counts) as Array<[VideoReactionType, number]>
                     )
@@ -622,29 +648,45 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
                           <div
                             role="menu"
                             aria-label="React to message"
-                            className={`absolute -top-12 z-30 flex items-center gap-0.5 rounded-full border border-[#E9D3A1] bg-[#1D1516]/95 px-1.5 py-1 shadow-2xl backdrop-blur-md ${
-                              isMine ? 'right-0' : 'left-0'
-                            }`}
+                            className={`absolute z-30 flex flex-col gap-1 ${
+                              canEditReactions ? '-top-[76px]' : '-top-12'
+                            } ${isMine ? 'right-0 items-end' : 'left-0 items-start'}`}
                           >
-                            {VIDEO_REACTIONS.map((item) => {
-                              const selected = reactionSummary.myReaction === item.type;
-                              return (
-                                <button
-                                  key={item.type}
-                                  type="button"
-                                  role="menuitem"
-                                  aria-label={item.label}
-                                  onClick={() =>
-                                    void handleReactMessage(msg.id, selected ? null : item.type)
-                                  }
-                                  className={`press-tactile flex h-9 w-9 items-center justify-center rounded-full text-[19px] transition-transform hover:scale-125 cursor-pointer ${
-                                    selected ? 'bg-white/20 ring-2 ring-[#FFE59B]' : 'hover:bg-white/10'
-                                  }`}
-                                >
-                                  <span aria-hidden="true">{item.emoji}</span>
-                                </button>
-                              );
-                            })}
+                            <div className="flex items-center gap-0.5 rounded-full border border-[#E9D3A1] bg-[#1D1516]/95 px-1.5 py-1 shadow-2xl backdrop-blur-md">
+                              {VIDEO_REACTIONS.map((item) => {
+                                const selected = reactionSummary.myReaction === item.type;
+                                return (
+                                  <button
+                                    key={item.type}
+                                    type="button"
+                                    role="menuitem"
+                                    aria-label={item.label}
+                                    onClick={() =>
+                                      void handleReactMessage(msg.id, selected ? null : item.type)
+                                    }
+                                    className={`press-tactile flex h-9 w-9 items-center justify-center rounded-full text-[19px] transition-transform hover:scale-125 cursor-pointer ${
+                                      selected ? 'bg-white/20 ring-2 ring-[#FFE59B]' : 'hover:bg-white/10'
+                                    }`}
+                                  >
+                                    <span aria-hidden="true">{item.emoji}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {canEditReactions ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setPickerMsgId(null);
+                                  setBoostTargetMsg(msg);
+                                }}
+                                className="press-tactile inline-flex items-center gap-1 rounded-full border border-[#FFE59B]/75 bg-[#1D1516]/95 px-2.5 py-1 text-[10px] font-bold text-[#FFE59B] shadow-lg backdrop-blur-md hover:bg-[#3A161A] cursor-pointer"
+                              >
+                                <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                                <span>Edit Reactions</span>
+                              </button>
+                            ) : null}
                           </div>
                         ) : null}
 
@@ -963,6 +1005,19 @@ export function FreedomChatView({ currentUser, isAdmin = false, onBack }: Freedo
             className="max-h-[85dvh] w-auto max-w-full rounded-2xl object-contain"
           />
         </div>
+      ) : null}
+
+      {boostTargetMsg && canEditReactions ? (
+        <FreedomReactionBoostModal
+          message={boostTargetMsg}
+          realSummary={reactionsByMsg.get(boostTargetMsg.id) ?? EMPTY_CHAT_REACTIONS}
+          onClose={() => setBoostTargetMsg(null)}
+          onSaved={(messageId: string, savedBoost: VideoReactionBoost) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === messageId ? { ...m, boost_reactions: savedBoost } : m)),
+            );
+          }}
+        />
       ) : null}
 
       <MemberCardModal

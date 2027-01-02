@@ -1022,12 +1022,57 @@ export async function adminUpdateOrderStatus(params: {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
+  const cleanNote = params.note?.trim() || '';
+  if (cleanNote) {
+    try {
+      const { data: existingOrder } = await supabase
+        .from('orders')
+        .select('shipping_snapshot')
+        .eq('id', params.orderId)
+        .maybeSingle();
+
+      const existingSnapshot =
+        existingOrder?.shipping_snapshot &&
+        typeof existingOrder.shipping_snapshot === 'object' &&
+        !Array.isArray(existingOrder.shipping_snapshot)
+          ? (existingOrder.shipping_snapshot as Record<string, unknown>)
+          : null;
+
+      const prePayload: Record<string, unknown> = {
+        admin_note: cleanNote,
+        ...(existingSnapshot
+          ? {
+              shipping_snapshot: {
+                ...existingSnapshot,
+                seller_note: cleanNote,
+              },
+            }
+          : {}),
+      };
+
+      const { error: preNoteError } = await supabase
+        .from('orders')
+        .update(prePayload)
+        .eq('id', params.orderId);
+
+      if (preNoteError && existingSnapshot) {
+        // Fallback: save admin_note directly if shipping_snapshot update was rejected
+        await supabase
+          .from('orders')
+          .update({ admin_note: cleanNote })
+          .eq('id', params.orderId);
+      }
+    } catch {
+      // Non-fatal: continue updating status via RPC so p_note still applies
+    }
+  }
+
   const { data, error: rpcError } = await supabase.rpc('admin_update_order_status', {
     p_order_id: params.orderId,
     p_new_status: params.status,
     p_courier: params.courier?.trim() || null,
     p_tracking_number: params.trackingNumber?.trim() || null,
-    p_note: params.note?.trim() || null,
+    p_note: cleanNote || null,
   });
 
   if (rpcError) {

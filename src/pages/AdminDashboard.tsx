@@ -17,6 +17,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Store,
@@ -35,6 +36,7 @@ import { SoundToggleButton } from '../components/SoundToggleButton';
 import { StatusNotice } from '../components/StatusNotice';
 import { AdminActivitiesView } from '../components/admin/AdminActivitiesView';
 import { AdminAudioSettingsView } from '../components/admin/AdminAudioSettingsView';
+import { AdminFreedomReactionsView } from '../components/admin/AdminFreedomReactionsView';
 import { AdminGiftCodesView } from '../components/admin/AdminGiftCodesView';
 import { AdminMaintenanceView } from '../components/admin/AdminMaintenanceView';
 import { AdminMembersView } from '../components/admin/AdminMembersView';
@@ -59,6 +61,7 @@ import {
 } from '../components/admin/AdminSettingsView';
 import { VideoRewardSettingsCard } from '../components/video/VideoRewardSettingsCard';
 import { BRAND_CONFIG } from '../config/brand';
+import { isFeedPublisherProfile } from '../config/feedPublisher';
 import {
   resolveDisplayNameWithLeadership,
   resolveLeadershipInfo,
@@ -90,6 +93,7 @@ const ADMIN_NAV_ITEMS: Array<{
 }> = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'chat', label: 'Freedom Chat', icon: MessageCircle },
+  { id: 'chat_reactions', label: 'Freedom Chat Reactions', icon: SlidersHorizontal },
   { id: 'members', label: 'Members', icon: Users },
   { id: 'referrals', label: 'Referrals', icon: UserPlus },
   { id: 'products', label: 'Products & Stock', icon: Tag },
@@ -126,6 +130,11 @@ const ADMIN_HEADER_COPY: Record<
     eyebrow: 'COMMUNITY MODERATION',
     title: 'Freedom Chat',
     subtitle: 'Send messages with your crimson-and-gold ADMIN badge, pin announcements, or remove messages.',
+  },
+  chat_reactions: {
+    eyebrow: 'REACTION BOOSTS',
+    title: 'Freedom Chat Reactions',
+    subtitle: 'Edit Like, Heart, Care, Wow, Sad, and Angry boost counts for Freedom Chat messages.',
   },
   members: {
     eyebrow: 'MEMBER DIRECTORY',
@@ -352,7 +361,9 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
             </span>
           </div>
           <nav aria-label="Admin navigation" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3 py-3 space-y-0.5">
-              {ADMIN_NAV_ITEMS.map((item) => {
+              {ADMIN_NAV_ITEMS.filter(
+                (item) => item.id !== 'chat_reactions' || isFeedPublisherProfile(profile),
+              ).map((item) => {
                 const Icon = item.icon;
                 const isActive = section === item.id;
                 return (
@@ -510,6 +521,10 @@ export function AdminDashboard({ profile, onProfileChange, onLogout }: AdminDash
               isAdmin
               onBack={() => setSection('overview')}
             />
+          ) : null}
+
+          {section === 'chat_reactions' && isFeedPublisherProfile(profile) ? (
+            <AdminFreedomReactionsView adminId={profile.id} />
           ) : null}
 
           {section === 'members' ? (

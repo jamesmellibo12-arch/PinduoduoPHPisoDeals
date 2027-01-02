@@ -358,6 +358,7 @@ export async function uploadFeedPhoto(
 export async function uploadFeedVideo(
   userId: string,
   file: File,
+  options?: { allowOversizedDirect?: boolean },
 ): Promise<ServiceResult<{ url: string; summary: string }>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
@@ -369,11 +370,11 @@ export async function uploadFeedVideo(
       message: 'Please select a valid video file (MP4, WebM, or MOV).',
     };
   }
-  if (file.size > MAX_VIDEO_BYTES) {
+  if (!options?.allowOversizedDirect && file.size > MAX_VIDEO_BYTES) {
     return {
       status: 'error',
       data: null,
-      message: `Video is ${formatBytes(file.size)} (max 15 MB). Upload a shorter clip or paste an https:// video URL.`,
+      message: `Video is ${formatBytes(file.size)} (max 15 MB). Automatic compression will run first, or paste an https:// MP4 URL.`,
     };
   }
 

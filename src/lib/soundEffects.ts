@@ -68,6 +68,12 @@ let customAudioFailedUrl: string | null = null;
 
 const listeners = new Set<SoundListener>();
 
+let deliveryAlarmTimer: number | null = null;
+let deliveryAlarmActive = false;
+let deliveryAlarmAutoplayCb: ((blocked: boolean) => void) | null = null;
+let activeAlarmNodes: Array<{ osc: OscillatorNode; gain: GainNode }> = [];
+const DELIVERY_ALARM_INTERVAL_MS = 2600;
+
 interface PresetConfig {
   stepMs: number;
   filterHz: number;
@@ -551,6 +557,7 @@ export function setSoundEnabled(enabled: boolean): void {
     }
   } else {
     previewSettingsOverride = null;
+    stopDeliveryAlarm();
     stopAmbientLoop(true);
   }
   listeners.forEach((fn) => fn(enabled));
@@ -753,4 +760,216 @@ export function playChatReceiveSound(): void {
   } catch {
     // Ignore audio errors
   }
+}
+
+function stopDeliveryAlarmOscillators(): void {
+  const nodes = activeAlarmNodes;
+  activeAlarmNodes = [];
+  for (const { osc, gain } of nodes) {
+    try {
+      gain.gain.cancelScheduledValues(0);
+      gain.gain.value = 0;
+    } catch {
+      // Ignore gain cleanup errors
+    }
+    try {
+      osc.stop();
+    } catch {
+      // Oscillator may already have ended
+    }
+    try {
+      osc.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    try {
+      gain.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+}
+
+function scheduleAlarmBellTone(
+  ctx: AudioContext,
+  frequency: number,
+  startOffsetSec: number,
+  durationSec: number,
+  options: { type?: OscillatorType; volume?: number } = {},
+): void {
+  const { type = 'sine', volume = 0.1 } = options;
+  const now = ctx.currentTime + startOffsetSec;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(frequency, now);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(volume, now + 0.018);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  const entry = { osc, gain };
+  activeAlarmNodes.push(entry);
+  osc.onended = () => {
+    const idx = activeAlarmNodes.indexOf(entry);
+    if (idx !== -1) {
+      activeAlarmNodes.splice(idx, 1);
+    }
+    try {
+      osc.disconnect();
+      gain.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  };
+
+  osc.start(now);
+  osc.stop(now + durationSec + 0.04);
+}
+
+/** Warm, attention-getting two-tone bell cadence for order delivery alerts. */
+function triggerDeliveryAlarmCadence(ctx: AudioContext): void {
+  if (!deliveryAlarmActive || !getSoundEnabled() || ctx.state !== 'running') return;
+  try {
+    // First warm bell chime (E5 + subtle octave shimmer)
+    scheduleAlarmBellTone(ctx, 659.25, 0.0, 0.42, { type: 'triangle', volume: 0.1 });
+    scheduleAlarmBellTone(ctx, 1318.51, 0.0, 0.28, { type: 'sine', volume: 0.04 });
+    // Second uplifting bell chime (G#5 + B5 harmonic)
+    scheduleAlarmBellTone(ctx, 830.61, 0.22, 0.52, { type: 'triangle', volume: 0.11 });
+    scheduleAlarmBellTone(ctx, 987.77, 0.28, 0.48, { type: 'sine', volume: 0.07 });
+    // Soft echo tap for clear parcel-arrival cadence
+    scheduleAlarmBellTone(ctx, 1046.5, 0.54, 0.46, { type: 'sine', volume: 0.085 });
+  } catch {
+    // Ignore audio synthesis errors in restricted WebViews
+  }
+}
+
+function ensureAlarmContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctx = getWindowAudioContext();
+  if (!Ctx) return null;
+  try {
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new Ctx();
+    }
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Starts a repeating gentle Web Audio delivery alarm chime every 2.6 seconds.
+ * Respects the header Sound On/Off toggle and notifies `onAutoplayBlocked` if
+ * the browser blocks audio before the first user gesture.
+ */
+export function startDeliveryAlarm(options?: {
+  onAutoplayBlocked?: (blocked: boolean) => void;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+
+  if (deliveryAlarmTimer !== null) {
+    window.clearInterval(deliveryAlarmTimer);
+    deliveryAlarmTimer = null;
+  }
+  stopDeliveryAlarmOscillators();
+
+  deliveryAlarmAutoplayCb = options?.onAutoplayBlocked ?? null;
+
+  if (!getSoundEnabled()) {
+    deliveryAlarmActive = false;
+    deliveryAlarmAutoplayCb?.(false);
+    return false;
+  }
+
+  const ctx = ensureAlarmContext();
+  if (!ctx) {
+    deliveryAlarmActive = false;
+    deliveryAlarmAutoplayCb?.(false);
+    return false;
+  }
+
+  deliveryAlarmActive = true;
+
+  const fireCadence = () => {
+    if (!deliveryAlarmActive || !getSoundEnabled()) {
+      stopDeliveryAlarm();
+      return;
+    }
+    const currentCtx = ensureAlarmContext();
+    if (!currentCtx) return;
+
+    if (currentCtx.state !== 'running') {
+      deliveryAlarmAutoplayCb?.(true);
+      void currentCtx
+        .resume()
+        .then(() => {
+          if (!deliveryAlarmActive || !getSoundEnabled()) return;
+          if (currentCtx.state === 'running') {
+            deliveryAlarmAutoplayCb?.(false);
+            triggerDeliveryAlarmCadence(currentCtx);
+          }
+        })
+        .catch(() => {
+          if (deliveryAlarmActive) {
+            deliveryAlarmAutoplayCb?.(true);
+          }
+        });
+      return;
+    }
+
+    deliveryAlarmAutoplayCb?.(false);
+    triggerDeliveryAlarmCadence(currentCtx);
+  };
+
+  fireCadence();
+  deliveryAlarmTimer = window.setInterval(fireCadence, DELIVERY_ALARM_INTERVAL_MS);
+  return true;
+}
+
+/** Attempts to resume AudioContext from a user gesture and ring the active delivery alarm immediately. */
+export function unlockAndTriggerDeliveryAlarm(): boolean {
+  if (!deliveryAlarmActive || !getSoundEnabled()) return false;
+  const ctx = ensureAlarmContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === 'running') {
+      deliveryAlarmAutoplayCb?.(false);
+      triggerDeliveryAlarmCadence(ctx);
+      return true;
+    }
+    void ctx
+      .resume()
+      .then(() => {
+        if (!deliveryAlarmActive || !getSoundEnabled()) return;
+        if (ctx.state === 'running') {
+          deliveryAlarmAutoplayCb?.(false);
+          triggerDeliveryAlarmCadence(ctx);
+        }
+      })
+      .catch(() => {
+        if (deliveryAlarmActive) {
+          deliveryAlarmAutoplayCb?.(true);
+        }
+      });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops the delivery alarm timer and cuts off any active alarm oscillator immediately. */
+export function stopDeliveryAlarm(): void {
+  deliveryAlarmActive = false;
+  deliveryAlarmAutoplayCb = null;
+  if (deliveryAlarmTimer !== null) {
+    window.clearInterval(deliveryAlarmTimer);
+    deliveryAlarmTimer = null;
+  }
+  stopDeliveryAlarmOscillators();
 }

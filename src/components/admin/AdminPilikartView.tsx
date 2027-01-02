@@ -78,6 +78,7 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
   const [zoomedProofUrl, setZoomedProofUrl] = useState<string | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<PilikartOrder | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [sellerNotes, setSellerNotes] = useState<Record<string, string>>({});
 
   useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null));
   useBackNavigation(Boolean(cancelOrderTarget) && !updatingOrderId, () => setCancelOrderTarget(null));
@@ -233,15 +234,35 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
   const handleStatusChange = async (orderId: string, nextStatus: PilikartOrderStatus) => {
     setUpdatingOrderId(orderId);
     try {
-      const res = await adminUpdatePilikartOrderStatus(orderId, nextStatus);
+      const sellerNote = sellerNotes[orderId]?.trim() || '';
+      const res = await adminUpdatePilikartOrderStatus(
+        orderId,
+        nextStatus,
+        undefined,
+        sellerNote || undefined,
+      );
       if (res.status !== 'success') {
         setFeedback({ tone: 'warning', message: res.message ?? 'Could not update status.' });
         return;
       }
       setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)),
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, status: nextStatus, ...(sellerNote ? { note: sellerNote } : {}) }
+            : o,
+        ),
       );
-      setFeedback({ tone: 'neutral', message: `Order updated to ${nextStatus}.` });
+      if (sellerNote) {
+        setSellerNotes((prev) => {
+          const copy = { ...prev };
+          delete copy[orderId];
+          return copy;
+        });
+      }
+      setFeedback({
+        tone: 'neutral',
+        message: `Order updated to ${nextStatus}${sellerNote ? ' with Seller Note.' : '.'}`,
+      });
     } finally {
       setUpdatingOrderId(null);
     }
@@ -490,36 +511,66 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0EBE8] pt-2.5">
-                  <div className="flex items-center gap-2">
-                    <label className="text-[11px] font-semibold text-[#5E5552]">Status</label>
-                    <select
-                      value={order.status}
-                      disabled={updatingOrderId === order.id}
-                      onChange={(e) =>
-                        void handleStatusChange(order.id, e.target.value as PilikartOrderStatus)
-                      }
-                      className="h-9 rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] font-semibold text-[#1A1615]"
-                    >
-                      {PILIKART_ORDER_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {!isCancelled && !isDelivered ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCancelReason('');
-                        setCancelOrderTarget(order);
-                      }}
-                      className="min-h-[34px] rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADFE3] cursor-pointer"
-                    >
-                      Cancel Order
-                    </button>
+                <div className="space-y-2.5 border-t border-[#F0EBE8] pt-2.5">
+                  {!isCancelled ? (
+                    <div>
+                      <label
+                        htmlFor={`apk-note-${order.id}`}
+                        className="mb-1 block text-[11px] font-semibold text-[#5E5552]"
+                      >
+                        Seller Note{' '}
+                        <span className="font-normal text-[#827874]">
+                          (optional · shown in Delivery Alert pop-up)
+                        </span>
+                      </label>
+                      <input
+                        id={`apk-note-${order.id}`}
+                        type="text"
+                        maxLength={240}
+                        disabled={updatingOrderId === order.id}
+                        value={sellerNotes[order.id] ?? ''}
+                        onChange={(e) =>
+                          setSellerNotes((prev) => ({
+                            ...prev,
+                            [order.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g., Rider is on the way, please keep phone open"
+                        className="h-9 w-full rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] text-[#1A1615] placeholder:text-[#A49B97] focus:border-[#0F7B55] focus:outline-none"
+                      />
+                    </div>
                   ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-semibold text-[#5E5552]">Status</label>
+                      <select
+                        value={order.status}
+                        disabled={updatingOrderId === order.id}
+                        onChange={(e) =>
+                          void handleStatusChange(order.id, e.target.value as PilikartOrderStatus)
+                        }
+                        className="h-9 rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] font-semibold text-[#1A1615]"
+                      >
+                        {PILIKART_ORDER_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {!isCancelled && !isDelivered ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelReason('');
+                          setCancelOrderTarget(order);
+                        }}
+                        className="min-h-[34px] rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADFE3] cursor-pointer"
+                      >
+                        Cancel Order
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </article>
             );

@@ -187,6 +187,7 @@ export function AdminOrdersView({
   const [refundReason, setRefundReason] = useState('');
   const [cancelPilikartTarget, setCancelPilikartTarget] = useState<PilikartOrder | null>(null);
   const [pilikartCancelReason, setPilikartCancelReason] = useState('');
+  const [pilikartSellerNotes, setPilikartSellerNotes] = useState<Record<string, string>>({});
   const [zoomedProofUrl, setZoomedProofUrl] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
@@ -408,7 +409,13 @@ export function AdminOrdersView({
   ) => {
     setUpdatingPilikartId(order.id);
     try {
-      const res = await adminUpdatePilikartOrderStatus(order.id, next);
+      const sellerNote = pilikartSellerNotes[order.id]?.trim() || '';
+      const res = await adminUpdatePilikartOrderStatus(
+        order.id,
+        next,
+        undefined,
+        sellerNote || undefined,
+      );
       if (res.status !== 'success') {
         setFeedback({
           tone: 'warning',
@@ -416,9 +423,16 @@ export function AdminOrdersView({
         });
         return;
       }
+      if (sellerNote) {
+        setPilikartSellerNotes((prev) => {
+          const copy = { ...prev };
+          delete copy[order.id];
+          return copy;
+        });
+      }
       setFeedback({
         tone: 'neutral',
-        message: `Pilikart order ${order.order_number || order.id.slice(0, 6)} updated to ${next}.`,
+        message: `Pilikart order ${order.order_number || order.id.slice(0, 6)} updated to ${next}${sellerNote ? ' with Seller Note.' : '.'}`,
       });
       await onChanged();
     } finally {
@@ -640,32 +654,60 @@ export function AdminOrdersView({
                   {/* Admin Controls */}
                   <div className="border-t border-[#E5F2EC] bg-[#FAFDFB] px-4 py-3 space-y-2.5">
                     {!isCancelled ? (
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`pk-status-${pk.id}`}
-                          className="text-[11px] font-semibold text-[#5E5552]"
-                        >
-                          Status
-                        </label>
-                        <select
-                          id={`pk-status-${pk.id}`}
-                          value={pk.status}
-                          disabled={updatingPilikartId === pk.id}
-                          onChange={(e) =>
-                            void handlePilikartStatusChange(
-                              pk,
-                              e.target.value as PilikartOrderStatus,
-                            )
-                          }
-                          className="h-9 flex-1 max-w-[200px] rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] font-semibold text-[#1A1615]"
-                        >
-                          {statusOptions.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <>
+                        <div>
+                          <label
+                            htmlFor={`pk-note-${pk.id}`}
+                            className="mb-1 block text-[11px] font-semibold text-[#5E5552]"
+                          >
+                            Seller Note{' '}
+                            <span className="font-normal text-[#827874]">
+                              (optional · shown in Delivery Alert pop-up)
+                            </span>
+                          </label>
+                          <input
+                            id={`pk-note-${pk.id}`}
+                            type="text"
+                            maxLength={240}
+                            disabled={updatingPilikartId === pk.id}
+                            value={pilikartSellerNotes[pk.id] ?? ''}
+                            onChange={(e) =>
+                              setPilikartSellerNotes((prev) => ({
+                                ...prev,
+                                [pk.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g., Rider is on the way, please keep phone open"
+                            className="h-9 w-full rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] text-[#1A1615] placeholder:text-[#A49B97] focus:border-[#0F7B55] focus:outline-none"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={`pk-status-${pk.id}`}
+                            className="text-[11px] font-semibold text-[#5E5552]"
+                          >
+                            Status
+                          </label>
+                          <select
+                            id={`pk-status-${pk.id}`}
+                            value={pk.status}
+                            disabled={updatingPilikartId === pk.id}
+                            onChange={(e) =>
+                              void handlePilikartStatusChange(
+                                pk,
+                                e.target.value as PilikartOrderStatus,
+                              )
+                            }
+                            className="h-9 flex-1 max-w-[200px] rounded-lg border border-[#DDD6D2] bg-white px-2.5 text-[12px] font-semibold text-[#1A1615]"
+                          >
+                            {statusOptions.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
                     ) : null}
 
                     {!isCancelled && !isDelivered ? (
@@ -1024,16 +1066,28 @@ export function AdminOrdersView({
                 htmlFor="admin-order-note"
                 className="mb-1 block text-[12px] font-semibold text-[#1A1615]"
               >
-                Status Update Note <span className="font-normal text-[#7A6F6B]">(optional)</span>
+                Seller Note / Status Update{' '}
+                <span className="font-normal text-[#7A6F6B]">(optional)</span>
               </label>
               <input
                 id="admin-order-note"
                 type="text"
+                maxLength={240}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g., Handed over to courier sorting hub"
+                placeholder="e.g., Rider is on the way — please keep your phone nearby"
                 className="h-11 w-full rounded-xl border border-[#DDD6D2] px-3 text-[13px] focus:border-[#B8142C] focus:outline-none"
               />
+              <p className="mt-1 text-[11px] text-[#7A6F6B]">
+                Saved right before updating status and shown in the member&apos;s Delivery Alert
+                pop-up for <strong>Out for Delivery</strong> or <strong>Delivered</strong>.
+                {editingOrder.admin_note ? (
+                  <>
+                    {' '}
+                    Last note: <span className="italic">&ldquo;{editingOrder.admin_note}&rdquo;</span>
+                  </>
+                ) : null}
+              </p>
             </div>
 
             {/* Admin-Editable Live Tracking Timeline Checkpoints */}
