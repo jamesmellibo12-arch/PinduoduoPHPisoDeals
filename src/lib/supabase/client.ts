@@ -109,12 +109,36 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
 
   try {
+    const monitoredFetch: typeof fetch = async (input, init) => {
+      try {
+        const res = await fetch(input, init);
+        if (typeof window !== 'undefined' && navigator.onLine) {
+          window.dispatchEvent(new Event('pdd:network-ok'));
+        }
+        return res;
+      } catch (err) {
+        const isAbort =
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          (typeof err === 'object' &&
+            err !== null &&
+            'name' in err &&
+            (err as { name?: string }).name === 'AbortError');
+        if (!isAbort && typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('pdd:network-error'));
+        }
+        throw err;
+      }
+    };
+
     cachedClient = createClient(config.url, config.anonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
         storage: safeAuthStorage,
+      },
+      global: {
+        fetch: monitoredFetch,
       },
     });
     cachedConfigFingerprint = fingerprint;

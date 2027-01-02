@@ -1,43 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 
-function isMonitoredUrl(input: RequestInfo | URL): boolean {
-  try {
-    const raw =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    if (!raw) return false;
-    if (raw.startsWith('/')) return true;
-    const url = new URL(raw, window.location.origin);
-    if (url.origin === window.location.origin) return true;
-    return url.hostname.endsWith('supabase.co');
-  } catch {
-    return false;
-  }
-}
-
-function isNetworkFetchError(err: unknown): boolean {
-  if (!err) return false;
-  if (err instanceof DOMException && err.name === 'AbortError') return false;
-  if (typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') {
-    return false;
-  }
-  if (err instanceof TypeError) return true;
-  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-  return (
-    msg.includes('failed to fetch') ||
-    msg.includes('networkerror') ||
-    msg.includes('network request failed') ||
-    msg.includes('load failed')
-  );
-}
-
 /**
  * Slim non-blocking gold-and-crimson banner at the very top of the mobile shell
- * shown when the device goes offline or a same-origin / Supabase fetch fails.
+ * shown when the device goes offline or a Supabase fetch fails.
  */
 export function NetworkStatusBanner() {
   const [isOffline, setIsOffline] = useState<boolean>(() =>
@@ -77,39 +43,33 @@ export function NetworkStatusBanner() {
       clearRecoveryTimer();
     };
 
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
-
-    const originalFetch = window.fetch.bind(window);
-    const wrappedFetch: typeof window.fetch = async (input, init) => {
-      const monitored = isMonitoredUrl(input);
-      try {
-        const res = await originalFetch(input, init);
-        if (monitored && navigator.onLine) {
-          setIsOffline(false);
-          setWeakConnection(false);
-          clearRecoveryTimer();
-        }
-        return res;
-      } catch (err) {
-        if (monitored && isNetworkFetchError(err)) {
-          if (!navigator.onLine) {
-            setIsOffline(true);
-          } else {
-            setWeakConnection(true);
-            scheduleAutoClear();
-          }
-        }
-        throw err;
+    const handleNetworkOk = () => {
+      if (navigator.onLine) {
+        setIsOffline(false);
+        setWeakConnection(false);
+        clearRecoveryTimer();
       }
     };
 
-    window.fetch = wrappedFetch;
+    const handleNetworkError = () => {
+      if (!navigator.onLine) {
+        setIsOffline(true);
+      } else {
+        setWeakConnection(true);
+        scheduleAutoClear();
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('pdd:network-ok', handleNetworkOk);
+    window.addEventListener('pdd:network-error', handleNetworkError);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
-      window.fetch = originalFetch;
+      window.removeEventListener('pdd:network-ok', handleNetworkOk);
+      window.removeEventListener('pdd:network-error', handleNetworkError);
       clearRecoveryTimer();
     };
   }, []);

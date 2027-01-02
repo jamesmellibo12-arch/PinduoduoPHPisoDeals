@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ImagePlus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { ImagePlus, Link2, RefreshCw, Save, Trash2, Video } from 'lucide-react';
 import { StatusNotice } from '../StatusNotice';
 import { RewardsPromoShowcase } from '../member/RewardsPromoShowcase';
 import {
-  SHOWCASE_MAX_LEFT_PHOTOS,
   adminSaveRewardsPromoShowcase,
   fetchRewardsPromoShowcase,
   uploadRewardsShowcasePhoto,
+  uploadRewardsShowcaseVideo,
+  validateShowcaseHttpsVideoUrl,
 } from '../../services/rewardsShowcaseService';
 
 interface AdminRewardsShowcaseViewProps {
@@ -14,11 +15,11 @@ interface AdminRewardsShowcaseViewProps {
 }
 
 export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewProps) {
+  const [leftVideoUrl, setLeftVideoUrl] = useState('');
   const [leftPhotos, setLeftPhotos] = useState<string[]>([]);
   const [rightPhoto, setRightPhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [uploadingLeft, setUploadingLeft] = useState(false);
-  const [replacingLeftIndex, setReplacingLeftIndex] = useState<number | null>(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadingRight, setUploadingRight] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -33,7 +34,8 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
     try {
       const res = await fetchRewardsPromoShowcase();
       if (res.status === 'success' && res.data) {
-        setLeftPhotos(res.data.left_photo_urls);
+        setLeftVideoUrl(res.data.left_video_url ?? '');
+        setLeftPhotos(res.data.left_photo_urls ?? []);
         setRightPhoto(res.data.right_photo_url);
       } else if (res.message) {
         setFeedback({ tone: 'warning', message: res.message });
@@ -47,67 +49,28 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
     void loadShowcase();
   }, []);
 
-  const handleAddLeftPhoto = async (file: File | undefined) => {
+  const handleUploadLeftVideo = async (file: File | undefined) => {
     if (!file) return;
-    if (leftPhotos.length >= SHOWCASE_MAX_LEFT_PHOTOS) {
-      setFeedback({
-        tone: 'warning',
-        message: `You can upload up to ${SHOWCASE_MAX_LEFT_PHOTOS} photos for the left carousel.`,
-      });
-      return;
-    }
     setFeedback(null);
-    setUploadingLeft(true);
+    setUploadingVideo(true);
     try {
-      const res = await uploadRewardsShowcasePhoto(adminId, file);
+      const res = await uploadRewardsShowcaseVideo(adminId, file);
       if (res.status !== 'success' || !res.data) {
         setFeedback({
           tone: 'warning',
-          message: res.message ?? 'Could not upload carousel photo.',
+          message: res.message ?? 'Could not upload showcase video.',
         });
         return;
       }
-      setLeftPhotos((prev) => [...prev, res.data!.url].slice(0, SHOWCASE_MAX_LEFT_PHOTOS));
+      setLeftVideoUrl(res.data.url);
       setLastSummary(res.data.summary);
       setFeedback({
         tone: 'neutral',
-        message: 'Photo uploaded. Tap Save Showcase to publish changes.',
+        message: 'Video uploaded. Tap Save Showcase to publish changes.',
       });
     } finally {
-      setUploadingLeft(false);
+      setUploadingVideo(false);
     }
-  };
-
-  const handleReplaceLeftPhoto = async (index: number, file: File | undefined) => {
-    if (!file) return;
-    setFeedback(null);
-    setReplacingLeftIndex(index);
-    try {
-      const res = await uploadRewardsShowcasePhoto(adminId, file);
-      if (res.status !== 'success' || !res.data) {
-        setFeedback({
-          tone: 'warning',
-          message: res.message ?? 'Could not replace photo.',
-        });
-        return;
-      }
-      setLeftPhotos((prev) => prev.map((url, idx) => (idx === index ? res.data!.url : url)));
-      setLastSummary(res.data.summary);
-      setFeedback({
-        tone: 'neutral',
-        message: 'Photo replaced. Tap Save Showcase to publish changes.',
-      });
-    } finally {
-      setReplacingLeftIndex(null);
-    }
-  };
-
-  const handleRemoveLeftPhoto = (index: number) => {
-    setLeftPhotos((prev) => prev.filter((_, idx) => idx !== index));
-    setFeedback({
-      tone: 'neutral',
-      message: 'Photo removed from draft. Tap Save Showcase to publish changes.',
-    });
   };
 
   const handleUploadRightPhoto = async (file: File | undefined) => {
@@ -134,11 +97,23 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
     }
   };
 
+  const trimmedVideo = leftVideoUrl.trim();
+  const validatedVideoUrl = trimmedVideo ? validateShowcaseHttpsVideoUrl(trimmedVideo) : null;
+  const videoUrlInvalid = Boolean(trimmedVideo) && !validatedVideoUrl;
+
   const handleSave = async () => {
     setFeedback(null);
+    if (videoUrlInvalid) {
+      setFeedback({
+        tone: 'warning',
+        message: 'Please enter a valid https:// video URL or upload a video file.',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const res = await adminSaveRewardsPromoShowcase({
+        left_video_url: validatedVideoUrl,
         left_photo_urls: leftPhotos,
         right_photo_url: rightPhoto,
       });
@@ -149,7 +124,8 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
         });
         return;
       }
-      setLeftPhotos(res.data.left_photo_urls);
+      setLeftVideoUrl(res.data.left_video_url ?? '');
+      setLeftPhotos(res.data.left_photo_urls ?? []);
       setRightPhoto(res.data.right_photo_url);
       setFeedback({
         tone: 'neutral',
@@ -160,13 +136,14 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
     }
   };
 
-  const busy = uploadingLeft || uploadingRight || replacingLeftIndex !== null || saving;
+  const busy = uploadingVideo || uploadingRight || saving;
 
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[12px] text-[#5E5552]">
-          Configure the 2-column showcase above the Rewards product grid. Photos auto-compress to WebP (≤ 900px).
+          Configure the 2-column showcase above the Rewards grid. Left card auto-fits a looping
+          video (with photo fallback); right card auto-compresses photos to WebP (≤ 900px).
         </p>
         <button
           type="button"
@@ -187,14 +164,15 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
         <p className="text-[11px] font-bold uppercase tracking-wider text-[#A97E2F] px-1">
           Live Rewards Tab Preview
         </p>
-        {leftPhotos.length === 0 && !rightPhoto ? (
+        {!validatedVideoUrl && leftPhotos.length === 0 && !rightPhoto ? (
           <p className="rounded-xl bg-[#FAF6F0] px-3 py-5 text-center text-[12px] text-[#827874]">
-            Upload photos below to preview the 2-column showcase.
+            Add a left video (or fallback photo) and right photo below to preview the showcase.
           </p>
         ) : (
           <RewardsPromoShowcase
             previewData={{
               id: 1,
+              left_video_url: validatedVideoUrl,
               left_photo_urls: leftPhotos,
               right_photo_url: rightPhoto,
             }}
@@ -202,89 +180,92 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
         )}
       </div>
 
-      {/* Left Auto-Swipe Carousel Photos (up to 5) */}
+      {/* Left Auto-Fitting Looping Video Card */}
       <div className="rounded-2xl border border-[#E9D3A1] bg-white p-4 space-y-3 card-elevated">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="font-display text-[15px] font-bold text-[#1A1615]">
-              Left Auto-Swipe Card
+            <h3 className="inline-flex items-center gap-1.5 font-display text-[15px] font-bold text-[#1A1615]">
+              <Video className="h-4 w-4 text-[#B8142C]" aria-hidden="true" />
+              <span>Left Looping Video Card</span>
             </h3>
             <p className="text-[12px] text-[#5E5552]">
-              Up to {SHOWCASE_MAX_LEFT_PHOTOS} photos cycling smoothly every 3.5 seconds.
+              Upload an MP4/WebM/MOV clip (max 15 MB) or paste a direct https:// video URL.
             </p>
           </div>
-          <span className="text-[12px] font-bold text-[#7A5416] tabular-nums">
-            {leftPhotos.length}/{SHOWCASE_MAX_LEFT_PHOTOS}
-          </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          {leftPhotos.map((url, idx) => (
-            <div
-              key={`${url}-${idx}`}
-              className="relative overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#FAF6F0]"
-            >
-              <div className="aspect-[4/5] w-full">
-                <img
-                  src={url}
-                  alt={`Left slide ${idx + 1}`}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-1 border-t border-[#EFE6DC] bg-white px-1.5 py-1">
-                <label
-                  className={`flex-1 text-center text-[10px] font-semibold text-[#B8142C] hover:underline cursor-pointer ${
-                    busy ? 'opacity-50 pointer-events-none' : ''
-                  }`}
-                >
-                  {replacingLeftIndex === idx ? '…' : 'Replace'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={busy}
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleReplaceLeftPhoto(idx, file);
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleRemoveLeftPhoto(idx)}
-                  aria-label={`Remove left slide ${idx + 1}`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-[#827874] hover:bg-[#FDF2F3] hover:text-[#B8142C] disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ))}
+        <label
+          className={`press-tactile inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#D4AF37] bg-[#FFFBF5] px-3 text-[12px] font-semibold text-[#7A5416] hover:border-[#B8142C] hover:bg-[#FDF2F3]/40 cursor-pointer ${
+            busy ? 'opacity-50 pointer-events-none' : ''
+          }`}
+        >
+          <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{uploadingVideo ? 'Uploading Video…' : 'Upload Video File (≤ 15 MB)'}</span>
+          <input
+            type="file"
+            accept="video/*"
+            disabled={busy}
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              void handleUploadLeftVideo(file);
+            }}
+          />
+        </label>
 
-          {leftPhotos.length < SHOWCASE_MAX_LEFT_PHOTOS ? (
-            <label
-              className={`flex aspect-[4/5] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#E9D3A1] bg-[#FFFBF5] p-2 text-center text-[#7A5416] hover:border-[#B8142C] hover:bg-[#FDF2F3]/50 transition-colors cursor-pointer ${
-                busy ? 'opacity-50 pointer-events-none' : ''
-              }`}
+        <div>
+          <label
+            htmlFor="rewards-left-video-url"
+            className="mb-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#5E5552]"
+          >
+            <Link2 className="h-3.5 w-3.5 text-[#A97E2F]" aria-hidden="true" />
+            <span>Or paste HTTPS video URL</span>
+          </label>
+          <input
+            id="rewards-left-video-url"
+            type="url"
+            value={leftVideoUrl}
+            onChange={(e) => setLeftVideoUrl(e.target.value)}
+            placeholder="https://example.com/promo.mp4"
+            className={`h-10 w-full rounded-xl border bg-[#FFFDF9] px-3 text-[12px] text-[#1A1615] placeholder:text-[#9A908C] focus:outline-none ${
+              videoUrlInvalid
+                ? 'border-[#B8142C] focus:border-[#B8142C]'
+                : 'border-[#DDD6D2] focus:border-[#B8142C]'
+            }`}
+          />
+          {videoUrlInvalid ? (
+            <p className="mt-1 text-[11px] font-medium text-[#B8142C]">
+              URL must start with https://
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {leftPhotos.length > 0 ? (
+            <p className="text-[11px] text-[#6D6360]">
+              Fallback photo kept ({leftPhotos.length} saved) if video is empty.
+            </p>
+          ) : (
+            <span className="text-[11px] text-[#827874]">No fallback photo saved.</span>
+          )}
+
+          {leftVideoUrl ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setLeftVideoUrl('');
+                setFeedback({
+                  tone: 'neutral',
+                  message: 'Video cleared from draft. Tap Save Showcase to publish changes.',
+                });
+              }}
+              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[#E5DDD5] bg-white px-3 text-[11px] font-semibold text-[#5E5552] hover:text-[#B8142C] disabled:opacity-50 cursor-pointer"
             >
-              <ImagePlus className="h-5 w-5" aria-hidden="true" />
-              <span className="text-[11px] font-semibold">
-                {uploadingLeft ? 'Uploading…' : 'Add Photo'}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                disabled={busy}
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  void handleAddLeftPhoto(file);
-                }}
-              />
-            </label>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Remove Video</span>
+            </button>
           ) : null}
         </div>
       </div>
@@ -302,8 +283,8 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
 
         <div className="flex items-start gap-3">
           {rightPhoto ? (
-            <div className="w-32 shrink-0 overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#FAF6F0]">
-              <div className="aspect-[4/5] w-full">
+            <div className="w-32 shrink-0 overflow-hidden rounded-xl border border-[#E5DDD5] bg-[#F6EFE4]">
+              <div className="aspect-[4/4.2] w-full">
                 <img
                   src={rightPhoto}
                   alt="Right showcase card"
@@ -312,7 +293,7 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
               </div>
             </div>
           ) : (
-            <div className="flex aspect-[4/5] w-32 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-[#E9D3A1] bg-[#FFFBF5] text-[11px] font-medium text-[#827874]">
+            <div className="flex aspect-[4/4.2] w-32 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-[#E9D3A1] bg-[#FFFBF5] text-[11px] font-medium text-[#827874]">
               No photo
             </div>
           )}
@@ -367,7 +348,7 @@ export function AdminRewardsShowcaseView({ adminId }: AdminRewardsShowcaseViewPr
 
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || videoUrlInvalid}
         onClick={() => void handleSave()}
         className="press-tactile inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#8E0E22] to-[#B8142C] px-5 text-[14px] font-bold text-white shadow-sm hover:brightness-105 disabled:opacity-55 cursor-pointer"
       >

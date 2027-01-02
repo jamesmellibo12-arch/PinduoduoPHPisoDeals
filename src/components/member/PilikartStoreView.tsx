@@ -40,6 +40,7 @@ import { EmptyState } from '../EmptyState';
 import { FadeProductImage } from '../FadeProductImage';
 import { PilikartExpressBadge } from '../PilikartExpressBadge';
 import { StatusNotice } from '../StatusNotice';
+import { PilikartPromoShowcase } from './RewardsPromoShowcase';
 
 interface PilikartStoreViewProps {
   profile: UserProfile;
@@ -1771,6 +1772,8 @@ export function PilikartStoreView({
             <StatusNotice tone="warning" message={error} />
           </div>
         ) : null}
+
+        <PilikartPromoShowcase />
 
         {loading ? (
           <div className="grid grid-cols-2 gap-3">

@@ -30,6 +30,7 @@ import { EmptyState } from '../EmptyState';
 import { PilikartExpressBadge } from '../PilikartExpressBadge';
 import { StatusNotice } from '../StatusNotice';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
+import { AdminPilikartShowcaseCard } from './AdminPilikartShowcaseCard';
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 
 interface AdminPilikartViewProps {
@@ -306,14 +307,17 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
         </div>
 
         {subTab === 'products' ? (
-          <button
-            type="button"
-            onClick={openNew}
-            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#B8142C] px-4 text-[13px] font-semibold text-white hover:bg-[#990F23] cursor-pointer"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Pilikart Product</span>
-          </button>
+          <>
+            <AdminPilikartShowcaseCard adminId={adminId} />
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#B8142C] px-4 text-[13px] font-semibold text-white hover:bg-[#990F23] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Pilikart Product</span>
+            </button>
+          </>
         ) : null}
       </div>
 

@@ -657,7 +657,15 @@ export interface VideoFeedPost {
 
 export interface RewardsPromoShowcase {
   id: number;
+  left_video_url?: string | null;
   left_photo_urls: string[];
+  right_photo_url: string | null;
+  updated_at?: string;
+}
+
+export interface PilikartPromoShowcase {
+  id: number;
+  left_video_url: string | null;
   right_photo_url: string | null;
   updated_at?: string;
 }
