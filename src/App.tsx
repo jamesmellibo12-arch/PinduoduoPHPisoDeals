@@ -278,8 +278,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#ECE2D6] flex justify-center">
-      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-clip shadow-2xl app-canvas-texture flex flex-col">
+    <div className="min-h-dvh w-full bg-gradient-to-br from-[#5B0613] via-[#750919] to-[#8B0D1E] flex justify-center">
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh relative overflow-x-clip shadow-[0_0_50px_rgba(32,2,7,0.6)] app-canvas-texture flex flex-col">
         <NetworkStatusBanner />
         <PwaUpdateBanner />
         {renderMainContent()}

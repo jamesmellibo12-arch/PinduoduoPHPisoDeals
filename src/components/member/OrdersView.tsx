@@ -117,6 +117,7 @@ const PROCESSING_STATUSES = new Set<string>([
 const SHIPPED_STATUSES = new Set<string>([
   'shipped',
   'in transit',
+  'on the way',
   'arrived at destination country',
   'arrived at local sorting facility',
   'out for delivery',
@@ -259,9 +260,16 @@ function renderStatusPill(status: string) {
       </span>
     );
   }
+  if (normalized === 'on the way' || normalized === 'out for delivery') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-[#F5B301] bg-[#FFF8E6] px-2.5 py-0.5 text-[11px] font-bold text-[#680715] whitespace-nowrap">
+        {status}
+      </span>
+    );
+  }
   if (normalized === 'payment pending') {
     return (
-      <span className="inline-flex items-center rounded-full border border-[#BFD7F5] bg-[#E8F1FF] px-2.5 py-0.5 text-[11px] font-bold text-[#0057C2] whitespace-nowrap">
+      <span className="inline-flex items-center rounded-full border border-[#F5B301]/75 bg-[#FFF9EE] px-2.5 py-0.5 text-[11px] font-bold text-[#7A5416] whitespace-nowrap">
         {status}
       </span>
     );

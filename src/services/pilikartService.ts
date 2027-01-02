@@ -1041,7 +1041,10 @@ export async function adminUpdatePilikartOrderStatus(
       });
 
       if (!alreadySent) {
-        const isAlarm = status === 'Out for Delivery' || status === 'Delivered';
+        const isAlarm =
+          status === 'On the Way' ||
+          status === 'Out for Delivery' ||
+          status === 'Delivered';
         const productTitle =
           typeof orderRow?.product_name === 'string' && orderRow.product_name.trim()
             ? orderRow.product_name.trim()
@@ -1059,11 +1062,13 @@ export async function adminUpdatePilikartOrderStatus(
           (typeof orderRow?.note === 'string' && orderRow.note.trim() ? orderRow.note.trim() : null);
 
         const title =
-          status === 'Out for Delivery'
-            ? `Out for Delivery: ${productTitle}`
-            : status === 'Delivered'
-              ? `Order Delivered: ${productTitle}`
-              : `Order Update (${status}): ${orderNumber}`;
+          status === 'On the Way'
+            ? `On the Way: ${productTitle}`
+            : status === 'Out for Delivery'
+              ? `Out for Delivery: ${productTitle}`
+              : status === 'Delivered'
+                ? `Order Delivered: ${productTitle}`
+                : `Order Update (${status}): ${orderNumber}`;
 
         const insertPayload: Record<string, unknown> = {
           user_id: userId,

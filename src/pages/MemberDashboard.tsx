@@ -301,6 +301,7 @@ export function MemberDashboard({
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
   const [pilikartProducts, setPilikartProducts] = useState<PilikartProduct[]>([]);
+  const [homePilikartPreviewIds, setHomePilikartPreviewIds] = useState<string[]>([]);
   const [pilikartError, setPilikartError] = useState<string | null>(null);
   const [pilikartLocationModalOpen, setPilikartLocationModalOpen] = useState(false);
   const [pilikartSelectedLocation, setPilikartSelectedLocation] = useState<PilikartLocation | null>(
@@ -316,6 +317,34 @@ export function MemberDashboard({
   const [acknowledgingDelivery, setAcknowledgingDelivery] = useState(false);
   const [activeAnnouncement, setActiveAnnouncement] = useState<NotificationItem | null>(null);
   const [acknowledgingAnnouncement, setAcknowledgingAnnouncement] = useState(false);
+
+  const shuffleHomePilikartPreview = useCallback((items: PilikartProduct[]) => {
+    const inStock = items.filter((p) => (p.stock ?? 0) > 0);
+    const pool = [...inStock];
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    setHomePilikartPreviewIds(pool.slice(0, 3).map((p) => p.id));
+  }, []);
+
+  useEffect(() => {
+    if (pilikartProducts.length === 0) return;
+    setHomePilikartPreviewIds((prev) => {
+      if (prev.length > 0) return prev;
+      const pool = [...pilikartProducts.filter((p) => (p.stock ?? 0) > 0)];
+      for (let i = pool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, 3).map((p) => p.id);
+    });
+  }, [pilikartProducts]);
+
+  const homePilikartPreviews = homePilikartPreviewIds
+    .map((id) => pilikartProducts.find((p) => p.id === id && (p.stock ?? 0) > 0))
+    .filter((p): p is PilikartProduct => Boolean(p))
+    .slice(0, 3);
   const [giftCodeCelebration, setGiftCodeCelebration] =
     useState<GiftCodeCelebrationData | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -1248,7 +1277,10 @@ export function MemberDashboard({
                   <SoundToggleButton tone="light" />
                   <button
                     type="button"
-                    onClick={() => void loadMemberData()}
+                    onClick={() => {
+                      shuffleHomePilikartPreview(pilikartProducts);
+                      void loadMemberData();
+                    }}
                     aria-label="Refresh member data"
                     className="press-tactile flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
                   >
@@ -1438,9 +1470,9 @@ export function MemberDashboard({
                   </button>
                 </div>
 
-                {pilikartProducts.length > 0 ? (
+                {homePilikartPreviews.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2 p-3">
-                    {pilikartProducts.slice(0, 3).map((item) => (
+                    {homePilikartPreviews.map((item) => (
                       <button
                         key={item.id}
                         type="button"

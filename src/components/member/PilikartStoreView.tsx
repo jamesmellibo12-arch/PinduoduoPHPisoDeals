@@ -1759,6 +1759,14 @@ export function PilikartStoreView({
               </span>
             ) : null}
 
+            {outOfStock ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/40">
+                <span className="rounded-full border border-[#FFE28A]/70 bg-[#680715]/95 px-4 py-1.5 text-[12px] font-extrabold uppercase tracking-wider text-[#FFE28A] shadow-lg">
+                  Out of Stock
+                </span>
+              </div>
+            ) : null}
+
             {photos.length > 0 ? (
               <span className="absolute bottom-3 right-3 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
                 {activePhotoIdx + 1}/{photos.length}
@@ -2036,16 +2044,22 @@ export function PilikartStoreView({
             <button
               type="button"
               disabled={outOfStock}
-              onClick={() => setOptionSheetOpen(true)}
+              onClick={() => {
+                if (outOfStock) return;
+                setOptionSheetOpen(true);
+              }}
               className="press-tactile inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#D4AF37] bg-[#FFF8E6] px-3 text-[13px] font-extrabold text-[#7A5416] shadow-xs hover:bg-[#FFF0CC] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Add to Cart</span>
+              <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
             </button>
             <button
               type="button"
               disabled={outOfStock}
-              onClick={() => setOptionSheetOpen(true)}
+              onClick={() => {
+                if (outOfStock) return;
+                setOptionSheetOpen(true);
+              }}
               className="btn-shimmer-gold press-tactile inline-flex min-h-[46px] items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-3 text-[13px] font-extrabold text-white shadow-sm active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {outOfStock ? 'Out of Stock' : 'Buy Now'}
@@ -2237,18 +2251,20 @@ export function PilikartStoreView({
                   type="button"
                   disabled={outOfStock}
                   onClick={() => {
+                    if (outOfStock) return;
                     handleAddToCart();
                     setOptionSheetOpen(false);
                   }}
                   className="press-tactile inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#D4AF37] bg-[#FFF8E6] px-3 text-[13px] font-extrabold text-[#7A5416] shadow-xs hover:bg-[#FFF0CC] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Add to Cart</span>
+                  <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
                 </button>
                 <button
                   type="button"
                   disabled={outOfStock}
                   onClick={() => {
+                    if (outOfStock) return;
                     setOptionSheetOpen(false);
                     setCheckoutSource('detail');
                     setBarangay(location);
@@ -2259,7 +2275,7 @@ export function PilikartStoreView({
                   }}
                   className="btn-shimmer-gold press-tactile inline-flex min-h-[48px] items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-extrabold text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Proceed
+                  {outOfStock ? 'Out of Stock' : 'Proceed'}
                 </button>
               </div>
             </div>
@@ -2489,8 +2505,8 @@ export function PilikartStoreView({
                     ) : null}
                     {soldOut ? (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-                        <span className="rounded-full bg-[#1A1615]/90 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
-                          Sold Out
+                        <span className="rounded-full border border-[#FFE28A]/70 bg-[#680715]/95 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#FFE28A] shadow-sm">
+                          Out of Stock
                         </span>
                       </div>
                     ) : null}

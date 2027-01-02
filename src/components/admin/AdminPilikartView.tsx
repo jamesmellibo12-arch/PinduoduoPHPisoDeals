@@ -57,6 +57,14 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
+  const [orderToast, setOrderToast] = useState<string | null>(null);
+
+  const showOrderToast = (msg = 'Order updated!') => {
+    setOrderToast(msg);
+    window.setTimeout(() => {
+      setOrderToast((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  };
 
   // Editor state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -285,8 +293,9 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
       }
       setFeedback({
         tone: 'neutral',
-        message: `Order updated to ${nextStatus}${sellerNote ? ' with Seller Note.' : '.'}`,
+        message: `Order updated! Status is now ${nextStatus}${sellerNote ? ' with Seller Note.' : '.'}`,
       });
+      showOrderToast('Order updated!');
     } finally {
       setUpdatingOrderId(null);
     }
@@ -349,6 +358,15 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
 
   return (
     <div className="space-y-4">
+      {orderToast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-16 z-[95] -translate-x-1/2 rounded-full border-2 border-[#FFE28A] bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-5 py-2 text-[13px] font-extrabold text-white shadow-xl whitespace-nowrap"
+        >
+          ✓ {orderToast}
+        </div>
+      ) : null}
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex rounded-xl border border-[#E3DDD9] bg-white p-1">

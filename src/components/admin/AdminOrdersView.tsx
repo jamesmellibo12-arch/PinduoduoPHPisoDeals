@@ -80,8 +80,10 @@ const PILIKART_ADMIN_STATUS_OPTIONS: PilikartOrderStatus[] = [
   'Payment Pending',
   'Pending',
   'Processing',
+  'On the Way',
   'Out for Delivery',
   'Delivered',
+  'Cancelled',
 ];
 const PILIKART_CANCEL_REASONS = [
   'Invalid GCash receipt',
@@ -204,6 +206,14 @@ export function AdminOrdersView({
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
+  const [orderToast, setOrderToast] = useState<string | null>(null);
+
+  const showOrderToast = (msg = 'Order updated!') => {
+    setOrderToast(msg);
+    window.setTimeout(() => {
+      setOrderToast((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  };
 
   useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null));
   useBackNavigation(Boolean(editingOrder) && !busy && !zoomedProofUrl, () => setEditingOrder(null));
@@ -399,6 +409,7 @@ export function AdminOrdersView({
         message:
           res.data?.warning ?? `Order ${editingOrder.order_number} updated to ${nextStatus}.`,
       });
+      showOrderToast('Order updated!');
       setEditingOrder(null);
       await onChanged();
     } catch (err) {
@@ -448,6 +459,11 @@ export function AdminOrdersView({
     order: PilikartOrder,
     next: PilikartOrderStatus,
   ) => {
+    if (next === 'Cancelled') {
+      setCancelPilikartTarget(order);
+      setPilikartCancelReason('');
+      return;
+    }
     setUpdatingPilikartId(order.id);
     try {
       const sellerNote = pilikartSellerNotes[order.id]?.trim() || '';
@@ -473,8 +489,9 @@ export function AdminOrdersView({
       }
       setFeedback({
         tone: 'neutral',
-        message: `Pilikart order ${order.order_number || order.id.slice(0, 6)} updated to ${next}${sellerNote ? ' with Seller Note.' : '.'}`,
+        message: `Order updated! Pilikart order ${order.order_number || order.id.slice(0, 6)} is now ${next}${sellerNote ? ' with Seller Note.' : '.'}`,
       });
+      showOrderToast('Order updated!');
       await onChanged();
     } finally {
       setUpdatingPilikartId(null);
@@ -511,6 +528,15 @@ export function AdminOrdersView({
 
   return (
     <div className="space-y-4">
+      {orderToast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-16 z-[95] -translate-x-1/2 rounded-full border-2 border-[#FFE28A] bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-5 py-2 text-[13px] font-extrabold text-white shadow-xl whitespace-nowrap"
+        >
+          ✓ {orderToast}
+        </div>
+      ) : null}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-[#E9D3A1] bg-white p-3 card-featured-gold">
         <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {(

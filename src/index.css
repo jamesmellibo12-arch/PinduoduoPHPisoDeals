@@ -37,9 +37,9 @@
   }
 
   body {
-    background-color: #fff9f2;
+    background-color: #5b0613;
     background-image:
-      linear-gradient(155deg, #fff9f2 0%, #faf0e4 52%, #fffdf9 100%);
+      linear-gradient(155deg, #5b0613 0%, #750919 48%, #8b0d1e 100%);
     min-height: 100dvh;
     overscroll-behavior: none;
     overscroll-behavior-y: none;
@@ -75,22 +75,22 @@
 
 /* Deep crimson-to-ruby background for Splash, Login & Register */
 .auth-crimson-bg {
-  background-color: #7a0918;
+  background-color: #5b0613;
   background-image:
-    radial-gradient(circle at 50% 18%, rgba(242, 206, 114, 0.24) 0%, rgba(212, 175, 55, 0.08) 32%, transparent 62%),
-    radial-gradient(circle at 12% 84%, rgba(212, 175, 55, 0.14) 0%, transparent 45%),
-    linear-gradient(155deg, #7a0918 0%, #b8142c 48%, #5a0612 100%);
+    radial-gradient(circle at 50% 18%, rgba(255, 226, 138, 0.28) 0%, rgba(245, 179, 1, 0.1) 32%, transparent 62%),
+    radial-gradient(circle at 12% 84%, rgba(245, 179, 1, 0.16) 0%, transparent 45%),
+    linear-gradient(155deg, #5b0613 0%, #8b0d1e 50%, #680715 100%);
 }
 
-/* Layered warm ivory-to-champagne canvas with crisp 5-6% scalloped/diamond gold pattern */
+/* Rich royal-crimson framed canvas with soft gold scalloped lattice cradling crisp warm-ivory cards */
 .app-canvas-texture {
-  background-color: #fff9f2;
+  background-color: #fdf6ef;
   background-image:
-    url("data:image/svg+xml,%3Csvg width='56' height='56' viewBox='0 0 56 56' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23B88625' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M28 0L56 28L28 56L0 28Z'/%3E%3Cpath d='M0 28C7 20 21 20 28 28C35 20 49 20 56 28'/%3E%3Ccircle cx='28' cy='28' r='2.2' fill='%23D4AF37' fill-opacity='0.055' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
-    radial-gradient(ellipse 75% 42% at 50% 0%, rgba(212, 175, 55, 0.12) 0%, transparent 68%),
-    linear-gradient(160deg, #fff9f2 0%, #faf0e4 52%, #fffdf9 100%);
+    url("data:image/svg+xml,%3Csvg width='56' height='56' viewBox='0 0 56 56' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%239E1025' stroke-opacity='0.065' stroke-width='1'%3E%3Cpath d='M28 0L56 28L28 56L0 28Z'/%3E%3Cpath d='M0 28C7 20 21 20 28 28C35 20 49 20 56 28'/%3E%3Ccircle cx='28' cy='28' r='2.2' fill='%23F5B301' fill-opacity='0.09' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse 90% 34% at 50% 0%, rgba(158, 16, 37, 0.18) 0%, rgba(91, 6, 19, 0.06) 46%, transparent 72%),
+    linear-gradient(180deg, #680715 0px, #8b0d1e 110px, #f7e6df 260px, #fdf6ef 560px, #fffdf9 100%);
   background-repeat: repeat, no-repeat, no-repeat;
-  background-size: 56px 56px, 100% 420px, cover;
+  background-size: 56px 56px, 100% 360px, cover;
 }
 
 /* Warm-tinted elevated card surfaces */

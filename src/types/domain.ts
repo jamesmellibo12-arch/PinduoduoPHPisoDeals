@@ -690,7 +690,7 @@ export const PILIKART_ORDER_STATUSES = [
   'Payment Pending',
   'Pending',
   'Processing',
-  'Confirmed',
+  'On the Way',
   'Out for Delivery',
   'Delivered',
   'Cancelled',

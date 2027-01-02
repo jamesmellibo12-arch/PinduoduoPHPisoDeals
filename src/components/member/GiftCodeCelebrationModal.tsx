@@ -26,12 +26,12 @@ interface ConfettiPiece {
 }
 
 const CONFETTI_COLORS = [
-  '#FFE59B',
-  '#D4AF37',
-  '#FFF7E2',
+  '#FFE28A',
   '#F5B301',
+  '#FFFDF9',
   '#FF4D67',
-  '#C71A34',
+  '#C21833',
+  '#F9D45E',
 ];
 
 export function GiftCodeCelebrationModal({
@@ -72,14 +72,14 @@ export function GiftCodeCelebrationModal({
 
   return (
     <div
-      className="fixed inset-0 z-[95] mx-auto flex w-full max-w-[430px] items-center justify-center bg-[#1A0407]/75 px-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] mx-auto flex w-full max-w-[430px] items-center justify-center bg-[#3A040C]/72 px-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="gift-code-celebration-title"
       onClick={onClose}
     >
       <div
-        className="checkin-modal-pop relative w-full max-w-[356px] overflow-hidden rounded-3xl border-2 border-[#E6C782] bg-[#FFFDF7] shadow-[0_28px_70px_-14px_rgba(90,6,18,0.75)]"
+        className="checkin-modal-pop relative w-full max-w-[356px] overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_28px_70px_-14px_rgba(104,7,21,0.75)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Animated Sparkle-Confetti Burst */}
@@ -111,51 +111,46 @@ export function GiftCodeCelebrationModal({
           type="button"
           onClick={onClose}
           aria-label="Close Gift Code Unlocked pop-up"
-          className="absolute right-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-black/25 text-white hover:bg-black/40 transition-colors cursor-pointer"
+          className="absolute right-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/20 text-white hover:bg-black/35 transition-colors cursor-pointer"
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
 
-        {/* Royal Crimson & Warm Gold Header */}
-        <div
-          className="relative overflow-hidden px-5 pt-8 pb-6 text-center text-white"
-          style={{
-            background: 'linear-gradient(155deg, #5A0612 0%, #B8142C 54%, #7A0918 100%)',
-          }}
-        >
-          {/* Radiant Gold Glow */}
+        {/* Royal Crimson & Metallic Gold Header */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-5 pt-8 pb-6 text-center text-white">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-10 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full"
             style={{
               background:
-                'radial-gradient(circle, rgba(255,229,155,0.42) 0%, rgba(212,175,55,0.14) 50%, transparent 74%)',
+                'radial-gradient(circle, rgba(255,226,138,0.44) 0%, rgba(245,179,1,0.16) 50%, transparent 74%)',
             }}
           />
 
-          {/* Subtle Decorative Sparkles */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-5 top-10 text-[20px] animate-bounce"
+          >
+            🎉
+          </span>
           <Sparkles
             aria-hidden="true"
-            className="pointer-events-none absolute left-6 top-10 h-5 w-5 text-[#FFE59B]/75 animate-pulse"
-          />
-          <Sparkles
-            aria-hidden="true"
-            className="pointer-events-none absolute right-8 bottom-8 h-4 w-4 text-[#FFE59B]/80 animate-pulse"
+            className="pointer-events-none absolute right-8 bottom-8 h-4 w-4 text-[#FFE28A] animate-pulse"
           />
 
-          <div className="relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#FFE59B] bg-gradient-to-br from-[#FFE9A6] via-[#E1B64D] to-[#B88924] text-[#6B0715] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.45)]">
+          <div className="relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#FFE28A] bg-gradient-to-br from-[#FFE28A] via-[#F5B301] to-[#C98E00] text-[#680715] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.45)]">
             <Gift className="h-8 w-8 stroke-[2.25]" aria-hidden="true" />
           </div>
 
           <h2
             id="gift-code-celebration-title"
-            className="relative z-10 mt-3.5 font-display text-[23px] font-extrabold tracking-tight text-[#FFF9EE] drop-shadow-[0_2px_10px_rgba(212,175,55,0.35)]"
+            className="relative z-10 mt-3.5 font-display text-[23px] font-extrabold tracking-tight text-white drop-shadow-[0_2px_10px_rgba(245,179,1,0.35)]"
           >
-            Gift Code Unlocked!
+            Gift Code Unlocked! 🎉
           </h2>
 
           {/* Claimed Code Pill */}
-          <div className="relative z-10 mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#FFE59B]/75 bg-black/25 px-3.5 py-1 text-[12px] font-bold text-[#FFE59B] shadow-inner">
+          <div className="relative z-10 mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#FFE28A] bg-black/20 px-3.5 py-1 text-[12px] font-bold text-[#FFE28A] shadow-inner">
             <Ticket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="font-mono tracking-wider">{data.code}</span>
           </div>
@@ -164,31 +159,27 @@ export function GiftCodeCelebrationModal({
         {/* Gold Shimmer Divider */}
         <div
           aria-hidden="true"
-          className="h-[3px] w-full"
-          style={{
-            background:
-              'linear-gradient(90deg, #7A0918 0%, #D4AF37 30%, #FFE59B 50%, #D4AF37 70%, #7A0918 100%)',
-          }}
+          className="h-[3px] w-full bg-gradient-to-r from-[#680715] via-[#FFE28A] to-[#680715]"
         />
 
-        {/* Body Content */}
-        <div className="px-5 py-5 text-center space-y-4">
+        {/* Warm Ivory Body Content */}
+        <div className="bg-[#FFFDF9] px-5 py-5 text-center space-y-4">
           {/* Bold +X Points! Reward Badge */}
-          <div className="rounded-2xl border-2 border-[#E6C782] bg-gradient-to-br from-[#FFF9E6] via-[#FFF0BE] to-[#FBE399] px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#8C6414]">
+          <div className="rounded-2xl border-2 border-[#F5B301] bg-gradient-to-br from-[#FFF9E6] via-[#FFF0BE] to-[#FFE28A] px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#7A5416]">
               Bonus Reward Added
             </p>
-            <p className="mt-1 font-display text-[32px] font-extrabold leading-none text-[#8E0E22] tabular-nums">
+            <p className="mt-1 font-display text-[32px] font-extrabold leading-none text-[#680715] tabular-nums">
               +{data.pointsAwarded.toLocaleString()} Points!
             </p>
           </div>
 
           {/* Updated Points Balance */}
-          <div className="flex items-center justify-between rounded-xl border border-[#EFE3CC] bg-[#FAF6EE] px-4 py-2.5 text-left">
+          <div className="flex items-center justify-between rounded-xl border border-[#F5B301]/45 bg-[#FFF9EE] px-4 py-2.5 text-left">
             <span className="text-[12px] font-semibold text-[#6F5829]">
               Updated Balance
             </span>
-            <span className="font-display text-[16px] font-bold text-[#1A1615] tabular-nums">
+            <span className="font-display text-[16px] font-bold text-[#680715] tabular-nums">
               {data.newBalance.toLocaleString()} pts
             </span>
           </div>
@@ -197,7 +188,7 @@ export function GiftCodeCelebrationModal({
           <button
             type="button"
             onClick={onClose}
-            className="press-tactile flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#7A0918] text-[15px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(122,9,24,0.65)] hover:brightness-105 cursor-pointer"
+            className="btn-shimmer-gold press-tactile flex h-12 w-full items-center justify-center rounded-xl border border-[#FFE28A] bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] text-[15px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(104,7,21,0.65)] hover:brightness-105 cursor-pointer"
           >
             Awesome! OK
           </button>

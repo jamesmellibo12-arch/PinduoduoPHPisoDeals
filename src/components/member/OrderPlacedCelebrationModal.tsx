@@ -84,7 +84,7 @@ export function OrderPlacedCelebrationModal({
       onClick={onClose}
     >
       <div
-        className="checkin-modal-pop relative w-full max-w-[360px] overflow-hidden rounded-3xl border-2 border-[#E6C782] bg-[#FFFDF9] shadow-[0_24px_60px_-12px_rgba(90,6,18,0.65)]"
+        className="checkin-modal-pop relative w-full max-w-[360px] overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_24px_60px_-12px_rgba(104,7,21,0.72)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Confetti Burst Layer */}
@@ -112,17 +112,18 @@ export function OrderPlacedCelebrationModal({
         </div>
 
         {/* Crimson & Gold Celebration Header */}
-        <div
-          className="relative overflow-hidden px-5 pt-7 pb-6 text-center text-white"
-          style={{
-            background: 'linear-gradient(155deg, #6B0715 0%, #B8142C 56%, #7A0918 100%)',
-          }}
-        >
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-5 pt-7 pb-6 text-center text-white">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-5 top-8 text-[18px] animate-bounce"
+          >
+            🎉
+          </span>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close celebration"
-            className="absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/25 text-white hover:bg-black/40 cursor-pointer"
+            className="absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/25 text-white hover:bg-black/40 cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -131,16 +132,16 @@ export function OrderPlacedCelebrationModal({
             className="pointer-events-none absolute left-1/2 top-3 h-40 w-40 -translate-x-1/2 rounded-full"
             style={{
               background:
-                'radial-gradient(circle, rgba(255,229,155,0.42) 0%, rgba(212,175,55,0.14) 50%, transparent 72%)',
+                'radial-gradient(circle, rgba(255,226,138,0.44) 0%, rgba(245,179,1,0.16) 50%, transparent 72%)',
             }}
             aria-hidden="true"
           />
 
-          <div className="checkin-gift-emblem relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#FFE59B] bg-gradient-to-br from-[#F2CA52] to-[#B68216] text-white shadow-lg">
+          <div className="checkin-gift-emblem relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#FFE28A] bg-gradient-to-br from-[#FFE28A] via-[#F5B301] to-[#C98E00] text-[#680715] shadow-lg">
             <Check className="h-9 w-9 stroke-[3]" aria-hidden="true" />
           </div>
 
-          <div className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE59B]/55 bg-black/20 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFE59B]">
+          <div className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE28A] bg-black/20 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFE28A]">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             <span>{data.storeBadge || 'Order Confirmed'}</span>
           </div>
@@ -149,7 +150,7 @@ export function OrderPlacedCelebrationModal({
             id="order-celebration-title"
             className="relative z-10 mt-2 font-display text-[22px] font-extrabold leading-tight text-white"
           >
-            Order Placed Successfully!
+            Order Placed Successfully! 🎉
           </h2>
           {data.orderNumber ? (
             <p className="relative z-10 mt-1 font-mono text-[11px] font-semibold text-[#FFF5E4]/90">

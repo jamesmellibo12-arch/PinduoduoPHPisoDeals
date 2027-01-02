@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Cake, CheckCircle2, LogOut, MapPin, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Cake, CheckCircle2, LogOut, MapPin, MessageSquareQuote, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AvatarPickerModal } from '../AvatarPickerModal';
 import { EmptyState } from '../EmptyState';
@@ -80,15 +80,17 @@ export function MemberProfileView({
   const [savingAddress, setSavingAddress] = useState(false);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
   const [walletTab, setWalletTab] = useState<'points' | 'tickets'>('points');
 
-  useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false));
+  useBackNavigation(addressFormOpen && !savingAddress, () => setAddressFormOpen(false), 20);
+  useBackNavigation(editProfileOpen, () => setEditProfileOpen(false), 20);
 
   useEffect(() => {
-    onAddressFormOpenChange?.(addressFormOpen);
-  }, [addressFormOpen, onAddressFormOpenChange]);
+    onAddressFormOpenChange?.(addressFormOpen || editProfileOpen);
+  }, [addressFormOpen, editProfileOpen, onAddressFormOpenChange]);
 
   useEffect(() => {
     return () => {
@@ -204,7 +206,7 @@ export function MemberProfileView({
 
   return (
     <div className="space-y-4">
-      <div className="animate-fade-up flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9D3A1] bg-white p-4 card-featured-gold">
+      <div className="animate-fade-up space-y-3 rounded-2xl border border-[#E9D3A1] bg-[#FFFDF9] p-4 card-featured-gold">
         <div className="flex items-center gap-3.5 min-w-0">
           <button
             type="button"
@@ -220,7 +222,7 @@ export function MemberProfileView({
               avatarVersion={profile.updated_at}
               sizeClass="h-16 w-16"
               textClass="text-[20px]"
-              ringClass="ring-2 ring-[#D4AF37] transition-transform group-hover:scale-105"
+              ringClass="ring-2 ring-[#F5B301] transition-transform group-hover:scale-105"
             />
             <span
               aria-hidden="true"
@@ -229,7 +231,7 @@ export function MemberProfileView({
               <Pencil className="h-3 w-3" />
             </span>
           </button>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A97E2F]">
               {profileLeadership?.isCeo ? 'Official Leadership' : 'Verified Member Account'}
             </p>
@@ -239,28 +241,17 @@ export function MemberProfileView({
               </p>
               {profileLeadership ? <LeadershipBadge info={profileLeadership} size="xs" /> : null}
             </div>
-            <button
-              type="button"
-              onClick={() => setAvatarModalOpen(true)}
-              className="text-[12px] font-medium text-[#B8142C] hover:underline cursor-pointer"
-            >
-              Tap avatar to change
-            </button>
             <p className="text-[12px] text-[#5E5552] tabular-nums">
               {formatPhoneDisplay(profile.phone_number)}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void onLogout()}
-          className="press-tactile inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E9D3A1] bg-[#FFF9EE] px-4 text-[13px] font-semibold text-[#8E0E22] hover:bg-[#FDF2F3] transition-colors cursor-pointer"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Sign Out</span>
-        </button>
 
-        {formatBirthdayDisplay(profile.birthday) || profile.hobbies?.trim() ? (
+        {/* Compact Profile Details (Birthday, Hobbies, Bio, Favorite Bible Verse) */}
+        {formatBirthdayDisplay(profile.birthday) ||
+        profile.hobbies?.trim() ||
+        profile.bio?.trim() ||
+        profile.favorite_verse?.trim() ? (
           <div className="w-full grid grid-cols-1 gap-2 border-t border-[#F0E6D8] pt-3">
             {formatBirthdayDisplay(profile.birthday) ? (
               <div className="flex items-center gap-2 text-[12px] text-[#4C3E26]">
@@ -276,8 +267,44 @@ export function MemberProfileView({
                 <span className="min-w-0 break-words">{profile.hobbies.trim()}</span>
               </div>
             ) : null}
+            {profile.bio?.trim() ? (
+              <div className="flex items-start gap-2 text-[12px] text-[#4C3E26]">
+                <MessageSquareQuote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A97E2F]" aria-hidden="true" />
+                <span className="shrink-0 font-semibold text-[#7A5416]">Bio:</span>
+                <span className="min-w-0 break-words">{profile.bio.trim()}</span>
+              </div>
+            ) : null}
+            {profile.favorite_verse?.trim() ? (
+              <div className="flex items-start gap-2 rounded-xl border border-[#F0E2C6] bg-[#FFF8EB] px-3 py-2 text-[12px] text-[#5C3F14]">
+                <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B8142C]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="font-semibold text-[#7A5416]">Favorite Bible Verse: </span>
+                  <span className="italic break-words">{profile.favorite_verse.trim()}</span>
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
+
+        {/* Edit Profile Directly Beside Sign Out */}
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => setEditProfileOpen(true)}
+            className="btn-shimmer-gold press-tactile inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#FFE28A] bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-3 text-[13px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Edit Profile</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void onLogout()}
+            className="press-tactile inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#E9D3A1] bg-[#FFF9EE] px-3 text-[13px] font-semibold text-[#8E0E22] hover:bg-[#FDF2F3] transition-colors cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </div>
 
       {/* Separate Points & Tickets Wallets */}
@@ -398,12 +425,45 @@ export function MemberProfileView({
 
       {profileSyncError ? <StatusNotice tone="warning" message={profileSyncError} /> : null}
 
-      {/* Avatar, Photo Upload, Cartoon Picker, Bio & Favorite Verse */}
-      <ProfileIdentityEditor
-        profile={profile}
-        onProfileUpdated={onProfileUpdated}
-        heading="Account & Public Profile Card"
-      />
+      {/* Edit Profile Modal (Photo uploader, cartoon avatar picker, and profile fields) */}
+      {editProfileOpen ? (
+        <div
+          className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#FFFDF9] shadow-2xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Profile"
+        >
+          <header className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-[#F5B301]/50 bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-3.5 py-3 text-white">
+            <button
+              type="button"
+              onClick={() => setEditProfileOpen(false)}
+              aria-label="Back to Profile"
+              className="press-tactile flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-white/85 bg-white text-[#680715] shadow-sm hover:bg-[#FFF8EB] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-[16px] font-bold text-white truncate">
+                Edit Profile
+              </h3>
+              <p className="text-[11px] text-[#FFE28A] truncate">
+                Photo, cartoon avatar, bio &amp; favorite verse
+              </p>
+            </div>
+          </header>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
+            <ProfileIdentityEditor
+              profile={profile}
+              onProfileUpdated={(updated) => {
+                onProfileUpdated(updated);
+                setAvatarNotice('Profile saved!');
+              }}
+              heading="Account & Public Profile Card"
+            />
+          </div>
+        </div>
+      ) : null}
 
       <AvatarPickerModal
         open={avatarModalOpen}

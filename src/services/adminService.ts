@@ -1131,7 +1131,11 @@ async function ensureMarketplaceDeliveryAlert(params: {
       );
     }
 
-    const isAlarm = params.status === 'Out for Delivery' || params.status === 'Delivered';
+    const lowerStatus = String(params.status ?? '').trim().toLowerCase();
+    const isAlarm =
+      lowerStatus === 'on the way' ||
+      lowerStatus === 'out for delivery' ||
+      lowerStatus === 'delivered';
     const orderNumber =
       typeof orderRow?.order_number === 'string' && orderRow.order_number.trim()
         ? orderRow.order_number.trim()

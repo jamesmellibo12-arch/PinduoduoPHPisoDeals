@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CheckCircle2,
   Clock,
   MessageSquareQuote,
   Package,
   PackageCheck,
+  Sparkles,
   Truck,
   Volume2,
   X,
@@ -44,6 +45,7 @@ interface DeliveryAlertModalProps {
 function isAlarmStatus(status: string): boolean {
   const lower = status.trim().toLowerCase();
   return (
+    lower.includes('on the way') ||
     lower.includes('out for delivery') ||
     lower === 'delivered' ||
     lower.includes('delivered') ||
@@ -56,6 +58,7 @@ function normalizeStatusLabel(raw: string, fallbackTitle = '', fallbackBody = ''
   const direct = raw.trim();
   if (direct) {
     const lower = direct.toLowerCase();
+    if (lower.includes('on the way')) return 'On the Way';
     if (lower.includes('out for delivery')) return 'Out for Delivery';
     if (lower.includes('delivered') || lower.includes('received') || lower.includes('completed')) {
       return 'Delivered';
@@ -74,6 +77,7 @@ function normalizeStatusLabel(raw: string, fallbackTitle = '', fallbackBody = ''
     return 'Delivered';
   }
   if (combined.includes('out for delivery')) return 'Out for Delivery';
+  if (combined.includes('on the way')) return 'On the Way';
   if (combined.includes('cancel')) return 'Cancelled';
   if (combined.includes('ship') || combined.includes('transit')) return 'Shipped';
   if (combined.includes('process') || combined.includes('pack') || combined.includes('confirm')) {
@@ -192,8 +196,29 @@ export function DeliveryAlertModal({
   const statusLower = (payload?.status ?? '').toLowerCase();
   const isDelivered = statusLower === 'delivered';
   const isOutForDelivery = statusLower === 'out for delivery';
+  const isOnTheWay = statusLower === 'on the way';
   const isCancelled = statusLower.includes('cancel');
-  const shouldAlarm = Boolean(payload?.is_alarm);
+  const shouldAlarm = Boolean(payload?.is_alarm) || isOnTheWay || isOutForDelivery || isDelivered;
+
+  const confettiPieces = useMemo(
+    () =>
+      Array.from({ length: 22 }, (_, idx) => {
+        const angle = (Math.PI * 2 * idx) / 22 + (idx % 2 === 0 ? 0.08 : -0.08);
+        const dist = 88 + (idx % 4) * 26;
+        const colors = ['#FFE28A', '#F5B301', '#FFFDF9', '#FF5A73', '#C21833'];
+        return {
+          id: idx,
+          tx: `${Math.round(Math.cos(angle) * dist)}px`,
+          ty: `${Math.round(Math.sin(angle) * dist - 36)}px`,
+          rot: `${(idx % 2 === 0 ? 1 : -1) * (180 + (idx % 5) * 60)}deg`,
+          delay: `${(idx % 6) * 0.04}s`,
+          color: colors[idx % colors.length],
+          size: idx % 3 === 0 ? 'h-2.5 w-2.5' : 'h-2 w-3.5',
+          rounded: idx % 3 === 0,
+        };
+      }),
+    [],
+  );
 
   useEffect(() => {
     closingRef.current = false;
@@ -287,50 +312,76 @@ export function DeliveryAlertModal({
     ? 'Parcel Delivered'
     : isOutForDelivery
       ? 'Live Delivery Alert'
-      : isCancelled
-        ? 'Order Cancelled'
-        : 'Order Status Update';
+      : isOnTheWay
+        ? 'On the Way Alert'
+        : isCancelled
+          ? 'Order Cancelled'
+          : 'Order Status Update';
 
   const heading = isDelivered
-    ? 'Your Order Has Arrived!'
+    ? 'Your Order Has Arrived! 🎉'
     : isOutForDelivery
       ? 'Out for Delivery Now!'
-      : isCancelled
-        ? 'Order Status Updated'
-        : `Order is ${payload.status}!`;
+      : isOnTheWay
+        ? 'Your Order Is On the Way!'
+        : isCancelled
+          ? 'Order Status Updated'
+          : `Order is ${payload.status}!`;
 
   const ctaLabel = isDelivered ? 'Confirm Received' : 'Got It, Thank You';
 
-  const statusPillClasses = isDelivered
-    ? 'border border-[#A8DDC6] bg-[#EAF7F1] text-[#0F7B55]'
-    : isCancelled
-      ? 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
-      : isOutForDelivery
-        ? 'border border-[#F2CFD4] bg-[#FDF2F3] text-[#B8142C]'
-        : 'border border-[#E8DAC0] bg-[#FAF5EA] text-[#8A6520]';
+  const statusPillClasses = 'border border-[#F5B301] bg-[#FFF8E6] text-[#680715]';
 
   return (
     <div
-      className="fixed inset-0 z-[90] mx-auto flex w-full max-w-[430px] items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[90] mx-auto flex w-full max-w-[430px] items-center justify-center bg-[#3A040C]/70 p-4 backdrop-blur-sm"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="delivery-alert-title"
       aria-describedby="delivery-alert-desc"
     >
-      <div className="relative w-full overflow-hidden rounded-[28px] border-2 border-[#D4AF37]/85 bg-[#FFFDF9] shadow-[0_24px_60px_-14px_rgba(62,4,14,0.65)]">
-        {/* Royal-Crimson & Gold Header Band */}
+      <div className="checkin-modal-pop relative w-full overflow-hidden rounded-[28px] border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_24px_60px_-14px_rgba(104,7,21,0.7)]">
+        {/* Bursting Confetti Layer */}
         <div
-          className="relative px-5 pt-6 pb-5 text-center text-white"
-          style={{
-            background: isDelivered
-              ? 'linear-gradient(155deg, #6E0816 0%, #9E1025 58%, #156246 100%)'
-              : 'linear-gradient(155deg, #6E0816 0%, #B8142C 62%, #8A0B1D 100%)',
-          }}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-20 z-20 h-0 w-0"
         >
+          {confettiPieces.map((piece) => (
+            <span
+              key={piece.id}
+              className={`confetti-coin absolute -left-1 -top-1 block ${piece.size} ${
+                piece.rounded ? 'rounded-full' : 'rounded-xs'
+              }`}
+              style={
+                {
+                  backgroundColor: piece.color,
+                  animationDelay: piece.delay,
+                  '--tx': piece.tx,
+                  '--ty': piece.ty,
+                  '--rot': piece.rot,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+
+        {/* Royal-Crimson & Metallic-Gold Header Band */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-5 pt-6 pb-5 text-center text-white">
           {/* Decorative top gold hairline */}
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#C89322] via-[#F7DC88] to-[#C89322]"
+            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#F5B301] via-[#FFE28A] to-[#F5B301]"
+          />
+
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-5 top-8 text-[18px] animate-bounce"
+          >
+            🎉
+          </span>
+          <Sparkles
+            aria-hidden="true"
+            className="pointer-events-none absolute right-6 bottom-6 h-4 w-4 text-[#FFE28A] animate-pulse"
           />
 
           {/* Top-right Close (X) */}
@@ -339,53 +390,51 @@ export function DeliveryAlertModal({
             disabled={busy}
             onClick={handleDismiss}
             aria-label="Close delivery alert"
-            className="press-tactile absolute top-3.5 right-3.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white hover:bg-white/25 disabled:opacity-50 cursor-pointer"
+            className="press-tactile absolute top-3.5 right-3.5 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/20 text-white hover:bg-black/35 disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4.5 w-4.5" aria-hidden="true" />
           </button>
 
-          {/* Status Icon Badge (pulsing ring when alarm active) */}
+          {/* Status Icon Badge (pulsing gold ring when alarm active) */}
           <div className="relative mx-auto mb-3 flex h-16 w-16 items-center justify-center">
             {shouldAlarm ? (
               <span
                 aria-hidden="true"
-                className={`absolute inset-0 rounded-full animate-ping opacity-35 ${
-                  isDelivered ? 'bg-[#5BE3B0]' : 'bg-[#F7DC88]'
-                }`}
+                className="absolute inset-0 rounded-full animate-ping opacity-35 bg-[#FFE28A]"
               />
             ) : null}
-            <span
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-white/80 shadow-lg ${
-                isDelivered
-                  ? 'bg-gradient-to-br from-[#23966C] via-[#187A56] to-[#D4AF37]'
-                  : 'bg-gradient-to-br from-[#F7DC88] via-[#E5B84B] to-[#C08B1F]'
-              }`}
-            >
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#FFE28A] bg-gradient-to-br from-[#FFE28A] via-[#F5B301] to-[#C98E00] shadow-lg">
               {isDelivered ? (
-                <PackageCheck className="h-8 w-8 text-white drop-shadow-sm" aria-hidden="true" />
+                <PackageCheck className="h-8 w-8 text-[#680715] drop-shadow-sm" aria-hidden="true" />
               ) : isCancelled ? (
-                <XCircle className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
-              ) : isOutForDelivery || statusLower.includes('ship') ? (
-                <Truck className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
+                <XCircle className="h-8 w-8 text-[#680715] drop-shadow-sm" aria-hidden="true" />
+              ) : isOnTheWay || isOutForDelivery || statusLower.includes('ship') ? (
+                <Truck className="h-8 w-8 text-[#680715] drop-shadow-sm" aria-hidden="true" />
               ) : (
-                <Clock className="h-8 w-8 text-[#5C0813] drop-shadow-sm" aria-hidden="true" />
+                <Clock className="h-8 w-8 text-[#680715] drop-shadow-sm" aria-hidden="true" />
               )}
             </span>
           </div>
 
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FCE6AA]">
-            {kicker}
+          <p className="inline-flex items-center gap-1 rounded-full border border-[#FFE28A]/65 bg-black/20 px-3 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFE28A]">
+            <span>{kicker}</span>
           </p>
           <h2
             id="delivery-alert-title"
-            className="mt-1 font-display text-[21px] font-extrabold leading-tight text-white"
+            className="mt-2 font-display text-[21px] font-extrabold leading-tight text-white"
           >
             {heading}
           </h2>
         </div>
 
-        {/* Body */}
-        <div id="delivery-alert-desc" className="space-y-4 px-5 pt-5 pb-5">
+        {/* Metallic Gold Divider */}
+        <div
+          aria-hidden="true"
+          className="h-[3px] w-full bg-gradient-to-r from-[#680715] via-[#FFE28A] to-[#680715]"
+        />
+
+        {/* Warm Ivory Body */}
+        <div id="delivery-alert-desc" className="bg-[#FFFDF9] space-y-4 px-5 pt-5 pb-5">
           {/* Autoplay Blocked Sound Prompt */}
           {soundEnabled && audioBlocked ? (
             <div className="flex justify-center">

@@ -64,25 +64,20 @@ export function ActivityAwardModal({
       aria-modal="true"
       aria-labelledby="activity-award-modal-title"
     >
-      <div className="animate-fade-up relative w-full overflow-hidden rounded-3xl border-2 border-[#E6C782] bg-[#FFFDF9] shadow-[0_24px_64px_-18px_rgba(122,9,24,0.55)]">
+      <div className="animate-fade-up relative w-full overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_24px_64px_-18px_rgba(104,7,21,0.7)]">
         {/* Top-right X close button */}
         <button
           type="button"
           disabled={busy}
           onClick={() => void onAcknowledge(notification)}
           aria-label="Close reward pop-up"
-          className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/20 text-white hover:bg-black/35 transition-colors cursor-pointer disabled:opacity-60"
+          className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/20 text-white hover:bg-black/35 transition-colors cursor-pointer disabled:opacity-60"
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
 
         {/* Festive Crimson & Gold Header */}
-        <div
-          className="relative overflow-hidden px-6 pt-8 pb-6 text-center text-white"
-          style={{
-            background: 'linear-gradient(155deg, #7A0918 0%, #B8142C 58%, #8C0C1F 100%)',
-          }}
-        >
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-6 pt-8 pb-6 text-center text-white">
           <div
             className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-40 w-40 rounded-full"
             style={{
@@ -92,11 +87,11 @@ export function ActivityAwardModal({
             aria-hidden="true"
           />
 
-          <div className="relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#FFE59B]/80 bg-gradient-to-br from-[#F2D58A] to-[#C89B2D] text-[#7A0918] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.45)]">
+          <div className="relative z-10 mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#FFE28A] bg-gradient-to-br from-[#FFE28A] via-[#F5B301] to-[#C98E00] text-[#680715] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.45)]">
             <Gift className="h-8 w-8" aria-hidden="true" />
           </div>
 
-          <p className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE59B]/50 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFE59B]">
+          <p className="relative z-10 mt-3 inline-flex items-center gap-1 rounded-full border border-[#FFE28A] bg-black/20 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFE28A]">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             <span>{award?.currency === 'Tickets' ? 'Tickets Received' : 'Reward Received'}</span>
           </p>

@@ -96,14 +96,9 @@ export function CheckInBurst({ points, newBalance, onDone }: CheckInBurstProps) 
         </div>
 
         {/* Festive Royal-Crimson & Metallic-Gold Surprise Pop-Up Card */}
-        <div className="checkin-modal-pop relative z-10 w-full overflow-hidden rounded-3xl border-2 border-[#E6C782] bg-[#FFFDF9] text-center shadow-[0_26px_64px_-12px_rgba(90,6,18,0.6)]">
+        <div className="checkin-modal-pop relative z-10 w-full overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] text-center shadow-[0_26px_64px_-12px_rgba(104,7,21,0.7)]">
           {/* Crimson Hero Header */}
-          <div
-            className="relative px-6 pt-8 pb-6 text-white"
-            style={{
-              background: 'linear-gradient(155deg, #6E0816 0%, #B8142C 58%, #7A0918 100%)',
-            }}
-          >
+          <div className="relative bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-6 pt-8 pb-6 text-white">
             {/* Gold hairline sheen at top */}
             <div
               className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
@@ -151,12 +146,12 @@ export function CheckInBurst({ points, newBalance, onDone }: CheckInBurstProps) 
               </div>
             </div>
 
-            <p className="mt-3 text-[12px] font-extrabold uppercase tracking-[0.14em] text-[#FFE59B]">
-              Daily Check-In Surprise!
+            <p className="mt-3 text-[12px] font-extrabold uppercase tracking-[0.14em] text-[#FFE28A]">
+              🎉 Daily Check-In Surprise!
             </p>
 
             {/* Large metallic-gold +X Points! badge */}
-            <div className="checkin-points-reveal mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#FFF0B8]/80 bg-gradient-to-r from-[#E2B543] via-[#FCE69B] to-[#D4A02C] px-5 py-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.4)]">
+            <div className="checkin-points-reveal mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#FFE28A] bg-gradient-to-r from-[#F5B301] via-[#FFE28A] to-[#F5B301] px-5 py-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.4)]">
               <Sparkles className="h-4 w-4 text-[#6E0816]" aria-hidden="true" />
               <span
                 id="checkin-surprise-title"
