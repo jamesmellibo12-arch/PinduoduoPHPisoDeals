@@ -358,12 +358,15 @@ export function AdminAnnouncementsView({
 
   const handleSend = async () => {
     setSending(true);
+    setFeedback(null);
     try {
       const res = await adminSendNotifications({
         adminId,
         recipientIds: recipients.map((r) => r.id),
         title,
         body,
+        type: 'announcement',
+        refId: null,
       });
       if (res.status !== 'success' || !res.data) {
         setFeedback({ tone: 'warning', message: res.message ?? 'Could not send announcement.' });
@@ -376,6 +379,12 @@ export function AdminAnnouncementsView({
         setBody('');
         setSelectedIds([]);
       }
+      setConfirmOpen(false);
+    } catch (err) {
+      setFeedback({
+        tone: 'warning',
+        message: err instanceof Error ? err.message : 'Unexpected error while sending announcement.',
+      });
       setConfirmOpen(false);
     } finally {
       setSending(false);

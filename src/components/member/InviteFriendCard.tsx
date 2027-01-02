@@ -9,6 +9,8 @@ interface InviteFriendCardProps {
 
 export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProps) {
   const [copied, setCopied] = useState(false);
+  const [selectedCaptionId, setSelectedCaptionId] = useState<1 | 2 | 3>(1);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const code = referralCode?.trim() || '';
   const inviteLink =
@@ -16,52 +18,123 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
       ? `${window.location.origin}/?ref=${encodeURIComponent(code)}`
       : '';
 
-  const handleCopyLink = async () => {
-    if (!inviteLink) return;
+  const captions: Array<{ id: 1 | 2 | 3; label: string; tone: string; text: string }> = [
+    {
+      id: 1,
+      label: 'Caption 1',
+      tone: 'Warm & Friendly',
+      text: `Hi friends! God bless! Apil na mo sa PINDUODUO PH — naay Free Rewards gamit Points, ₱45 Promo items (Free Delivery), ug barato nga finds sa Pilikart Store! Register gamit akong link & code (${code}): ${inviteLink}`,
+    },
+    {
+      id: 2,
+      label: 'Caption 2',
+      tone: 'Short & Sulit',
+      text: `Sulit finds alert! Free items sa Rewards tab ug ₱45 only sa Promo tab (1 Ticket + Free Delivery). Join na gamit akong invite code ${code}: ${inviteLink}`,
+    },
+    {
+      id: 3,
+      label: 'Caption 3',
+      tone: 'Local Community',
+      text: `Mga silingan sa Piligayon, Balubal, ug Kibaga! Naa na tay PINDUODUO PH ug Pilikart Store (Today–Tomorrow delivery, COD or GCash). Register diri gamit akong code ${code}: ${inviteLink}`,
+    },
+  ];
+
+  const activeCaption = captions.find((c) => c.id === selectedCaptionId) ?? captions[0];
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === message ? null : prev));
+    }, 3400);
+  };
+
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    if (!text) return false;
     try {
-      await navigator.clipboard.writeText(inviteLink);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
       try {
-        const input = document.createElement('input');
-        input.value = inviteLink;
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2200);
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        return ok;
       } catch {
-        // Ignore clipboard restriction
+        return false;
       }
     }
   };
 
-  const shareText = `Join me on PINDUODUO PH and earn free Rewards & Promo! Use my invite link: ${inviteLink}`;
-  const messengerShareUrl = inviteLink
-    ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteLink)}&quote=${encodeURIComponent(shareText)}`
-    : '';
-
-  const handleShareMessenger = () => {
+  const handleCopyLink = async () => {
     if (!inviteLink) return;
-    if (navigator.share) {
-      navigator
-        .share({
+    const ok = await copyTextToClipboard(inviteLink);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  const openExternalLink = (href: string, newTab = true) => {
+    try {
+      const a = document.createElement('a');
+      a.href = href;
+      if (newTab) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // Ignore blocked navigation in restricted WebViews
+    }
+  };
+
+  const handleShareMessenger = async () => {
+    if (!inviteLink) return;
+    const fullCaption = activeCaption.text;
+
+    await copyTextToClipboard(fullCaption);
+    showToast('Caption copied! Paste it in Messenger.');
+
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      /android|iphone|ipad|ipod/i.test(navigator.userAgent || '');
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
           title: 'Join PINDUODUO PH',
-          text: shareText,
+          text: fullCaption,
           url: inviteLink,
-        })
-        .catch(() => {
-          // User cancelled or unsupported
         });
+        return;
+      } catch (err) {
+        // If user explicitly cancelled native share sheet, don't force another window
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+
+    if (isMobile) {
+      const deepLink = `fb-messenger://share/?link=${encodeURIComponent(inviteLink)}`;
+      openExternalLink(deepLink, false);
+      window.setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          openExternalLink('https://www.messenger.com/', true);
+        }
+      }, 900);
       return;
     }
-    try {
-      window.open(messengerShareUrl, '_blank', 'noopener,noreferrer');
-    } catch {
-      // Ignore blocked popup
-    }
+
+    openExternalLink('https://www.messenger.com/', true);
   };
 
   const statusBadgeClass = (status: ReferralInvite['status']) => {
@@ -107,6 +180,44 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
             <p className="truncate font-mono text-[11px] text-[#5E5552]">{inviteLink}</p>
           </div>
 
+          {/* 3 Switchable Ready-to-Post Captions */}
+          <div className="space-y-2 rounded-xl border border-[#E8D5A8] bg-white/90 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
+                Ready-to-Post Caption
+              </span>
+              <span className="text-[10px] font-semibold text-[#6A5328]">
+                {activeCaption.tone}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Select invite caption">
+              {captions.map((cap) => {
+                const isSelected = cap.id === selectedCaptionId;
+                return (
+                  <button
+                    key={cap.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedCaptionId(cap.id)}
+                    className={`press-tactile min-h-[32px] rounded-full border px-2 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'border-[#B8142C] bg-[#B8142C] text-white shadow-xs'
+                        : 'border-[#E6D2A4] bg-[#FFFBF2] text-[#7A5416] hover:bg-[#FFF2D9]'
+                    }`}
+                  >
+                    {cap.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="rounded-lg border border-[#F0E4C8] bg-[#FFFDF8] px-2.5 py-2 text-[11px] leading-relaxed text-[#3B3330] break-words">
+              {activeCaption.text}
+            </p>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -119,13 +230,24 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
 
             <button
               type="button"
-              onClick={handleShareMessenger}
+              onClick={() => void handleShareMessenger()}
               className="press-tactile inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#0066CC]/30 bg-gradient-to-r from-[#0084FF] to-[#0066CC] px-3 text-[12px] font-bold text-white shadow-sm hover:brightness-105 cursor-pointer"
             >
               <Share2 className="h-4 w-4" aria-hidden="true" />
               <span>Share to Messenger</span>
             </button>
           </div>
+
+          {toastMessage ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#A8DDC6] bg-[#EAF7F1] px-3 py-2 text-[11px] font-bold text-[#0F7B55] shadow-xs"
+            >
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{toastMessage}</span>
+            </div>
+          ) : null}
         </>
       ) : (
         <p className="rounded-xl border border-dashed border-[#DFC78B] bg-white/80 px-3 py-2.5 text-center text-[11px] text-[#7A612B]">

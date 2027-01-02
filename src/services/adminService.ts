@@ -1517,29 +1517,55 @@ export async function adminSendNotifications(params: {
   title: string;
   body: string;
   type?: string;
+  refId?: string | null;
 }): Promise<ServiceResult<{ count: number }>> {
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const uniqueIds = Array.from(new Set(params.recipientIds));
+  const uniqueIds = Array.from(new Set(params.recipientIds.filter(Boolean)));
   if (uniqueIds.length === 0) {
     return { status: 'error', data: null, message: 'No matching recipients selected.' };
   }
 
-  const rows = uniqueIds.map((userId) => ({
-    user_id: userId,
-    title: params.title.trim(),
-    body: params.body.trim(),
-    type: params.type ?? 'announcement',
-    is_read: false,
-  }));
-
-  const { error: dbError } = await supabase.from('notifications').insert(rows);
-  if (dbError) {
+  const trimmedTitle = params.title.trim();
+  const trimmedBody = params.body.trim();
+  if (!trimmedTitle || !trimmedBody) {
     return {
       status: 'error',
       data: null,
-      message: formatDbError(dbError, 'Could not send notifications.'),
+      message: 'Please enter both a notification title and message body.',
+    };
+  }
+
+  const rows = uniqueIds.map((userId) => ({
+    user_id: userId,
+    title: trimmedTitle,
+    body: trimmedBody,
+    type: params.type?.trim() || 'announcement',
+    ref_id: params.refId ?? null,
+    is_read: false,
+  }));
+
+  try {
+    const { error: dbError } = await supabase.from('notifications').insert(rows);
+    if (dbError) {
+      const errorParts = [
+        dbError.code ? `[${dbError.code}]` : '',
+        dbError.message || 'Could not send notifications.',
+        dbError.details ? `Details: ${dbError.details}` : '',
+        dbError.hint ? `Hint: ${dbError.hint}` : '',
+      ].filter(Boolean);
+      return {
+        status: 'error',
+        data: null,
+        message: errorParts.join(' '),
+      };
+    }
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Unexpected error while sending notifications.',
     };
   }
 
@@ -1548,7 +1574,7 @@ export async function adminSendNotifications(params: {
     action: 'send_announcement',
     entityType: 'notifications',
     entityId: null,
-    details: { recipient_count: uniqueIds.length, title: params.title },
+    details: { recipient_count: uniqueIds.length, title: trimmedTitle },
   });
 
   return { status: 'success', data: { count: uniqueIds.length } };
