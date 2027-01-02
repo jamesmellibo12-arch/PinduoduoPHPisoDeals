@@ -110,6 +110,66 @@ function savePilikartCart(items: PilikartCartItem[]): void {
   }
 }
 
+const PILIKART_SESSION_ORDER_KEY = 'pdd_pilikart_grid_order';
+const PILIKART_SHUFFLE_INTERVAL_MS = 120_000; // 2 minutes
+const PILIKART_RETURN_GRACE_MS = 3_000; // Preserve exact grid order immediately on Back
+
+interface PilikartSessionShuffleState {
+  ids: string[];
+  shuffledAt: number;
+}
+
+function fisherYatesShuffle<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function buildShuffledPilikartIds(products: PilikartProduct[]): string[] {
+  const inStockIds = fisherYatesShuffle(products.filter((p) => p.stock > 0).map((p) => p.id));
+  const soldOutIds = fisherYatesShuffle(products.filter((p) => p.stock <= 0).map((p) => p.id));
+  return [...inStockIds, ...soldOutIds];
+}
+
+function loadPilikartShuffleState(): PilikartSessionShuffleState | null {
+  try {
+    const raw = window.sessionStorage.getItem(PILIKART_SESSION_ORDER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      Array.isArray((parsed as PilikartSessionShuffleState).ids)
+    ) {
+      const ids = (parsed as PilikartSessionShuffleState).ids.filter(
+        (x): x is string => typeof x === 'string',
+      );
+      const shuffledAt =
+        typeof (parsed as PilikartSessionShuffleState).shuffledAt === 'number' &&
+        Number.isFinite((parsed as PilikartSessionShuffleState).shuffledAt)
+          ? (parsed as PilikartSessionShuffleState).shuffledAt
+          : Date.now();
+      return ids.length > 0 ? { ids, shuffledAt } : null;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function savePilikartShuffleState(state: PilikartSessionShuffleState): void {
+  try {
+    window.sessionStorage.setItem(PILIKART_SESSION_ORDER_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota or sandbox restrictions
+  }
+}
+
 export function PilikartStoreView({
   profile,
   products,
@@ -148,10 +208,21 @@ export function PilikartStoreView({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [receiptZoomed, setReceiptZoomed] = useState(false);
+  const [shuffleState, setShuffleState] = useState<PilikartSessionShuffleState>(() => {
+    return loadPilikartShuffleState() ?? { ids: [], shuffledAt: 0 };
+  });
   const touchStartX = useRef<number | null>(null);
   const submittingRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const productsRef = useRef<PilikartProduct[]>(products);
+  const isAwayFromGridRef = useRef<boolean>(false);
+  const wasAwayFromGridRef = useRef<boolean>(false);
+  const lastReturnedAtRef = useRef<number>(0);
+
+  productsRef.current = products;
+  const isAwayFromGrid = step !== 'grid' || receiptPreviewOpen;
+  isAwayFromGridRef.current = isAwayFromGrid;
 
   const liveProductMap = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -334,17 +405,113 @@ export function PilikartStoreView({
   useBackNavigation(step === 'receipt', handleBackToGrid);
   useBackNavigation(receiptPreviewOpen, handleCloseReceiptPreview);
 
+  // Sync sessionStorage product order when products load without reshuffling existing items
+  useEffect(() => {
+    if (products.length === 0) return;
+
+    setShuffleState((prev) => {
+      const productIdSet = new Set(products.map((p) => p.id));
+      const base = prev.ids.length > 0 ? prev : loadPilikartShuffleState();
+
+      if (base && base.ids.length > 0) {
+        const preserved = base.ids.filter((id) => productIdSet.has(id));
+        const preservedSet = new Set(preserved);
+        const newcomers = fisherYatesShuffle(
+          products.filter((p) => !preservedSet.has(p.id)).map((p) => p.id),
+        );
+        const merged = [...preserved, ...newcomers];
+        const next: PilikartSessionShuffleState = {
+          ids: merged,
+          shuffledAt: base.shuffledAt || Date.now(),
+        };
+        if (
+          newcomers.length > 0 ||
+          preserved.length !== base.ids.length ||
+          prev.ids.length === 0
+        ) {
+          savePilikartShuffleState(next);
+          return next;
+        }
+        return prev;
+      }
+
+      const fresh: PilikartSessionShuffleState = {
+        ids: buildShuffledPilikartIds(products),
+        shuffledAt: Date.now(),
+      };
+      savePilikartShuffleState(fresh);
+      return fresh;
+    });
+  }, [products]);
+
+  // Track when the user returns from Product Detail, My Cart, Checkout, or Receipt
+  useEffect(() => {
+    if (wasAwayFromGridRef.current && !isAwayFromGrid) {
+      lastReturnedAtRef.current = Date.now();
+    }
+    wasAwayFromGridRef.current = isAwayFromGrid;
+  }, [isAwayFromGrid]);
+
+  // Auto-shuffle every 2 minutes while on the Pilikart grid; pause during Detail, Cart, or Checkout
+  useEffect(() => {
+    if (isAwayFromGrid || products.length === 0 || shuffleState.ids.length === 0) {
+      return;
+    }
+
+    const now = Date.now();
+    const elapsedSinceShuffle = now - shuffleState.shuffledAt;
+    const elapsedSinceReturn = now - lastReturnedAtRef.current;
+
+    const remainingUntilDue = Math.max(0, PILIKART_SHUFFLE_INTERVAL_MS - elapsedSinceShuffle);
+    const remainingGrace =
+      lastReturnedAtRef.current > 0 ? Math.max(0, PILIKART_RETURN_GRACE_MS - elapsedSinceReturn) : 0;
+    const waitMs = Math.max(remainingUntilDue, remainingGrace);
+
+    const timer = window.setTimeout(() => {
+      if (isAwayFromGridRef.current) return;
+      const latestProducts = productsRef.current;
+      if (latestProducts.length === 0) return;
+
+      const fresh: PilikartSessionShuffleState = {
+        ids: buildShuffledPilikartIds(latestProducts),
+        shuffledAt: Date.now(),
+      };
+      savePilikartShuffleState(fresh);
+      setShuffleState(fresh);
+    }, waitMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isAwayFromGrid, products.length, shuffleState.ids.length, shuffleState.shuffledAt]);
+
+  const orderedProducts = useMemo(() => {
+    const rankMap = new Map<string, number>();
+    shuffleState.ids.forEach((id, idx) => rankMap.set(id, idx));
+
+    const sorted = [...products].sort((a, b) => {
+      const ra = rankMap.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const rb = rankMap.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+
+    // Keep out-of-stock (stock <= 0) items after in-stock items while preserving session order
+    const inStock = sorted.filter((p) => p.stock > 0);
+    const soldOut = sorted.filter((p) => p.stock <= 0);
+    return [...inStock, ...soldOut];
+  }, [products, shuffleState.ids]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
+    if (!q) return orderedProducts;
+    return orderedProducts.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q) ||
         p.colors.some((c) => c.toLowerCase().includes(q)) ||
         p.sizes.some((s) => s.toLowerCase().includes(q)),
     );
-  }, [products, searchQuery]);
+  }, [orderedProducts, searchQuery]);
 
   const openProduct = (product: PilikartProduct) => {
     setSelectedProduct(product);

@@ -77,7 +77,7 @@ import {
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
 const SHUFFLE_INTERVAL_MS = 120_000;
-const FEED_ORDER_STORAGE_KEY = 'pdd_video_feed_order_v1';
+const FEED_ORDER_STORAGE_KEY = 'pdd_video_feed_order';
 const EMPTY_REACTION_SUMMARY: VideoPostReactionSummary = {
   total: 0,
   counts: {},
@@ -108,6 +108,7 @@ function readSavedFeedOrder(): SavedFeedOrder | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedFeedOrder>;
     if (!Array.isArray(parsed.ids) || typeof parsed.shuffledAt !== 'number') return null;
+    if (!Number.isFinite(parsed.shuffledAt)) return null;
     return { ids: parsed.ids.map(String), shuffledAt: parsed.shuffledAt };
   } catch {
     return null;
@@ -122,45 +123,44 @@ function writeSavedFeedOrder(order: SavedFeedOrder): void {
   }
 }
 
-function arrangePostsWithPinnedNewest(
+/**
+ * Combines all post types ('video', 'photos', and 'text') into one unified pool
+ * and applies Fisher-Yates shuffling every 2 minutes (120000 ms), persisted in
+ * sessionStorage under `pdd_video_feed_order`.
+ */
+function arrangeMixedShuffledPosts(
   posts: VideoFeedPost[],
   forceReshuffle: boolean,
 ): { ordered: VideoFeedPost[]; shuffledAt: number } {
-  const sortedNewestFirst = [...posts].sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-  );
-  if (sortedNewestFirst.length <= 1) {
-    const now = Date.now();
-    return { ordered: sortedNewestFirst, shuffledAt: now };
+  const now = Date.now();
+  if (posts.length === 0) {
+    return { ordered: [], shuffledAt: now };
   }
 
-  const newest = sortedNewestFirst[0];
-  const older = sortedNewestFirst.slice(1);
-  const olderById = new Map(older.map((p) => [p.id, p]));
+  const byId = new Map(posts.map((p) => [p.id, p]));
   const saved = readSavedFeedOrder();
-  const now = Date.now();
 
-  if (!forceReshuffle && saved && now - saved.shuffledAt < SHUFFLE_INTERVAL_MS) {
+  if (!forceReshuffle && saved && saved.ids.length > 0 && now - saved.shuffledAt < SHUFFLE_INTERVAL_MS) {
     const restored: VideoFeedPost[] = [];
     const seen = new Set<string>();
     for (const id of saved.ids) {
-      const match = olderById.get(id);
+      const match = byId.get(id);
       if (match && !seen.has(id)) {
         restored.push(match);
         seen.add(id);
       }
     }
-    for (const p of older) {
-      if (!seen.has(p.id)) {
-        restored.unshift(p);
-      }
+    const newcomers = fisherYatesShuffle(posts.filter((p) => !seen.has(p.id)));
+    const combined = [...restored, ...newcomers];
+    if (newcomers.length > 0 || restored.length !== saved.ids.length) {
+      writeSavedFeedOrder({ ids: combined.map((p) => p.id), shuffledAt: saved.shuffledAt });
     }
-    return { ordered: [newest, ...restored], shuffledAt: saved.shuffledAt };
+    return { ordered: combined, shuffledAt: saved.shuffledAt };
   }
 
-  const shuffled = fisherYatesShuffle(older);
+  const shuffled = fisherYatesShuffle(posts);
   writeSavedFeedOrder({ ids: shuffled.map((p) => p.id), shuffledAt: now });
-  return { ordered: [newest, ...shuffled], shuffledAt: now };
+  return { ordered: shuffled, shuffledAt: now };
 }
 
 function formatClock(seconds: number): string {
@@ -552,7 +552,7 @@ function ReelsSlide({
       {post.post_type === 'video' && safeVideoUrl ? (
         <div
           style={{ touchAction: 'pan-y' }}
-          className="relative h-full w-full bg-black touch-pan-y"
+          className="relative flex h-full w-full items-center justify-center bg-black touch-pan-y"
           onClick={(e) => {
             e.stopPropagation();
             handleVideoTap();
@@ -576,7 +576,7 @@ function ReelsSlide({
               onPlayingChange(post.id, false);
             }}
             onTimeUpdate={handleTimeUpdate}
-            className="h-full w-full bg-black object-cover touch-pan-y"
+            className="h-full w-full max-h-full max-w-full bg-black object-contain object-center touch-pan-y"
           />
 
           {userPaused ? (
@@ -608,7 +608,7 @@ function ReelsSlide({
                     e.stopPropagation();
                     onOpenPhoto(url);
                   }}
-                  className="max-h-full w-full object-contain cursor-pointer"
+                  className="h-full w-full max-h-full max-w-full object-contain object-center cursor-pointer"
                 />
               </div>
             ))}
@@ -1050,7 +1050,7 @@ export function VideoFeedView({
       setClaimedIds(claimsSet);
 
       if (postsRes.status === 'success') {
-        const arranged = arrangePostsWithPinnedNewest(postsRes.data ?? [], false);
+        const arranged = arrangeMixedShuffledPosts(postsRes.data ?? [], false);
         setPosts(arranged.ordered);
         setShuffledAt(arranged.shuffledAt);
         setActivePostId((prev) =>
@@ -1093,39 +1093,57 @@ export function VideoFeedView({
     void loadFeed();
   }, [loadFeed]);
 
-  // 2-minute shuffle for older posts (newest pinned at index 0), paused during playback
+  const isFeedRotationPaused =
+    activePlayingId !== null ||
+    composerOpen ||
+    Boolean(reactorsPostId) ||
+    Boolean(pickerPostId) ||
+    Boolean(boostTarget) ||
+    Boolean(lightboxUrl) ||
+    Boolean(deleteTarget) ||
+    Boolean(selectedMemberCard);
+
+  const isFeedRotationPausedRef = useRef(isFeedRotationPaused);
+  isFeedRotationPausedRef.current = isFeedRotationPaused;
+
+  const applyPendingShuffle = useCallback(() => {
+    pendingShuffleRef.current = false;
+    setPosts((currentPosts) => {
+      if (currentPosts.length <= 1) return currentPosts;
+      const arranged = arrangeMixedShuffledPosts(currentPosts, true);
+      setShuffledAt(arranged.shuffledAt);
+      return arranged.ordered;
+    });
+  }, []);
+
+  // 2-minute Fisher-Yates shuffle across ALL post types (video, photos, text),
+  // paused while watching a video or interacting with composer / reactions sheets.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (Date.now() - shuffledAt < SHUFFLE_INTERVAL_MS) return;
-      if (activePlayingId !== null) {
+      if (isFeedRotationPausedRef.current) {
         pendingShuffleRef.current = true;
         return;
       }
-      setPosts((prev) => {
-        if (prev.length <= 2) return prev;
-        const arranged = arrangePostsWithPinnedNewest(prev, true);
-        setShuffledAt(arranged.shuffledAt);
-        return arranged.ordered;
-      });
+      applyPendingShuffle();
     }, 5000);
 
     return () => window.clearInterval(timer);
-  }, [activePlayingId, shuffledAt]);
+  }, [applyPendingShuffle, shuffledAt]);
+
+  // Apply deferred shuffle once playback stops and all composer / reaction sheets close
+  useEffect(() => {
+    if (
+      !isFeedRotationPaused &&
+      pendingShuffleRef.current &&
+      Date.now() - shuffledAt >= SHUFFLE_INTERVAL_MS
+    ) {
+      applyPendingShuffle();
+    }
+  }, [applyPendingShuffle, isFeedRotationPaused, shuffledAt]);
 
   const handlePlayingChange = useCallback((postId: string, isPlaying: boolean) => {
-    setActivePlayingId((prev) => {
-      const next = isPlaying ? postId : prev === postId ? null : prev;
-      if (next === null && pendingShuffleRef.current) {
-        pendingShuffleRef.current = false;
-        setPosts((currentPosts) => {
-          if (currentPosts.length <= 2) return currentPosts;
-          const arranged = arrangePostsWithPinnedNewest(currentPosts, true);
-          setShuffledAt(arranged.shuffledAt);
-          return arranged.ordered;
-        });
-      }
-      return next;
-    });
+    setActivePlayingId((prev) => (isPlaying ? postId : prev === postId ? null : prev));
   }, []);
 
   const handleToggleSound = useCallback(() => {
@@ -1362,7 +1380,7 @@ export function VideoFeedView({
       setPhotoUrls([]);
       setUploadSummary(null);
       setComposerOpen(false);
-      setFeedback({ tone: 'neutral', message: 'Post published and pinned at the top!' });
+      setFeedback({ tone: 'neutral', message: 'Post published!' });
       await loadFeed();
       scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
@@ -1523,7 +1541,7 @@ export function VideoFeedView({
             ) : null}
           </div>
         ) : (
-          posts.map((post, idx) => {
+          posts.map((post) => {
             const realSummary = reactionsByPost.get(post.id) ?? EMPTY_REACTION_SUMMARY;
             const boost = boostsByPost.get(post.id) ?? {};
             const mergedCounts: Partial<Record<VideoReactionType, number>> = {
@@ -1547,7 +1565,7 @@ export function VideoFeedView({
               <ReelsSlide
                 key={post.id}
                 post={post}
-                isNewestPinned={idx === 0}
+                isNewestPinned={false}
                 isActive={activePostId === post.id}
                 canDelete={canPublish}
                 rewardPoints={settings.watch_reward_points}
