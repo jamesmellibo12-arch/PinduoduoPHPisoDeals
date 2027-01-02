@@ -27,6 +27,8 @@ import {
   type ProductWithDetails,
   type ReferralInvite,
   type ServiceResult,
+  type SharePointsRecipient,
+  type SharePointsResult,
   type ShippingAddress,
   type StoreMaintenanceSettings,
   type TicketLedgerRow,
@@ -2350,3 +2352,136 @@ export async function fetchApprovedProductReviews(
     };
   }
 }
+
+export async function listSharePointsRecipients(): Promise<ServiceResult<SharePointsRecipient[]>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: [], message: error };
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('list_share_points_recipients');
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: [],
+        message: formatDbError(rpcError, 'Could not load member recipients.'),
+      };
+    }
+
+    const rawRows = Array.isArray(data) ? data : [];
+    const recipients: SharePointsRecipient[] = rawRows
+      .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
+      .map((row) => {
+        const id =
+          (typeof row.id === 'string' && row.id) ||
+          (typeof row.user_id === 'string' && row.user_id) ||
+          '';
+        const first = typeof row.first_name === 'string' ? row.first_name.trim() : '';
+        const last = typeof row.last_name === 'string' ? row.last_name.trim() : '';
+        const combinedName = `${first} ${last}`.trim();
+        const fullName =
+          (typeof row.full_name === 'string' && row.full_name.trim()) ||
+          combinedName ||
+          (typeof row.display_name === 'string' && row.display_name.trim()) ||
+          (typeof row.phone_number === 'string' && row.phone_number.trim()) ||
+          'Member';
+        const phone =
+          (typeof row.phone_number === 'string' && row.phone_number.trim()) ||
+          (typeof row.phone === 'string' && row.phone.trim()) ||
+          '';
+        const avatarUrl =
+          typeof row.avatar_url === 'string' && row.avatar_url.trim()
+            ? sanitizeExternalUrl(row.avatar_url)
+            : null;
+        const avatarPreset =
+          typeof row.avatar_preset === 'string' && row.avatar_preset.trim()
+            ? row.avatar_preset.trim()
+            : null;
+        return {
+          id,
+          full_name: fullName,
+          phone_number: phone,
+          avatar_url: avatarUrl,
+          avatar_preset: avatarPreset,
+        };
+      })
+      .filter((r) => Boolean(r.id));
+
+    return { status: 'success', data: recipients };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: [],
+      message: err instanceof Error ? err.message : 'Could not load member recipients.',
+    };
+  }
+}
+
+export async function sharePointsToFriend(params: {
+  recipientId: string;
+  recipientName?: string;
+  amount: number;
+  message?: string;
+}): Promise<ServiceResult<SharePointsResult>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const cleanAmount = Math.floor(Number(params.amount));
+  const cleanMessage = params.message?.trim() || null;
+
+  if (!params.recipientId) {
+    return { status: 'error', data: null, message: 'Please choose a recipient first.' };
+  }
+  if (!Number.isFinite(cleanAmount) || cleanAmount < 1) {
+    return { status: 'error', data: null, message: 'Enter at least 1 point to share.' };
+  }
+
+  try {
+    const { data, error: rpcError } = await supabase.rpc('share_points_to_friend', {
+      p_recipient_id: params.recipientId,
+      p_amount: cleanAmount,
+      p_message: cleanMessage,
+    });
+
+    if (rpcError) {
+      return {
+        status: 'error',
+        data: null,
+        message: formatDbError(rpcError, 'Could not share points right now.'),
+      };
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    const rawBalance =
+      row?.sender_new_balance ??
+      row?.new_balance ??
+      row?.available_points ??
+      row?.remaining_points ??
+      null;
+    const numericBalance =
+      rawBalance !== null && rawBalance !== undefined && Number.isFinite(Number(rawBalance))
+        ? Math.max(0, Number(rawBalance))
+        : null;
+
+    return {
+      status: 'success',
+      data: {
+        sender_new_balance: numericBalance,
+        recipient_id:
+          (typeof row?.recipient_id === 'string' && row.recipient_id) || params.recipientId,
+        recipient_name:
+          (typeof row?.recipient_name === 'string' && row.recipient_name.trim()) ||
+          params.recipientName ||
+          'your friend',
+        amount: cleanAmount,
+        message: cleanMessage,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      data: null,
+      message: err instanceof Error ? err.message : 'Could not share points right now.',
+    };
+  }
+}
+

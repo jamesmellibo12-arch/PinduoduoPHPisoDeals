@@ -1,5 +1,7 @@
+import { useEffect, useMemo, type CSSProperties } from 'react';
 import { Gift, Sparkles, X } from 'lucide-react';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
+import { playGiftCodeCelebrationSound } from '../../lib/soundEffects';
 import { type NotificationItem } from '../../types/domain';
 
 interface ActivityAwardModalProps {
@@ -12,6 +14,8 @@ interface ExtractedAward {
   amount: number;
   currency: 'Points' | 'Tickets';
 }
+
+const CONFETTI_COLORS = ['#FFE28A', '#F5B301', '#FFFDF9', '#FF5A73', '#C21833', '#F7D260'];
 
 function extractAward(notification: NotificationItem): ExtractedAward | null {
   const combined = `${notification.title} ${notification.body}`;
@@ -43,6 +47,30 @@ export function ActivityAwardModal({
   busy = false,
   onAcknowledge,
 }: ActivityAwardModalProps) {
+  useEffect(() => {
+    if (!notification) return;
+    playGiftCodeCelebrationSound();
+  }, [notification?.id]);
+
+  const confettiPieces = useMemo(
+    () =>
+      Array.from({ length: 24 }, (_, idx) => {
+        const angle = (Math.PI * 2 * idx) / 24 + (idx % 2 === 0 ? 0.09 : -0.09);
+        const dist = 86 + (idx % 4) * 26;
+        return {
+          id: idx,
+          tx: `${Math.round(Math.cos(angle) * dist)}px`,
+          ty: `${Math.round(Math.sin(angle) * dist - 34)}px`,
+          rot: `${(idx % 2 === 0 ? 1 : -1) * (180 + (idx % 5) * 60)}deg`,
+          delay: `${(idx % 6) * 0.04}s`,
+          color: CONFETTI_COLORS[idx % CONFETTI_COLORS.length],
+          size: idx % 3 === 0 ? 'h-2.5 w-2.5' : 'h-2 w-3.5',
+          rounded: idx % 3 === 0,
+        };
+      }),
+    [],
+  );
+
   useBackNavigation(
     Boolean(notification) && !busy,
     () => {
@@ -59,25 +87,63 @@ export function ActivityAwardModal({
 
   return (
     <div
-      className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-5"
+      className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-[60] flex items-center justify-center bg-[#3A040C]/70 backdrop-blur-sm p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="activity-award-modal-title"
     >
-      <div className="animate-fade-up relative w-full overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_24px_64px_-18px_rgba(104,7,21,0.7)]">
+      <div className="checkin-modal-pop relative w-full overflow-hidden rounded-3xl border-2 border-[#F5B301] bg-[#FFFDF9] shadow-[0_24px_64px_-18px_rgba(104,7,21,0.7)]">
+        {/* Bursting Confetti Layer */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-20 z-20 h-0 w-0"
+        >
+          {confettiPieces.map((piece) => (
+            <span
+              key={piece.id}
+              className={`confetti-coin absolute -left-1 -top-1 block ${piece.size} ${
+                piece.rounded ? 'rounded-full' : 'rounded-xs'
+              }`}
+              style={
+                {
+                  backgroundColor: piece.color,
+                  animationDelay: piece.delay,
+                  '--tx': piece.tx,
+                  '--ty': piece.ty,
+                  '--rot': piece.rot,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+
         {/* Top-right X close button */}
         <button
           type="button"
           disabled={busy}
           onClick={() => void onAcknowledge(notification)}
           aria-label="Close reward pop-up"
-          className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/20 text-white hover:bg-black/35 transition-colors cursor-pointer disabled:opacity-60"
+          className="absolute right-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-[#FFE28A]/50 bg-black/20 text-white hover:bg-black/35 transition-colors cursor-pointer disabled:opacity-60"
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
 
         {/* Festive Crimson & Gold Header */}
         <div className="relative overflow-hidden bg-gradient-to-br from-[#680715] via-[#9E1025] to-[#C21833] px-6 pt-8 pb-6 text-center text-white">
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#F5B301] via-[#FFE28A] to-[#F5B301]"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-5 top-8 text-[18px] animate-bounce"
+          >
+            🎉
+          </span>
+          <Sparkles
+            aria-hidden="true"
+            className="pointer-events-none absolute right-6 bottom-6 h-4 w-4 text-[#FFE28A] animate-pulse"
+          />
           <div
             className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-40 w-40 rounded-full"
             style={{
@@ -97,12 +163,12 @@ export function ActivityAwardModal({
           </p>
 
           {award !== null ? (
-            <p className="relative z-10 mt-2.5 font-display text-[28px] font-bold leading-tight text-[#FFF9EE] tabular-nums drop-shadow-[0_2px_10px_rgba(212,175,55,0.35)]">
-              Congratulations! You earned +{award.amount.toLocaleString()} {award.currency}
+            <p className="relative z-10 mt-2.5 font-display text-[26px] font-bold leading-tight text-[#FFF9EE] tabular-nums drop-shadow-[0_2px_10px_rgba(212,175,55,0.35)]">
+              +{award.amount.toLocaleString()} {award.currency} 🎉
             </p>
           ) : (
-            <p className="relative z-10 mt-2.5 font-display text-[26px] font-bold leading-tight text-[#FFF9EE]">
-              Congratulations! Reward Awarded
+            <p className="relative z-10 mt-2.5 font-display text-[24px] font-bold leading-tight text-[#FFF9EE]">
+              Reward Received! 🎉
             </p>
           )}
         </div>

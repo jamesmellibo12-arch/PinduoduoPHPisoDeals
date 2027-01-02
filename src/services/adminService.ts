@@ -1342,29 +1342,48 @@ export async function adminUpdateOrderStatus(params: {
   const warnings: string[] = [];
 
   // Read existing shipping_snapshot & status_timeline so we merge seller_note safely
-  const { data: existingOrder, error: readError } = await supabase
+  let existingSnapshotRaw: unknown = null;
+  let existingStatusTimelineRaw: unknown = null;
+  const { data: initialRead, error: readError } = await supabase
     .from('orders')
     .select('shipping_snapshot, status_timeline')
     .eq('id', params.orderId)
     .maybeSingle();
 
   if (readError) {
-    return {
-      status: 'error',
-      data: null,
-      message: formatDbError(readError, 'Could not read order before updating.'),
-    };
+    const isMissingReadCol =
+      readError.code === '42703' ||
+      readError.code === 'PGRST204' ||
+      /column .* does not exist/i.test(readError.message ?? '');
+    if (isMissingReadCol) {
+      const retryRead = await supabase
+        .from('orders')
+        .select('shipping_snapshot')
+        .eq('id', params.orderId)
+        .maybeSingle();
+      if (retryRead.error) {
+        console.warn('Could not read shipping_snapshot before order update:', retryRead.error);
+      } else if (retryRead.data && typeof retryRead.data === 'object') {
+        existingSnapshotRaw = (retryRead.data as Record<string, unknown>).shipping_snapshot;
+      }
+    } else {
+      console.warn('Could not read order before updating (proceeding with update):', readError);
+    }
+  } else if (initialRead && typeof initialRead === 'object') {
+    const rec = initialRead as Record<string, unknown>;
+    existingSnapshotRaw = rec.shipping_snapshot;
+    existingStatusTimelineRaw = rec.status_timeline;
   }
 
   const existingSnapshot =
-    existingOrder?.shipping_snapshot &&
-    typeof existingOrder.shipping_snapshot === 'object' &&
-    !Array.isArray(existingOrder.shipping_snapshot)
-      ? (existingOrder.shipping_snapshot as Record<string, unknown>)
+    existingSnapshotRaw &&
+    typeof existingSnapshotRaw === 'object' &&
+    !Array.isArray(existingSnapshotRaw)
+      ? (existingSnapshotRaw as Record<string, unknown>)
       : null;
 
-  const existingStatusTimeline = Array.isArray(existingOrder?.status_timeline)
-    ? (existingOrder.status_timeline as Array<Record<string, unknown>>)
+  const existingStatusTimeline = Array.isArray(existingStatusTimelineRaw)
+    ? (existingStatusTimelineRaw as Array<Record<string, unknown>>)
     : [];
 
   const nextStatusTimeline = [
@@ -1495,10 +1514,61 @@ export async function adminUpdateOrderStatus(params: {
         }));
     }
     if (Object.keys(metaPayload).length > 0) {
-      const { error: metaErr } = await supabase
+      const optionalMetaCols = [
+        'estimated_delivery',
+        'tracking_timeline',
+        'admin_note',
+        'status_timeline',
+      ] as const;
+      let metaToWrite: Record<string, unknown> = { ...metaPayload };
+      let { error: metaErr } = await supabase
         .from('orders')
-        .update(metaPayload)
+        .update(metaToWrite)
         .eq('id', params.orderId);
+
+      for (let attempt = 0; attempt < optionalMetaCols.length && metaErr; attempt += 1) {
+        const missing =
+          metaErr.code === 'PGRST204' ||
+          metaErr.code === '42703' ||
+          isMissingOrderEstimateColumnError(metaErr) ||
+          isMissingOrderTrackingTimelineColumnError(metaErr) ||
+          /column .* does not exist/i.test(metaErr.message ?? '');
+        if (!missing) break;
+
+        const msg = metaErr.message ?? '';
+        let dropped = false;
+        if ('estimated_delivery' in metaToWrite && isMissingOrderEstimateColumnError(metaErr)) {
+          delete metaToWrite.estimated_delivery;
+          dropped = true;
+        }
+        if ('tracking_timeline' in metaToWrite && isMissingOrderTrackingTimelineColumnError(metaErr)) {
+          delete metaToWrite.tracking_timeline;
+          dropped = true;
+        }
+        if ('admin_note' in metaToWrite && /\badmin_note\b/i.test(msg)) {
+          delete metaToWrite.admin_note;
+          dropped = true;
+        }
+        if ('status_timeline' in metaToWrite && /\bstatus_timeline\b/i.test(msg)) {
+          delete metaToWrite.status_timeline;
+          dropped = true;
+        }
+        if (!dropped) {
+          const nextCol = optionalMetaCols.find((col) => col in metaToWrite);
+          if (!nextCol) break;
+          delete metaToWrite[nextCol];
+        }
+        if (Object.keys(metaToWrite).length === 0) {
+          metaErr = null;
+          break;
+        }
+        const retryMeta = await supabase
+          .from('orders')
+          .update(metaToWrite)
+          .eq('id', params.orderId);
+        metaErr = retryMeta.error;
+      }
+
       if (metaErr) {
         console.warn('Optional order metadata sync warning:', metaErr);
       }
@@ -1525,15 +1595,12 @@ export async function adminUpdateOrderStatus(params: {
     };
   }
 
-  if (!isMissingForceRpc(forceError)) {
-    return {
-      status: 'error',
-      data: null,
-      message: formatDbError(forceError, 'Order update failed via seller_force_update_order.'),
-    };
-  }
+  const rpcFailureNote = !isMissingForceRpc(forceError)
+    ? formatDbError(forceError, 'seller_force_update_order failed.')
+    : null;
 
-  // Fallback when seller_force_update_order is not deployed (PGRST202 / 42883):
+  // Fallback when seller_force_update_order is not deployed (PGRST202 / 42883) or errors:
+  // attempt direct .update(...).eq('id', orderId).select('id, order_number, status') before failing.
   // If cancelling an order, save optional seller note/courier first and invoke the
   // refund-safe RPC so Points/Tickets refunds are guaranteed server-side.
   if (params.status === 'Cancelled') {
@@ -1672,10 +1739,11 @@ export async function adminUpdateOrderStatus(params: {
   }
 
   if (directError) {
+    const directMsg = formatDbError(directError, 'Order update failed.');
     return {
       status: 'error',
       data: null,
-      message: formatDbError(directError, 'Order update failed.'),
+      message: rpcFailureNote ? `${rpcFailureNote} Fallback error: ${directMsg}` : directMsg,
     };
   }
 

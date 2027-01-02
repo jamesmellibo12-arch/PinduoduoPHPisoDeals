@@ -206,6 +206,7 @@ export function AdminOrdersView({
   const [feedback, setFeedback] = useState<{ tone: 'neutral' | 'warning'; message: string } | null>(
     null,
   );
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [orderToast, setOrderToast] = useState<string | null>(null);
 
   const showOrderToast = (msg = 'Order updated!') => {
@@ -313,6 +314,7 @@ export function AdminOrdersView({
   );
 
   const openEditor = (order: OrderWithItems) => {
+    setEditorError(null);
     setEditingOrder(order);
     setNextStatus(order.status === 'Cancelled' ? 'Cancelled' : order.status);
     setCourier(order.courier?.trim() || DEFAULT_COURIER);
@@ -388,6 +390,7 @@ export function AdminOrdersView({
     }
 
     setBusy(true);
+    setEditorError(null);
     try {
       const res = await adminUpdateOrderStatus({
         orderId: editingOrder.id,
@@ -400,22 +403,27 @@ export function AdminOrdersView({
       });
 
       if (res.status !== 'success') {
-        setFeedback({ tone: 'warning', message: res.message ?? 'Order update failed.' });
+        const msg = res.message ?? 'Order update failed. Please try again.';
+        setEditorError(msg);
+        setFeedback({ tone: 'warning', message: msg });
         return;
       }
 
+      setEditorError(null);
       setFeedback({
         tone: res.data?.warning ? 'warning' : 'neutral',
         message:
           res.data?.warning ?? `Order ${editingOrder.order_number} updated to ${nextStatus}.`,
       });
+      await onChanged();
       showOrderToast('Order updated!');
       setEditingOrder(null);
-      await onChanged();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Order update failed. Please try again.';
+      setEditorError(msg);
       setFeedback({
         tone: 'warning',
-        message: err instanceof Error ? err.message : 'Order update failed.',
+        message: msg,
       });
     } finally {
       setBusy(false);
@@ -1100,6 +1108,14 @@ export function AdminOrdersView({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-5 pb-28 space-y-4">
+            {editorError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#F2CFD4] bg-[#FDF2F3] px-3.5 py-2.5 text-[12px] font-semibold text-[#8E0E22] break-words"
+              >
+                {editorError}
+              </div>
+            ) : null}
             <div>
               <label
                 htmlFor="admin-order-status"
@@ -1331,11 +1347,24 @@ export function AdminOrdersView({
               )}
             </section>
 
+            {editorError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#F2CFD4] bg-[#FDF2F3] px-3.5 py-2.5 text-[12px] font-semibold text-[#8E0E22] break-words"
+              >
+                {editorError}
+              </div>
+            ) : null}
+
             <div className="flex gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setEditingOrder(null)}
-                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold cursor-pointer"
+                disabled={busy}
+                onClick={() => {
+                  setEditorError(null);
+                  setEditingOrder(null);
+                }}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#DDD6D2] bg-white text-[13px] font-semibold disabled:opacity-60 cursor-pointer"
               >
                 Cancel
               </button>

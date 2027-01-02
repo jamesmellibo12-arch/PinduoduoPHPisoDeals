@@ -387,7 +387,11 @@ export function OrdersView({
         triggerRefresh();
       }
     };
+    const handleFocus = () => {
+      triggerRefresh();
+    };
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
 
     // Poll every 6 seconds while mounted so Admin updates appear promptly even if Realtime drops
     const pollTimer = window.setInterval(() => {
@@ -403,6 +407,7 @@ export function OrdersView({
       }
       window.clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
       if (supabase && channel) {
         void supabase.removeChannel(channel);
       }

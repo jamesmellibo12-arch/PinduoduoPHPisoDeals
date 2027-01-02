@@ -49,6 +49,7 @@ import { PilikartLocationModal } from '../components/member/PilikartLocationModa
 import { PilikartStoreView } from '../components/member/PilikartStoreView';
 import { PointsAndRanksView } from '../components/member/PointsAndRanksView';
 import { RewardsShopView } from '../components/member/RewardsShopView';
+import { SharePointsCard } from '../components/member/SharePointsCard';
 import { StorePausedScreen } from '../components/member/StorePausedScreen';
 import { VideoFeedView } from '../components/member/VideoFeedView';
 import {
@@ -507,7 +508,6 @@ export function MemberDashboard({
     }
     shownAwardIdsRef.current.add(nextUnreadAward.id);
     setActiveAwardModal(nextUnreadAward);
-    playCheckInSound();
     return true;
   }, []);
 
@@ -1129,7 +1129,6 @@ export function MemberDashboard({
       if (nextQueued) {
         shownAwardIdsRef.current.add(nextQueued.id);
         setActiveAwardModal(nextQueued);
-        playCheckInSound();
       }
     } finally {
       setAcknowledgingAward(false);
@@ -1775,6 +1774,24 @@ export function MemberDashboard({
                   </p>
                 </button>
               </section>
+
+              {/* Share Points to Friend Card at bottom of Home tab */}
+              <SharePointsCard
+                currentUserId={profile.id}
+                availablePoints={profile.available_points}
+                onSent={async (shareRes) => {
+                  const nextBalance =
+                    shareRes.sender_new_balance !== null &&
+                    Number.isFinite(shareRes.sender_new_balance)
+                      ? Math.max(0, shareRes.sender_new_balance)
+                      : Math.max(0, profile.available_points - shareRes.amount);
+                  onProfileChange({
+                    ...profile,
+                    available_points: nextBalance,
+                  });
+                  await Promise.all([refreshLeaderboardOnly(), loadMemberData()]);
+                }}
+              />
             </div>
           ) : null}
 
@@ -2029,6 +2046,10 @@ export function MemberDashboard({
       <DeliveryAlertModal
         notification={activeDeliveryAlert}
         busy={acknowledgingDelivery}
+        orders={orders}
+        pilikartOrders={pilikartOrders}
+        products={products}
+        pilikartProducts={pilikartProducts}
         onAcknowledge={handleAcknowledgeDeliveryAlert}
       />
 

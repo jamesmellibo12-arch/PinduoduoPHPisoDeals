@@ -771,3 +771,20 @@ export interface PilikartOrder {
   created_at: string;
   updated_at?: string;
 }
+
+export interface SharePointsRecipient {
+  id: string;
+  full_name: string;
+  phone_number: string;
+  avatar_url?: string | null;
+  avatar_preset?: string | null;
+}
+
+export interface SharePointsResult {
+  sender_new_balance: number | null;
+  recipient_id: string;
+  recipient_name: string;
+  amount: number;
+  message: string | null;
+}
+

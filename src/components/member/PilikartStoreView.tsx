@@ -326,6 +326,20 @@ export function PilikartStoreView({
       });
       return changed ? next : prev;
     });
+    setSelectedProduct((prev) => {
+      if (!prev) return prev;
+      const live = productMap.get(prev.id);
+      if (!live) return prev;
+      if (
+        live.stock !== prev.stock ||
+        live.price_php !== prev.price_php ||
+        live.name !== prev.name ||
+        live.sold_count !== prev.sold_count
+      ) {
+        return live;
+      }
+      return prev;
+    });
   }, [products]);
 
   useEffect(() => {
@@ -624,11 +638,12 @@ export function PilikartStoreView({
   }, [orderedProducts, searchQuery]);
 
   const openProduct = (product: PilikartProduct) => {
+    const live = liveProductMap.get(product.id) ?? product;
     savedGridScrollYRef.current = gridMainRef.current?.scrollTop ?? 0;
-    setSelectedProduct(product);
+    setSelectedProduct(live);
     setActivePhotoIdx(0);
-    setSelectedColor(product.colors[0] ?? null);
-    setSelectedSize(product.sizes[0] ?? null);
+    setSelectedColor(live.colors[0] ?? null);
+    setSelectedSize(live.sizes[0] ?? null);
     setQuantity(1);
     setOptionSheetOpen(false);
     setBarangay(location);
@@ -812,7 +827,11 @@ export function PilikartStoreView({
       setGcashProofSummary(null);
       setLandmark('');
       setStep('receipt');
-      await onOrderPlaced?.();
+      // Immediately re-fetch pilikart_products so live stock drops right away in UI state
+      await Promise.allSettled([
+        Promise.resolve(onRefreshProducts?.()),
+        Promise.resolve(onOrderPlaced?.()),
+      ]);
     } catch (err) {
       setCheckoutError(err instanceof Error ? err.message : 'Could not place order.');
     } finally {

@@ -20,7 +20,13 @@ import {
   subscribeSoundPreference,
   unlockAndTriggerDeliveryAlarm,
 } from '../../lib/soundEffects';
-import { type NotificationItem } from '../../types/domain';
+import {
+  type NotificationItem,
+  type OrderWithItems,
+  type PilikartOrder,
+  type PilikartProduct,
+  type ProductWithDetails,
+} from '../../types/domain';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 
 export interface DeliveryAlertPayload {
@@ -39,7 +45,76 @@ export interface DeliveryAlertPayload {
 interface DeliveryAlertModalProps {
   notification: NotificationItem | null;
   busy?: boolean;
+  orders?: OrderWithItems[];
+  pilikartOrders?: PilikartOrder[];
+  products?: ProductWithDetails[];
+  pilikartProducts?: PilikartProduct[];
   onAcknowledge: (notification: NotificationItem) => void | Promise<void>;
+}
+
+function resolveCachedOrderPhoto(params: {
+  payload: DeliveryAlertPayload;
+  orders?: OrderWithItems[];
+  pilikartOrders?: PilikartOrder[];
+  products?: ProductWithDetails[];
+  pilikartProducts?: PilikartProduct[];
+}): string | null {
+  const { payload, orders = [], pilikartOrders = [], products = [], pilikartProducts = [] } = params;
+  const targetId = payload.order_id?.trim() || '';
+  const targetTitle = payload.product_title.trim().toLowerCase();
+
+  if (targetId) {
+    const pkOrder = pilikartOrders.find((o) => o.id === targetId);
+    if (pkOrder) {
+      const direct = sanitizeExternalUrl(pkOrder.product_image ?? null);
+      if (direct) return direct;
+      const cartImg = sanitizeExternalUrl(pkOrder.cart_items?.[0]?.image_url ?? null);
+      if (cartImg) return cartImg;
+      if (pkOrder.product_id) {
+        const pkProd = pilikartProducts.find((p) => p.id === pkOrder.product_id);
+        const prodImg = sanitizeExternalUrl(pkProd?.photo_urls?.[0] ?? null);
+        if (prodImg) return prodImg;
+      }
+    }
+
+    const mktOrder = orders.find((o) => o.id === targetId);
+    if (mktOrder) {
+      const firstItem = mktOrder.order_items?.[0];
+      const snap = sanitizeExternalUrl(firstItem?.image_url_snapshot ?? null);
+      if (snap) return snap;
+      if (firstItem?.product_id) {
+        const prod = products.find((p) => p.id === firstItem.product_id);
+        const primaryImg = [...(prod?.product_images ?? [])].sort(
+          (a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary)) || (a.sort_order ?? 0) - (b.sort_order ?? 0),
+        )[0]?.image_url;
+        const prodImg = sanitizeExternalUrl(primaryImg ?? null);
+        if (prodImg) return prodImg;
+      }
+    }
+  }
+
+  if (targetTitle) {
+    const matchedPk = pilikartProducts.find(
+      (p) => p.name.trim().toLowerCase() === targetTitle,
+    );
+    if (matchedPk) {
+      const img = sanitizeExternalUrl(matchedPk.photo_urls?.[0] ?? null);
+      if (img) return img;
+    }
+
+    const matchedProd = products.find(
+      (p) => p.name.trim().toLowerCase() === targetTitle,
+    );
+    if (matchedProd) {
+      const primaryImg = [...(matchedProd.product_images ?? [])].sort(
+        (a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary)) || (a.sort_order ?? 0) - (b.sort_order ?? 0),
+      )[0]?.image_url;
+      const img = sanitizeExternalUrl(primaryImg ?? null);
+      if (img) return img;
+    }
+  }
+
+  return null;
 }
 
 function isAlarmStatus(status: string): boolean {
@@ -182,17 +257,38 @@ export function formatDeliveryAlertSummary(notification: NotificationItem): stri
 export function DeliveryAlertModal({
   notification,
   busy = false,
+  orders,
+  pilikartOrders,
+  products,
+  pilikartProducts,
   onAcknowledge,
 }: DeliveryAlertModalProps) {
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => getSoundEnabled());
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedSrcs, setFailedSrcs] = useState<string[]>([]);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const closingRef = useRef(false);
 
   const payload = notification
     ? parseDeliveryAlertBody(notification.body, notification.title)
     : null;
+  const cachedFallbackPhoto = useMemo(() => {
+    if (!payload) return null;
+    return resolveCachedOrderPhoto({
+      payload,
+      orders,
+      pilikartOrders,
+      products,
+      pilikartProducts,
+    });
+  }, [payload, orders, pilikartOrders, products, pilikartProducts]);
+
+  const activePhotoUrl = useMemo(() => {
+    const candidates = [payload?.product_photo ?? null, cachedFallbackPhoto].filter(
+      (url): url is string => Boolean(url),
+    );
+    return candidates.find((url) => !failedSrcs.includes(url)) ?? null;
+  }, [payload?.product_photo, cachedFallbackPhoto, failedSrcs]);
   const statusLower = (payload?.status ?? '').toLowerCase();
   const isDelivered = statusLower === 'delivered';
   const isOutForDelivery = statusLower === 'out for delivery';
@@ -222,8 +318,8 @@ export function DeliveryAlertModal({
 
   useEffect(() => {
     closingRef.current = false;
-    setImageLoaded(false);
-    setImageFailed(false);
+    setFailedSrcs([]);
+    setLoadedSrc(null);
   }, [notification?.id]);
 
   // Manage Web Audio chime: repeating alarm every 2.6s when is_alarm=true (or Out for Delivery/Delivered),
@@ -306,7 +402,7 @@ export function DeliveryAlertModal({
 
   if (!notification || !payload) return null;
 
-  const showImage = Boolean(payload.product_photo && !imageFailed);
+  const showImage = Boolean(activePhotoUrl);
 
   const kicker = isDelivered
     ? 'Parcel Delivered'
@@ -460,33 +556,32 @@ export function DeliveryAlertModal({
           {/* Product Thumbnail + Title + Courier Pill */}
           <div className="flex items-center gap-3.5 rounded-2xl border border-[#EFE2CA] bg-[#FFFBF4] p-3">
             <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#E9D3A1] bg-[#F6EFE4]">
-              {showImage ? (
-                <>
-                  {!imageLoaded ? (
-                    <div
-                      aria-hidden="true"
-                      className="skeleton-ivory absolute inset-0 rounded-2xl"
-                    />
-                  ) : null}
-                  <img
-                    src={payload.product_photo ?? ''}
-                    alt={payload.product_title}
-                    referrerPolicy="no-referrer"
-                    onLoad={() => setImageLoaded(true)}
-                    onError={() => {
-                      setImageFailed(true);
-                      setImageLoaded(true);
-                    }}
-                    className={`h-full w-full bg-[#F6EFE4] object-contain transition-opacity duration-200 ${
-                      imageLoaded ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                </>
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-[#F6EFE4] text-[#B89D72]">
-                  <Package className="h-8 w-8" aria-hidden="true" />
-                </div>
-              )}
+              <div
+                aria-hidden={showImage}
+                className="flex h-full w-full items-center justify-center bg-[#F6EFE4] text-[#B89D72]"
+              >
+                <Package className="h-8 w-8" aria-hidden="true" />
+              </div>
+              {showImage && activePhotoUrl ? (
+                <img
+                  key={activePhotoUrl}
+                  src={activePhotoUrl}
+                  alt={payload.product_title}
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setLoadedSrc(activePhotoUrl)}
+                  onError={() => {
+                    setFailedSrcs((prev) =>
+                      prev.includes(activePhotoUrl) ? prev : [...prev, activePhotoUrl],
+                    );
+                  }}
+                  className={`absolute inset-0 z-10 h-full w-full object-contain ${
+                    loadedSrc === activePhotoUrl ? 'bg-[#F6EFE4] opacity-100' : 'bg-transparent'
+                  }`}
+                />
+              ) : null}
             </div>
 
             <div className="min-w-0 flex-1 space-y-1.5">
