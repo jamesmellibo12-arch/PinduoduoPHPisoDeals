@@ -45,6 +45,7 @@ import { EmptyState } from '../EmptyState';
 import { FadeProductImage } from '../FadeProductImage';
 import { PilikartExpressBadge } from '../PilikartExpressBadge';
 import { StatusNotice } from '../StatusNotice';
+import { OrderPlacedCelebrationModal } from './OrderPlacedCelebrationModal';
 import { PilikartPromoShowcase } from './RewardsPromoShowcase';
 
 interface PilikartStoreViewProps {
@@ -212,6 +213,7 @@ export function PilikartStoreView({
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<PilikartOrder | null>(null);
+  const [celebrationOpen, setCelebrationOpen] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [receiptPreviewOpen, setReceiptPreviewOpen] = useState(false);
   const [receiptZoomed, setReceiptZoomed] = useState(false);
@@ -787,6 +789,7 @@ export function PilikartStoreView({
         setCart((prev) => prev.filter((item) => !orderedKeys.has(item.key)));
       }
       setCompletedOrder(res.data);
+      setCelebrationOpen(true);
       setReceiptPreviewOpen(false);
       setReceiptZoomed(false);
       setGcashProofUrl(null);
@@ -991,6 +994,22 @@ export function PilikartStoreView({
             </button>
           </div>
         </div>
+
+        <OrderPlacedCelebrationModal
+          open={celebrationOpen}
+          data={{
+            productImage: completedOrder.product_image,
+            productName: completedOrder.product_name,
+            orderNumber: completedOrder.order_number || completedOrder.id.slice(0, 8).toUpperCase(),
+            paymentSummary: `${formatPeso(completedOrder.total_php)} • ${completedOrder.payment_method} (Free Delivery)`,
+            storeBadge: 'Pilikart Store',
+          }}
+          onViewOrders={() => {
+            setCelebrationOpen(false);
+            void onViewOrders?.();
+          }}
+          onClose={() => setCelebrationOpen(false)}
+        />
       </div>
     );
   }
@@ -1718,6 +1737,12 @@ export function PilikartStoreView({
               </div>
             )}
 
+            {selectedProduct.badge_label?.trim() ? (
+              <span className="absolute left-3 top-3 z-20 rounded-full border border-[#F5D487]/60 bg-gradient-to-r from-[#B8142C] to-[#8F0E21] px-3 py-1 text-[11px] font-bold text-[#FFF7E6] shadow-md">
+                {selectedProduct.badge_label.trim()}
+              </span>
+            ) : null}
+
             {photos.length > 0 ? (
               <span className="absolute bottom-3 right-3 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
                 {activePhotoIdx + 1}/{photos.length}
@@ -1777,9 +1802,17 @@ export function PilikartStoreView({
               <p className="text-[10px] font-semibold uppercase tracking-widest text-[#FFE59B]">
                 Pilikart Store Price
               </p>
-              <p className="font-display text-[26px] font-extrabold leading-none tabular-nums">
-                {formatPeso(selectedProduct.price_php)}
-              </p>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <p className="font-display text-[26px] font-extrabold leading-none tabular-nums">
+                  {formatPeso(selectedProduct.price_php)}
+                </p>
+                {selectedProduct.original_price_php != null &&
+                selectedProduct.original_price_php > selectedProduct.price_php ? (
+                  <p className="text-[14px] font-semibold text-white/75 line-through tabular-nums">
+                    {formatPeso(selectedProduct.original_price_php)}
+                  </p>
+                ) : null}
+              </div>
             </div>
             <div className="text-right text-[11px] font-semibold space-y-1">
               <p className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-0.5 text-[#FFE59B] tabular-nums">
@@ -2038,9 +2071,17 @@ export function PilikartStoreView({
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="font-display text-[22px] font-extrabold leading-none text-[#B8142C] tabular-nums">
-                    {formatPeso(selectedProduct.price_php)}
-                  </p>
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <p className="font-display text-[22px] font-extrabold leading-none text-[#B8142C] tabular-nums">
+                      {formatPeso(selectedProduct.price_php)}
+                    </p>
+                    {selectedProduct.original_price_php != null &&
+                    selectedProduct.original_price_php > selectedProduct.price_php ? (
+                      <p className="text-[13px] font-semibold text-slate-400 line-through tabular-nums">
+                        {formatPeso(selectedProduct.original_price_php)}
+                      </p>
+                    ) : null}
+                  </div>
                   <p className="mt-1.5 text-[13px] font-semibold text-[#1A1615] line-clamp-2 leading-snug">
                     {selectedProduct.name}
                   </p>
@@ -2422,6 +2463,11 @@ export function PilikartStoreView({
                       }`}
                       fallback={<ShoppingBag className="h-8 w-8" aria-hidden="true" />}
                     />
+                    {product.badge_label?.trim() ? (
+                      <span className="absolute left-2 top-2 z-10 rounded-full border border-[#F5D487]/60 bg-gradient-to-r from-[#B8142C] to-[#8F0E21] px-2 py-0.5 text-[10px] font-bold text-[#FFF7E6] shadow-sm">
+                        {product.badge_label.trim()}
+                      </span>
+                    ) : null}
                     {soldOut ? (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/45">
                         <span className="rounded-full bg-[#1A1615]/90 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
@@ -2448,10 +2494,18 @@ export function PilikartStoreView({
                     <PilikartExpressBadge compact />
 
                     <div className="mt-auto flex items-end justify-between gap-1 pt-1">
-                      <span className="font-display text-[16px] font-extrabold text-[#B8142C] tabular-nums">
-                        {formatPeso(product.price_php)}
-                      </span>
-                      <span className="text-[10px] font-semibold text-[#7A6F6B] tabular-nums">
+                      <div className="flex flex-wrap items-baseline gap-1 min-w-0">
+                        <span className="font-display text-[16px] font-extrabold text-[#B8142C] tabular-nums">
+                          {formatPeso(product.price_php)}
+                        </span>
+                        {product.original_price_php != null &&
+                        product.original_price_php > product.price_php ? (
+                          <span className="text-[11px] font-semibold text-slate-400 line-through tabular-nums">
+                            {formatPeso(product.original_price_php)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 text-[10px] font-semibold text-[#7A6F6B] tabular-nums">
                         {soldOut ? '0 left' : `${product.stock} left`}
                       </span>
                     </div>

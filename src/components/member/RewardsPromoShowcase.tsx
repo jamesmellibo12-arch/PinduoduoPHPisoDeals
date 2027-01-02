@@ -124,14 +124,24 @@ export function RewardsPromoShowcase({ previewData }: RewardsPromoShowcaseProps)
       return;
     }
     let mounted = true;
-    void fetchRewardsPromoShowcase().then((res) => {
-      if (!mounted) return;
-      if (res.status === 'success' && res.data) {
-        setShowcase(res.data);
-      }
-    });
+    const loadShowcase = () => {
+      void fetchRewardsPromoShowcase().then((res) => {
+        if (!mounted) return;
+        if (res.status === 'success' && res.data) {
+          setShowcase(res.data);
+        }
+      });
+    };
+    loadShowcase();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') loadShowcase();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', loadShowcase);
     return () => {
       mounted = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', loadShowcase);
     };
   }, [isControlled, previewData]);
 
@@ -164,14 +174,24 @@ export function PilikartPromoShowcase({
       return;
     }
     let mounted = true;
-    void fetchPilikartPromoShowcase().then((res) => {
-      if (!mounted) return;
-      if (res.status === 'success' && res.data) {
-        setShowcase(res.data);
-      }
-    });
+    const loadShowcase = () => {
+      void fetchPilikartPromoShowcase().then((res) => {
+        if (!mounted) return;
+        if (res.status === 'success' && res.data) {
+          setShowcase(res.data);
+        }
+      });
+    };
+    loadShowcase();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') loadShowcase();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', loadShowcase);
     return () => {
       mounted = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', loadShowcase);
     };
   }, [isControlled, previewData]);
 

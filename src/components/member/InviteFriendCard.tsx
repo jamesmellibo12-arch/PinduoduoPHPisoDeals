@@ -9,7 +9,6 @@ interface InviteFriendCardProps {
 
 export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProps) {
   const [copied, setCopied] = useState(false);
-  const [selectedCaptionId, setSelectedCaptionId] = useState<1 | 2 | 3>(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const code = referralCode?.trim() || '';
@@ -17,29 +16,6 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
     code && typeof window !== 'undefined'
       ? `${window.location.origin}/?ref=${encodeURIComponent(code)}`
       : '';
-
-  const captions: Array<{ id: 1 | 2 | 3; label: string; tone: string; text: string }> = [
-    {
-      id: 1,
-      label: 'Caption 1',
-      tone: 'Warm & Friendly',
-      text: `Hi friends! God bless! Apil na mo sa PINDUODUO PH — naay Free Rewards gamit Points, ₱45 Promo items (Free Delivery), ug barato nga finds sa Pilikart Store! Register gamit akong link & code (${code}): ${inviteLink}`,
-    },
-    {
-      id: 2,
-      label: 'Caption 2',
-      tone: 'Short & Sulit',
-      text: `Sulit finds alert! Free items sa Rewards tab ug ₱45 only sa Promo tab (1 Ticket + Free Delivery). Join na gamit akong invite code ${code}: ${inviteLink}`,
-    },
-    {
-      id: 3,
-      label: 'Caption 3',
-      tone: 'Local Community',
-      text: `Mga silingan sa Piligayon, Balubal, ug Kibaga! Naa na tay PINDUODUO PH ug Pilikart Store (Today–Tomorrow delivery, COD or GCash). Register diri gamit akong code ${code}: ${inviteLink}`,
-    },
-  ];
-
-  const activeCaption = captions.find((c) => c.id === selectedCaptionId) ?? captions[0];
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -98,10 +74,10 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
 
   const handleShareMessenger = async () => {
     if (!inviteLink) return;
-    const fullCaption = activeCaption.text;
+    const shareText = `Join PINDUODUO PH using my referral code (${code}): ${inviteLink}`;
 
-    await copyTextToClipboard(fullCaption);
-    showToast('Caption copied! Paste it in Messenger.');
+    await copyTextToClipboard(inviteLink);
+    showToast('Invite link copied! Paste it in Messenger.');
 
     const isMobile =
       typeof navigator !== 'undefined' &&
@@ -111,7 +87,7 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
       try {
         await navigator.share({
           title: 'Join PINDUODUO PH',
-          text: fullCaption,
+          text: shareText,
           url: inviteLink,
         });
         return;
@@ -178,44 +154,6 @@ export function InviteFriendCard({ referralCode, invites }: InviteFriendCardProp
               </span>
             </div>
             <p className="truncate font-mono text-[11px] text-[#5E5552]">{inviteLink}</p>
-          </div>
-
-          {/* 3 Switchable Ready-to-Post Captions */}
-          <div className="space-y-2 rounded-xl border border-[#E8D5A8] bg-white/90 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A6520]">
-                Ready-to-Post Caption
-              </span>
-              <span className="text-[10px] font-semibold text-[#6A5328]">
-                {activeCaption.tone}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Select invite caption">
-              {captions.map((cap) => {
-                const isSelected = cap.id === selectedCaptionId;
-                return (
-                  <button
-                    key={cap.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedCaptionId(cap.id)}
-                    className={`press-tactile min-h-[32px] rounded-full border px-2 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      isSelected
-                        ? 'border-[#B8142C] bg-[#B8142C] text-white shadow-xs'
-                        : 'border-[#E6D2A4] bg-[#FFFBF2] text-[#7A5416] hover:bg-[#FFF2D9]'
-                    }`}
-                  >
-                    {cap.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <p className="rounded-lg border border-[#F0E4C8] bg-[#FFFDF8] px-2.5 py-2 text-[11px] leading-relaxed text-[#3B3330] break-words">
-              {activeCaption.text}
-            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">

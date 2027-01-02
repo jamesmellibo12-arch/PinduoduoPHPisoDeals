@@ -876,10 +876,23 @@ export async function markNotificationRead(notificationId: string): Promise<Serv
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { error: dbError } = await supabase
+  let { error: dbError } = await supabase
     .from('notifications')
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq('id', notificationId);
+
+  if (
+    dbError &&
+    (dbError.code === '42703' ||
+      dbError.code === 'PGRST204' ||
+      /read_at/i.test(dbError.message ?? ''))
+  ) {
+    const retry = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId);
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return { status: 'error', data: null, message: formatDbError(dbError, 'Could not update notification.') };
@@ -891,11 +904,25 @@ export async function markAllNotificationsRead(userId: string): Promise<ServiceR
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: null, message: error };
 
-  const { error: dbError } = await supabase
+  let { error: dbError } = await supabase
     .from('notifications')
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq('user_id', userId)
     .eq('is_read', false);
+
+  if (
+    dbError &&
+    (dbError.code === '42703' ||
+      dbError.code === 'PGRST204' ||
+      /read_at/i.test(dbError.message ?? ''))
+  ) {
+    const retry = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', userId)
+      .eq('is_read', false);
+    dbError = retry.error;
+  }
 
   if (dbError) {
     return { status: 'error', data: null, message: formatDbError(dbError, 'Could not mark notifications read.') };

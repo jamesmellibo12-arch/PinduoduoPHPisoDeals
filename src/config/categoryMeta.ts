@@ -22,6 +22,19 @@ export const PISO_DEAL_ESTIMATED_DELIVERY = PROMO_ESTIMATED_DELIVERY;
 export const REWARD_ORIGIN = 'Ships from China / Korea';
 export const REWARD_ESTIMATED_DELIVERY = 'Estimated 30 days';
 
+export const PROMO_PAYMENT_SUMMARY_LABEL =
+  'Cash on Delivery: ₱45.00 (1 Ticket to unlock • Free Delivery via J&T / Flash Express, assigned by Seller)';
+export const REWARD_PAYMENT_SUMMARY_LABEL =
+  '₱0.00 Rider Delivery Payment (100 pts • Free Delivery)';
+
+export function formatRewardsPaymentLabel(points?: number | null): string {
+  const safePoints =
+    typeof points === 'number' && Number.isFinite(points) && points > 0
+      ? Math.round(points)
+      : 100;
+  return `₱0.00 Rider Delivery Payment (${safePoints.toLocaleString()} pts • Free Delivery)`;
+}
+
 export function getCategoryFulfillmentMeta(
   category: ProductCategory | string | null | undefined,
 ): CategoryFulfillmentMeta {

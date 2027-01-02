@@ -21,6 +21,10 @@ import {
   uploadPilikartPhoto,
 } from '../../services/pilikartService';
 import {
+  adminDeleteCancelledOrder,
+} from '../../services/adminService';
+import {
+  PILIKART_BADGE_TAGS,
   PILIKART_ORDER_STATUSES,
   type PilikartOrder,
   type PilikartOrderStatus,
@@ -60,6 +64,8 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [pricePhp, setPricePhp] = useState('199');
+  const [originalPricePhp, setOriginalPricePhp] = useState('');
+  const [badgeLabel, setBadgeLabel] = useState('');
   const [stock, setStock] = useState('10');
   const [rating, setRating] = useState('5');
   const [soldCount, setSoldCount] = useState('0');
@@ -74,6 +80,8 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
 
   const [deleteTarget, setDeleteTarget] = useState<PilikartProduct | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteCancelledTarget, setDeleteCancelledTarget] = useState<PilikartOrder | null>(null);
+  const [deletingCancelled, setDeletingCancelled] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [zoomedProofUrl, setZoomedProofUrl] = useState<string | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<PilikartOrder | null>(null);
@@ -82,6 +90,9 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
 
   useBackNavigation(Boolean(zoomedProofUrl), () => setZoomedProofUrl(null));
   useBackNavigation(Boolean(cancelOrderTarget) && !updatingOrderId, () => setCancelOrderTarget(null));
+  useBackNavigation(Boolean(deleteCancelledTarget) && !deletingCancelled, () =>
+    setDeleteCancelledTarget(null),
+  );
   useBackNavigation(editorOpen && !saving && !uploading, () => setEditorOpen(false));
 
   const loadData = useCallback(async () => {
@@ -117,6 +128,8 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
     setName('');
     setDescription('');
     setPricePhp('199');
+    setOriginalPricePhp('');
+    setBadgeLabel('');
     setStock('10');
     setRating('5');
     setSoldCount('0');
@@ -134,6 +147,8 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
     setName(p.name);
     setDescription(p.description);
     setPricePhp(String(p.price_php));
+    setOriginalPricePhp(p.original_price_php != null && p.original_price_php > 0 ? String(p.original_price_php) : '');
+    setBadgeLabel(p.badge_label ?? '');
     setStock(String(p.stock));
     setRating(String(p.rating));
     setSoldCount(String(p.sold_count));
@@ -179,6 +194,13 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
       return;
     }
 
+    const trimmedOriginal = originalPricePhp.trim();
+    const parsedOriginal = trimmedOriginal ? Number(trimmedOriginal) : null;
+    if (parsedOriginal !== null && (!Number.isFinite(parsedOriginal) || parsedOriginal < 0)) {
+      setEditorError('Enter a valid Original Price or leave it blank.');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await adminSavePilikartProduct({
@@ -186,6 +208,8 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
         name: name.trim(),
         description: description.trim(),
         price_php: parsedPrice,
+        original_price_php: parsedOriginal && parsedOriginal > 0 ? parsedOriginal : null,
+        badge_label: badgeLabel.trim() || null,
         stock: Math.max(0, Math.floor(Number(stock) || 0)),
         rating: Math.min(5, Math.max(0, Number(rating) || 5)),
         sold_count: Math.max(0, Math.floor(Number(soldCount) || 0)),
@@ -300,6 +324,29 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
     }
   };
 
+  const handleConfirmDeleteCancelled = async () => {
+    if (!deleteCancelledTarget) return;
+    setDeletingCancelled(true);
+    try {
+      const res = await adminDeleteCancelledOrder(deleteCancelledTarget.id, 'pilikart_orders');
+      if (res.status !== 'success') {
+        setFeedback({
+          tone: 'warning',
+          message: res.message ?? 'Could not delete cancelled order.',
+        });
+      } else {
+        setOrders((prev) => prev.filter((o) => o.id !== deleteCancelledTarget.id));
+        setFeedback({
+          tone: 'neutral',
+          message: `Deleted cancelled order ${deleteCancelledTarget.order_number || deleteCancelledTarget.id.slice(0, 6)}.`,
+        });
+      }
+      setDeleteCancelledTarget(null);
+    } finally {
+      setDeletingCancelled(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3">
@@ -384,12 +431,26 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
 
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-display text-[14px] font-bold text-[#1A1615] line-clamp-2 leading-snug">
-                      {p.name}
-                    </h3>
-                    <span className="shrink-0 font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
-                      {formatPeso(p.price_php)}
-                    </span>
+                    <div className="min-w-0 space-y-1">
+                      {p.badge_label ? (
+                        <span className="inline-flex items-center rounded-md bg-[#B8142C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {p.badge_label}
+                        </span>
+                      ) : null}
+                      <h3 className="font-display text-[14px] font-bold text-[#1A1615] line-clamp-2 leading-snug">
+                        {p.name}
+                      </h3>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="block font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
+                        {formatPeso(p.price_php)}
+                      </span>
+                      {p.original_price_php != null && p.original_price_php > p.price_php ? (
+                        <span className="block text-[11px] font-semibold text-slate-400 line-through tabular-nums">
+                          {formatPeso(p.original_price_php)}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                   <p className="text-[11px] text-[#5E5552] tabular-nums">
                     {p.is_active ? 'Active' : 'Hidden'} · Stock: {p.stock} · ★ {p.rating.toFixed(1)}{' '}
@@ -432,6 +493,13 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
             const safeProof = sanitizeExternalUrl(order.gcash_proof_url ?? null);
             const isCancelled = order.status.toLowerCase() === 'cancelled';
             const isDelivered = order.status.toLowerCase() === 'delivered';
+            const cancelledAtMs = new Date(
+              order.cancelled_at || order.updated_at || order.created_at,
+            ).getTime();
+            const isCancelledTwoDaysOld =
+              isCancelled &&
+              Number.isFinite(cancelledAtMs) &&
+              Date.now() - cancelledAtMs >= 48 * 60 * 60 * 1000;
             return (
               <article
                 key={order.id}
@@ -558,7 +626,23 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
                         ))}
                       </select>
                     </div>
-                    {!isCancelled && !isDelivered ? (
+                    {isCancelled ? (
+                      <div className="flex items-center gap-2">
+                        {isCancelledTwoDaysOld ? (
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            2+ days
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteCancelledTarget(order)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADFE3] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Delete Cancelled</span>
+                        </button>
+                      </div>
+                    ) : !isDelivered ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -633,6 +717,41 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
                   onChange={(e) => setPricePhp(e.target.value)}
                   className="h-11 w-full rounded-xl border border-[#DDD6D2] px-3 text-[14px] tabular-nums"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-[12px] font-semibold text-[#1A1615]">
+                  Original Price (₱){' '}
+                  <span className="font-normal text-[#827874]">(optional)</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={originalPricePhp}
+                  onChange={(e) => setOriginalPricePhp(e.target.value)}
+                  placeholder="e.g., 299"
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] px-3 text-[14px] tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[12px] font-semibold text-[#1A1615]">
+                  Badge Tag
+                </label>
+                <select
+                  value={badgeLabel}
+                  onChange={(e) => setBadgeLabel(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#DDD6D2] bg-white px-3 text-[13px] font-semibold text-[#1A1615]"
+                >
+                  <option value="">None</option>
+                  {PILIKART_BADGE_TAGS.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-[12px] font-semibold text-[#1A1615]">
@@ -820,6 +939,17 @@ export function AdminPilikartView({ adminId }: AdminPilikartViewProps) {
         busy={deleting}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmActionDialog
+        open={Boolean(deleteCancelledTarget)}
+        title="Delete cancelled order?"
+        description={`Permanently delete cancelled order ${deleteCancelledTarget?.order_number || deleteCancelledTarget?.id.slice(0, 6) || ''}? This cannot be undone.`}
+        confirmLabel="Delete Cancelled"
+        destructive
+        busy={deletingCancelled}
+        onConfirm={handleConfirmDeleteCancelled}
+        onCancel={() => setDeleteCancelledTarget(null)}
       />
 
       {zoomedProofUrl ? (

@@ -1010,6 +1010,316 @@ export async function adminToggleProductArchive(params: {
   return { status: 'success', data: null };
 }
 
+async function ensureMarketplaceDeliveryAlert(params: {
+  supabase: NonNullable<ReturnType<typeof getSupabaseClient>>;
+  orderId: string;
+  status: OrderStatus;
+  courier: string | null;
+  note: string | null;
+}) {
+  const isMissingCol = (err: { code?: string; message?: string } | null): boolean =>
+    Boolean(
+      err &&
+        (err.code === '42703' ||
+          err.code === 'PGRST204' ||
+          /column .* does not exist/i.test(err.message ?? '')),
+    );
+
+  try {
+    let { data: orderRow, error: orderReadErr } = await params.supabase
+      .from('orders')
+      .select('id, user_id, order_number, courier, admin_note, note, shipping_snapshot')
+      .eq('id', params.orderId)
+      .maybeSingle();
+
+    if (orderReadErr && isMissingCol(orderReadErr)) {
+      const retryWithAdminNote = await params.supabase
+        .from('orders')
+        .select('id, user_id, order_number, courier, admin_note, shipping_snapshot')
+        .eq('id', params.orderId)
+        .maybeSingle();
+      orderRow = retryWithAdminNote.data as typeof orderRow;
+      orderReadErr = retryWithAdminNote.error;
+    }
+
+    if (orderReadErr && isMissingCol(orderReadErr)) {
+      const retryBase = await params.supabase
+        .from('orders')
+        .select('id, user_id, order_number, courier, shipping_snapshot')
+        .eq('id', params.orderId)
+        .maybeSingle();
+      orderRow = retryBase.data as typeof orderRow;
+      orderReadErr = retryBase.error;
+    }
+
+    if (orderReadErr) {
+      console.warn('Could not read marketplace order for delivery_alert:', orderReadErr);
+      return;
+    }
+
+    const userId = typeof orderRow?.user_id === 'string' ? orderRow.user_id : null;
+    if (!userId) return;
+
+    const cutoffIso = new Date(Date.now() - 15_000).toISOString();
+    let hasRefIdColumn = true;
+    let { data: recentAlerts, error: dedupErr } = await params.supabase
+      .from('notifications')
+      .select('id, body')
+      .eq('user_id', userId)
+      .eq('type', 'delivery_alert')
+      .eq('ref_id', params.orderId)
+      .eq('is_read', false)
+      .gte('created_at', cutoffIso)
+      .limit(5);
+
+    if (dedupErr && isMissingCol(dedupErr)) {
+      hasRefIdColumn = false;
+      const fallbackDedup = await params.supabase
+        .from('notifications')
+        .select('id, body')
+        .eq('user_id', userId)
+        .eq('type', 'delivery_alert')
+        .eq('is_read', false)
+        .gte('created_at', cutoffIso)
+        .limit(10);
+      recentAlerts = fallbackDedup.data;
+      dedupErr = fallbackDedup.error;
+    }
+
+    if (dedupErr) {
+      console.warn('Could not check recent marketplace delivery_alert rows:', dedupErr);
+    }
+
+    const alreadySent = (recentAlerts ?? []).some((row) => {
+      if (typeof row.body !== 'string') return false;
+      try {
+        const parsed = JSON.parse(row.body) as { status?: string; order_id?: string };
+        if (parsed.status !== params.status) return false;
+        if (!hasRefIdColumn && parsed.order_id && parsed.order_id !== params.orderId) return false;
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+    if (alreadySent) return;
+
+    let productTitle =
+      typeof orderRow?.order_number === 'string' && orderRow.order_number.trim()
+        ? `Order ${orderRow.order_number.trim()}`
+        : 'Marketplace Order';
+    let productPhoto: string | null = null;
+
+    const { data: itemRow, error: itemReadErr } = await params.supabase
+      .from('order_items')
+      .select('product_name_snapshot, image_url_snapshot')
+      .eq('order_id', params.orderId)
+      .limit(1)
+      .maybeSingle();
+
+    if (itemReadErr) {
+      console.warn('Could not read order_items snapshot for delivery_alert:', itemReadErr);
+    } else if (itemRow) {
+      if (
+        typeof itemRow.product_name_snapshot === 'string' &&
+        itemRow.product_name_snapshot.trim()
+      ) {
+        productTitle = itemRow.product_name_snapshot.trim();
+      }
+      productPhoto = sanitizeExternalUrl(
+        typeof itemRow.image_url_snapshot === 'string' ? itemRow.image_url_snapshot : null,
+      );
+    }
+
+    const isAlarm = params.status === 'Out for Delivery' || params.status === 'Delivered';
+    const orderNumber =
+      typeof orderRow?.order_number === 'string' && orderRow.order_number.trim()
+        ? orderRow.order_number.trim()
+        : params.orderId.slice(0, 8).toUpperCase();
+    const courierLabel =
+      params.courier ||
+      (typeof orderRow?.courier === 'string' && orderRow.courier.trim()
+        ? orderRow.courier.trim()
+        : null) ||
+      'J&T / Flash Express';
+    const snapshot =
+      orderRow?.shipping_snapshot &&
+      typeof orderRow.shipping_snapshot === 'object' &&
+      !Array.isArray(orderRow.shipping_snapshot)
+        ? (orderRow.shipping_snapshot as Record<string, unknown>)
+        : null;
+    const rawAdminNote =
+      orderRow && 'admin_note' in orderRow && typeof orderRow.admin_note === 'string'
+        ? orderRow.admin_note.trim()
+        : '';
+    const rawNote =
+      orderRow && 'note' in orderRow && typeof orderRow.note === 'string'
+        ? orderRow.note.trim()
+        : '';
+    const sellerNote =
+      params.note ||
+      (typeof snapshot?.seller_note === 'string' && snapshot.seller_note.trim()
+        ? snapshot.seller_note.trim()
+        : null) ||
+      rawAdminNote ||
+      rawNote ||
+      null;
+
+    const title =
+      params.status === 'Out for Delivery'
+        ? `Out for Delivery: ${productTitle}`
+        : params.status === 'Delivered'
+          ? `Order Delivered: ${productTitle}`
+          : `Order Update (${params.status}): ${orderNumber}`;
+
+    const insertPayload: Record<string, unknown> = {
+      user_id: userId,
+      type: 'delivery_alert',
+      title,
+      body: JSON.stringify({
+        order_id: params.orderId,
+        status: params.status,
+        is_alarm: isAlarm,
+        product_title: productTitle,
+        product_photo: productPhoto,
+        courier: courierLabel,
+        seller_note: sellerNote,
+        source_table: 'orders',
+      }),
+      is_read: false,
+    };
+    if (hasRefIdColumn) {
+      insertPayload.ref_id = params.orderId;
+    }
+
+    let { error: notifyInsertErr } = await params.supabase
+      .from('notifications')
+      .insert(insertPayload);
+
+    if (notifyInsertErr && isMissingCol(notifyInsertErr) && 'ref_id' in insertPayload) {
+      delete insertPayload.ref_id;
+      const retryInsert = await params.supabase.from('notifications').insert(insertPayload);
+      notifyInsertErr = retryInsert.error;
+    }
+
+    if (notifyInsertErr) {
+      console.warn('Could not insert marketplace delivery_alert notification:', notifyInsertErr);
+    }
+  } catch (notifyErr) {
+    console.warn('Could not insert marketplace delivery_alert notification:', notifyErr);
+  }
+}
+
+export async function adminDeleteCancelledOrder(
+  orderId: string,
+  sourceTable: 'orders' | 'pilikart_orders',
+): Promise<ServiceResult<null>> {
+  const { supabase, error } = requireClient();
+  if (!supabase) return { status: 'not_configured', data: null, message: error };
+
+  const { error: rpcError } = await supabase.rpc('admin_delete_cancelled_order', {
+    p_order_id: orderId,
+    p_source_table: sourceTable,
+  });
+
+  if (rpcError) {
+    const isMissingRpc =
+      rpcError.code === 'PGRST202' ||
+      rpcError.code === '42883' ||
+      /could not find the function|function .* does not exist/i.test(rpcError.message ?? '');
+
+    if (isMissingRpc) {
+      if (sourceTable === 'pilikart_orders') {
+        const { data: deletedRows, error: pkDelErr } = await supabase
+          .from('pilikart_orders')
+          .delete()
+          .eq('id', orderId)
+          .eq('status', 'Cancelled')
+          .select('id');
+
+        if (pkDelErr) {
+          return {
+            status: 'error',
+            data: null,
+            message: formatDbError(pkDelErr, 'Could not delete cancelled Pilikart order.'),
+          };
+        }
+        if (!deletedRows || deletedRows.length === 0) {
+          return {
+            status: 'error',
+            data: null,
+            message:
+              'Cancelled order could not be deleted (not Cancelled or blocked by RLS policy).',
+          };
+        }
+        return { status: 'success', data: null };
+      }
+
+      // Marketplace order fallback: confirm status is Cancelled before removing order_items then orders
+      const { data: ordRow, error: checkErr } = await supabase
+        .from('orders')
+        .select('id, status')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (checkErr) {
+        return {
+          status: 'error',
+          data: null,
+          message: formatDbError(checkErr, 'Could not verify cancelled order before deleting.'),
+        };
+      }
+      if (!ordRow || String(ordRow.status ?? '').toLowerCase() !== 'cancelled') {
+        return {
+          status: 'error',
+          data: null,
+          message: 'Only Cancelled orders can be deleted.',
+        };
+      }
+
+      const { error: itemsDelErr } = await supabase
+        .from('order_items')
+        .delete()
+        .eq('order_id', orderId);
+      if (itemsDelErr) {
+        console.warn('Could not delete order_items before cancelled order removal:', itemsDelErr);
+      }
+
+      const { data: deletedOrderRows, error: ordDelErr } = await supabase
+        .from('orders')
+        .delete()
+        .eq('id', orderId)
+        .eq('status', 'Cancelled')
+        .select('id');
+
+      if (ordDelErr) {
+        return {
+          status: 'error',
+          data: null,
+          message: formatDbError(ordDelErr, 'Could not delete cancelled order.'),
+        };
+      }
+      if (!deletedOrderRows || deletedOrderRows.length === 0) {
+        return {
+          status: 'error',
+          data: null,
+          message:
+            'Cancelled order could not be deleted (blocked by RLS policy or order not Cancelled).',
+        };
+      }
+      return { status: 'success', data: null };
+    }
+
+    return {
+      status: 'error',
+      data: null,
+      message: formatDbError(rpcError, 'Could not delete cancelled order.'),
+    };
+  }
+
+  return { status: 'success', data: null };
+}
+
 export async function adminUpdateOrderStatus(params: {
   orderId: string;
   status: OrderStatus;
@@ -1138,6 +1448,13 @@ export async function adminUpdateOrderStatus(params: {
       };
     }
     const cancelRes = rpcCancelData as { order_number: string; status: OrderStatus };
+    await ensureMarketplaceDeliveryAlert({
+      supabase,
+      orderId: params.orderId,
+      status: params.status,
+      courier: cleanCourier,
+      note: cleanNote || null,
+    });
     return {
       status: 'success',
       data: {
@@ -1156,15 +1473,27 @@ export async function adminUpdateOrderStatus(params: {
     .select('id, order_number, status')
     .maybeSingle();
 
-  // If optional columns (estimated_delivery / tracking_timeline) are missing in schema, retry without them
-  if (
-    directError &&
-    (directError.code === 'PGRST204' ||
+  // If optional columns (estimated_delivery, tracking_timeline, admin_note, status_timeline) are missing, strip individually and retry
+  const optionalOrderCols = [
+    'estimated_delivery',
+    'tracking_timeline',
+    'admin_note',
+    'status_timeline',
+  ] as const;
+  let fallbackPayload: Record<string, unknown> = { ...directPayload };
+
+  for (let attempt = 0; attempt < optionalOrderCols.length && directError; attempt += 1) {
+    const isMissingCol =
+      directError.code === 'PGRST204' ||
       directError.code === '42703' ||
       isMissingOrderEstimateColumnError(directError) ||
-      isMissingOrderTrackingTimelineColumnError(directError))
-  ) {
-    const fallbackPayload = { ...directPayload };
+      isMissingOrderTrackingTimelineColumnError(directError) ||
+      /column .* does not exist/i.test(directError.message ?? '');
+    if (!isMissingCol) break;
+
+    const msg = directError.message ?? '';
+    let droppedAny = false;
+
     if (
       'estimated_delivery' in fallbackPayload &&
       isMissingOrderEstimateColumnError(directError)
@@ -1173,6 +1502,7 @@ export async function adminUpdateOrderStatus(params: {
       warnings.push(
         'public.orders.estimated_delivery is not added in Supabase yet (run ALTER TABLE in schema.sql).',
       );
+      droppedAny = true;
     }
     if (
       'tracking_timeline' in fallbackPayload &&
@@ -1182,16 +1512,25 @@ export async function adminUpdateOrderStatus(params: {
       warnings.push(
         'public.orders.tracking_timeline is not added in Supabase yet (run ALTER TABLE in src/lib/supabase/schema.sql).',
       );
+      droppedAny = true;
     }
-    // In case a generic 42703 occurred without matching column name, drop both optional columns
-    if (
-      fallbackPayload.estimated_delivery !== undefined &&
-      directPayload.estimated_delivery !== undefined &&
-      Object.keys(fallbackPayload).length === Object.keys(directPayload).length
-    ) {
-      delete fallbackPayload.estimated_delivery;
-      delete fallbackPayload.tracking_timeline;
-      warnings.push('Optional tracking columns are not added in Supabase yet.');
+    if ('admin_note' in fallbackPayload && /\badmin_note\b/i.test(msg)) {
+      delete fallbackPayload.admin_note;
+      warnings.push('public.orders.admin_note is not added in Supabase yet.');
+      droppedAny = true;
+    }
+    if ('status_timeline' in fallbackPayload && /\bstatus_timeline\b/i.test(msg)) {
+      delete fallbackPayload.status_timeline;
+      warnings.push('public.orders.status_timeline is not added in Supabase yet.');
+      droppedAny = true;
+    }
+
+    // Generic 42703 without matching column name: drop next remaining optional column
+    if (!droppedAny) {
+      const nextCol = optionalOrderCols.find((col) => col in fallbackPayload);
+      if (!nextCol) break;
+      delete fallbackPayload[nextCol];
+      warnings.push(`Optional column "${nextCol}" is not added in public.orders yet.`);
     }
 
     const retry = await supabase
@@ -1232,6 +1571,13 @@ export async function adminUpdateOrderStatus(params: {
       };
     }
     const fallbackRpcData = rpcData as { order_number: string; status: OrderStatus };
+    await ensureMarketplaceDeliveryAlert({
+      supabase,
+      orderId: params.orderId,
+      status: params.status,
+      courier: cleanCourier,
+      note: cleanNote || null,
+    });
     return {
       status: 'success',
       data: {
@@ -1241,6 +1587,14 @@ export async function adminUpdateOrderStatus(params: {
       },
     };
   }
+
+  await ensureMarketplaceDeliveryAlert({
+    supabase,
+    orderId: params.orderId,
+    status: updatedRow.status as OrderStatus,
+    courier: cleanCourier,
+    note: cleanNote || null,
+  });
 
   return {
     status: 'success',
@@ -2628,24 +2982,33 @@ export async function fetchAdminProductReviews(
   const productById = new Map(products.map((p) => [p.id, p]));
 
   try {
-    let { data, error: dbError } = await supabase
-      .from('product_reviews')
-      .select(
-        'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, reviewer_name, created_at, reviewed_at',
-      )
-      .order('created_at', { ascending: false })
-      .limit(200);
+    const reviewSelectCandidates = [
+      'id, order_id, product_id, user_id, rating, comment, media_url, media_urls, media_type, store_type, status, reviewer_name, created_at, reviewed_at',
+      'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, reviewer_name, created_at, reviewed_at',
+      'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at',
+    ];
 
-    if (dbError && (dbError.code === '42703' || /reviewer_name/i.test(dbError.message ?? ''))) {
-      const retry = await supabase
+    let data: unknown[] | null = null;
+    let dbError: { code?: string; message?: string } | null = null;
+
+    for (const selectStr of reviewSelectCandidates) {
+      const res = await supabase
         .from('product_reviews')
-        .select(
-          'id, order_id, product_id, user_id, rating, comment, media_url, media_type, status, created_at, reviewed_at',
-        )
+        .select(selectStr)
         .order('created_at', { ascending: false })
         .limit(200);
-      data = retry.data as typeof data;
-      dbError = retry.error;
+      data = (res.data as unknown[] | null) ?? null;
+      dbError = res.error;
+      if (
+        !dbError ||
+        !(
+          dbError.code === '42703' ||
+          dbError.code === 'PGRST204' ||
+          /media_urls|store_type|reviewer_name/i.test(dbError.message ?? '')
+        )
+      ) {
+        break;
+      }
     }
 
     if (dbError) {
@@ -2671,6 +3034,16 @@ export async function fetchAdminProductReviews(
       const fallbackName =
         [profile?.first_name, profile?.last_name].filter(Boolean).join(' ').trim() ||
         'Verified Buyer';
+      const safeSingleUrl = sanitizeExternalUrl(
+        typeof r.media_url === 'string' ? r.media_url : null,
+      );
+      const rawUrls = Array.isArray(r.media_urls)
+        ? r.media_urls
+            .filter((u): u is string => typeof u === 'string')
+            .map((u) => sanitizeExternalUrl(u))
+            .filter((u): u is string => Boolean(u))
+        : [];
+      const mediaUrls = rawUrls.length > 0 ? rawUrls : safeSingleUrl ? [safeSingleUrl] : [];
       return {
         id: String(r.id),
         order_id: typeof r.order_id === 'string' ? r.order_id : null,
@@ -2678,8 +3051,10 @@ export async function fetchAdminProductReviews(
         user_id: userId,
         rating: Math.max(1, Math.min(5, Number(r.rating ?? 5) || 5)),
         comment: typeof r.comment === 'string' ? r.comment : '',
-        media_url: sanitizeExternalUrl(typeof r.media_url === 'string' ? r.media_url : null),
+        media_url: safeSingleUrl ?? mediaUrls[0] ?? null,
+        media_urls: mediaUrls,
         media_type: r.media_type === 'video' || r.media_type === 'photo' ? r.media_type : null,
+        store_type: typeof r.store_type === 'string' ? r.store_type : null,
         status: (r.status as ProductReviewStatus) ?? 'Pending',
         reviewer_name:
           typeof r.reviewer_name === 'string' && r.reviewer_name.trim()

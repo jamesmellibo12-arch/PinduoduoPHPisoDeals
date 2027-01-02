@@ -302,6 +302,7 @@ export function MemberDashboard({
     null,
   );
   const [pilikartStoreOpen, setPilikartStoreOpen] = useState(false);
+  const [returnTab, setReturnTab] = useState<'rewards' | 'pilikart' | null>(null);
   const [pilikartInitialStep, setPilikartInitialStep] = useState<'grid' | 'cart'>('grid');
   const [pilikartCartSyncNonce, setPilikartCartSyncNonce] = useState(0);
   const [activeAwardModal, setActiveAwardModal] = useState<NotificationItem | null>(null);
@@ -341,7 +342,34 @@ export function MemberDashboard({
     voucherPopupOpen ||
     csOpen;
 
-  useBackNavigation(activeTab !== 'home' && !hasInnerOverlay, () => setActiveTab('home'));
+  useBackNavigation(activeTab !== 'home' && !hasInnerOverlay && !returnTab, () =>
+    setActiveTab('home'),
+  );
+
+  const returnTabClearTimerRef = useRef<number | null>(null);
+  const updateReturnTab = useCallback((next: 'rewards' | 'pilikart' | null) => {
+    if (returnTabClearTimerRef.current !== null) {
+      window.clearTimeout(returnTabClearTimerRef.current);
+      returnTabClearTimerRef.current = null;
+    }
+    if (next) {
+      setReturnTab(next);
+    } else {
+      // Delay clearing slightly so closing an inner overlay never double-pops straight to Home
+      returnTabClearTimerRef.current = window.setTimeout(() => {
+        setReturnTab(null);
+        returnTabClearTimerRef.current = null;
+      }, 120);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (returnTabClearTimerRef.current !== null) {
+        window.clearTimeout(returnTabClearTimerRef.current);
+      }
+    };
+  }, []);
 
   const inspectDeliveryAlerts = useCallback((list: NotificationItem[]): boolean => {
     const nextUnreadDelivery = list.find(
@@ -534,7 +562,28 @@ export function MemberDashboard({
     void syncProfileLastDeviceId(profile.id, getOrCreateDeviceId());
   }, [loadMemberData, profile.id]);
 
-  // Always re-fetch fresh profile & leaderboard when switching back to Home, Points & Ranks, or Profile
+  const refreshCatalogOnly = useCallback(async () => {
+    const [productsRes, pilikartRes, ordersRes, pkOrdersRes] = await Promise.all([
+      fetchProductsWithDetails(),
+      fetchPilikartProducts(),
+      fetchMyOrders(profile.id),
+      fetchMyPilikartOrders(profile.id),
+    ]);
+    if (productsRes.status === 'success') {
+      setProducts(productsRes.data ?? []);
+    }
+    if (pilikartRes.status === 'success') {
+      setPilikartProducts(pilikartRes.data ?? []);
+      setPilikartError(null);
+    }
+    if (ordersRes.status === 'success') {
+      setOrders(ordersRes.data ?? []);
+    }
+    if (pkOrdersRes.status === 'success') {
+      setPilikartOrders(pkOrdersRes.data ?? []);
+    }
+  }, [profile.id]);
+
   useEffect(() => {
     if (!hasMountedTabRef.current) {
       hasMountedTabRef.current = true;
@@ -543,7 +592,81 @@ export function MemberDashboard({
     if (activeTab === 'home' || activeTab === 'points' || activeTab === 'profile') {
       void refreshLeaderboardOnly();
     }
-  }, [activeTab, refreshLeaderboardOnly]);
+    if (activeTab === 'rewards' || activeTab === 'orders') {
+      void refreshCatalogOnly();
+    }
+  }, [activeTab, refreshCatalogOnly, refreshLeaderboardOnly]);
+
+  useEffect(() => {
+    if (pilikartStoreOpen) {
+      void refreshCatalogOnly();
+    }
+  }, [pilikartStoreOpen, refreshCatalogOnly]);
+
+  // Live Supabase Realtime sync for products, pilikart_products, orders, and pilikart_orders
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        void refreshCatalogOnly();
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`member-catalog-live-${profile.id}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pilikart_products' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `user_id=eq.${profile.id}`,
+        },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'pilikart_orders',
+          filter: `user_id=eq.${profile.id}`,
+        },
+        scheduleRefresh,
+      )
+      .subscribe();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshCatalogOnly();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      document.removeEventListener('visibilitychange', handleVisibility);
+      void supabase.removeChannel(channel);
+    };
+  }, [profile.id, refreshCatalogOnly]);
 
   // Live Supabase Realtime sync on any public.profiles change (manual edits, check-ins, redemptions)
   useEffect(() => {
@@ -1495,8 +1618,10 @@ export function MemberDashboard({
               availablePoints={profile.available_points}
               loading={loading}
               onOverlayChange={setRewardsOverlayOpen}
+              onReturnTabChange={updateReturnTab}
               onRedeemed={loadMemberData}
               onViewOrders={async () => {
+                updateReturnTab(null);
                 await loadMemberData();
                 setActiveTab('orders');
               }}
@@ -1601,6 +1726,7 @@ export function MemberDashboard({
                 );
                 setPilikartInitialStep('cart');
                 setPilikartCartSyncNonce((n) => n + 1);
+                updateReturnTab('pilikart');
                 setPilikartStoreOpen(true);
               }}
               onOverlayChange={setOrdersOverlayOpen}
@@ -1750,6 +1876,7 @@ export function MemberDashboard({
           setPilikartSelectedLocation(loc);
           setPilikartLocationModalOpen(false);
           setPilikartInitialStep('grid');
+          updateReturnTab('pilikart');
           setPilikartStoreOpen(true);
         }}
         onClose={() => setPilikartLocationModalOpen(false)}
@@ -1767,16 +1894,18 @@ export function MemberDashboard({
           onChangeLocation={() => {
             setPilikartLocationModalOpen(true);
           }}
-          onRefreshProducts={loadMemberData}
+          onRefreshProducts={refreshCatalogOnly}
           onOrderPlaced={loadMemberData}
           onViewOrders={async () => {
             setPilikartStoreOpen(false);
+            updateReturnTab(null);
             setPilikartInitialStep('grid');
             await loadMemberData();
             setActiveTab('orders');
           }}
           onClose={() => {
             setPilikartStoreOpen(false);
+            updateReturnTab(null);
             setPilikartInitialStep('grid');
           }}
         />

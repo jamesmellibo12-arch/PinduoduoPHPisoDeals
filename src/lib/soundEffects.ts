@@ -1021,3 +1021,45 @@ export function stopDeliveryAlarm(): void {
   }
   stopDeliveryAlarmOscillators();
 }
+
+/**
+ * Unlocks/resumes Web Audio and plays a joyful celebratory crimson-and-gold
+ * fanfare arpeggio whenever an order is placed (respects header Sound toggle).
+ */
+export function playOrderCelebrationSound(): void {
+  if (typeof window === 'undefined' || !getSoundEnabled()) return;
+  const ctx = ensureAlarmContext();
+  if (!ctx) return;
+
+  const triggerFanfare = () => {
+    if (!getSoundEnabled() || ctx.state !== 'running') return;
+    try {
+      // Joyful bright major-9th celebratory fanfare chime
+      scheduleAlarmBellTone(ctx, 523.25, 0.0, 0.24, { type: 'triangle', volume: 0.09 }); // C5
+      scheduleAlarmBellTone(ctx, 659.25, 0.09, 0.24, { type: 'triangle', volume: 0.09 }); // E5
+      scheduleAlarmBellTone(ctx, 783.99, 0.18, 0.28, { type: 'triangle', volume: 0.1 }); // G5
+      scheduleAlarmBellTone(ctx, 1046.5, 0.28, 0.58, { type: 'sine', volume: 0.11 }); // C6
+      scheduleAlarmBellTone(ctx, 1318.51, 0.34, 0.62, { type: 'sine', volume: 0.08 }); // E6
+      scheduleAlarmBellTone(ctx, 1567.98, 0.42, 0.72, { type: 'sine', volume: 0.065 }); // G6
+    } catch {
+      // Ignore synthesis failures in restricted WebViews
+    }
+  };
+
+  try {
+    if (ctx.state === 'running') {
+      triggerFanfare();
+    } else {
+      void ctx
+        .resume()
+        .then(() => {
+          triggerFanfare();
+        })
+        .catch(() => {
+          // Ignore autoplay rejections
+        });
+    }
+  } catch {
+    // Ignore audio context errors
+  }
+}

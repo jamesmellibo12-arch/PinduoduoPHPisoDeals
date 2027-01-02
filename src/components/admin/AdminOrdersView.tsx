@@ -20,8 +20,13 @@ import { JntExpressBadge } from '../JntExpressBadge';
 import { PilikartExpressBadge } from '../PilikartExpressBadge';
 import { StatusNotice } from '../StatusNotice';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
-import { adminCancelAndRefundOrder, adminUpdateOrderStatus } from '../../services/adminService';
+import {
+  adminCancelAndRefundOrder,
+  adminDeleteCancelledOrder,
+  adminUpdateOrderStatus,
+} from '../../services/adminService';
 import { adminUpdatePilikartOrderStatus } from '../../services/pilikartService';
+import { ConfirmActionDialog } from './ConfirmActionDialog';
 import { PROMO_PRICE_LABEL } from '../../config/categoryMeta';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import {
@@ -187,6 +192,12 @@ export function AdminOrdersView({
   const [refundReason, setRefundReason] = useState('');
   const [cancelPilikartTarget, setCancelPilikartTarget] = useState<PilikartOrder | null>(null);
   const [pilikartCancelReason, setPilikartCancelReason] = useState('');
+  const [deleteCancelledTarget, setDeleteCancelledTarget] = useState<{
+    id: string;
+    orderNumber: string;
+    sourceTable: 'orders' | 'pilikart_orders';
+  } | null>(null);
+  const [deletingCancelled, setDeletingCancelled] = useState(false);
   const [pilikartSellerNotes, setPilikartSellerNotes] = useState<Record<string, string>>({});
   const [zoomedProofUrl, setZoomedProofUrl] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
@@ -198,6 +209,36 @@ export function AdminOrdersView({
   useBackNavigation(Boolean(editingOrder) && !busy && !zoomedProofUrl, () => setEditingOrder(null));
   useBackNavigation(Boolean(refundTarget) && !busy, () => setRefundTarget(null));
   useBackNavigation(Boolean(cancelPilikartTarget) && !busy, () => setCancelPilikartTarget(null));
+  useBackNavigation(Boolean(deleteCancelledTarget) && !deletingCancelled, () =>
+    setDeleteCancelledTarget(null),
+  );
+
+  const executeDeleteCancelled = async () => {
+    if (!deleteCancelledTarget) return;
+    setDeletingCancelled(true);
+    setFeedback(null);
+    try {
+      const res = await adminDeleteCancelledOrder(
+        deleteCancelledTarget.id,
+        deleteCancelledTarget.sourceTable,
+      );
+      if (res.status !== 'success') {
+        setFeedback({
+          tone: 'warning',
+          message: res.message ?? 'Could not delete cancelled order.',
+        });
+      } else {
+        setFeedback({
+          tone: 'neutral',
+          message: `Deleted cancelled order ${deleteCancelledTarget.orderNumber}.`,
+        });
+        await onChanged();
+      }
+      setDeleteCancelledTarget(null);
+    } finally {
+      setDeletingCancelled(false);
+    }
+  };
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductWithDetails>();
@@ -710,7 +751,37 @@ export function AdminOrdersView({
                       </>
                     ) : null}
 
-                    {!isCancelled && !isDelivered ? (
+                    {isCancelled ? (
+                      <div className="flex items-center justify-end gap-2">
+                        {(() => {
+                          const cancelledMs = new Date(
+                            pk.cancelled_at || pk.updated_at || pk.created_at,
+                          ).getTime();
+                          const twoDaysOld =
+                            Number.isFinite(cancelledMs) &&
+                            Date.now() - cancelledMs >= 48 * 60 * 60 * 1000;
+                          return twoDaysOld ? (
+                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              2+ days
+                            </span>
+                          ) : null;
+                        })()}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteCancelledTarget({
+                              id: pk.id,
+                              orderNumber: pk.order_number || pk.id.slice(0, 8),
+                              sourceTable: 'pilikart_orders',
+                            })
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADFE3] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Delete Cancelled</span>
+                        </button>
+                      </div>
+                    ) : !isDelivered ? (
                       <div className="flex justify-end">
                         <button
                           type="button"
@@ -881,7 +952,37 @@ export function AdminOrdersView({
                     </p>
                   ) : null}
 
-                  {order.status !== 'Cancelled' && order.status !== 'Delivered' ? (
+                  {order.status === 'Cancelled' ? (
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      {(() => {
+                        const cancelledMs = new Date(
+                          order.cancelled_at || order.updated_at || order.created_at,
+                        ).getTime();
+                        const twoDaysOld =
+                          Number.isFinite(cancelledMs) &&
+                          Date.now() - cancelledMs >= 48 * 60 * 60 * 1000;
+                        return twoDaysOld ? (
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            2+ days
+                          </span>
+                        ) : null;
+                      })()}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteCancelledTarget({
+                            id: order.id,
+                            orderNumber: order.order_number || order.id.slice(0, 8),
+                            sourceTable: 'orders',
+                          })
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F2CFD4] bg-[#FDF2F3] px-3 text-[12px] font-semibold text-[#B8142C] hover:bg-[#FADFE3] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Delete Cancelled</span>
+                      </button>
+                    </div>
+                  ) : order.status !== 'Delivered' ? (
                     <div className="flex justify-end pt-1">
                       <button
                         type="button"
@@ -1384,6 +1485,17 @@ export function AdminOrdersView({
           </div>
         </div>
       ) : null}
+
+      <ConfirmActionDialog
+        open={Boolean(deleteCancelledTarget)}
+        title="Delete cancelled order?"
+        description={`Permanently delete cancelled order ${deleteCancelledTarget?.orderNumber ?? ''}? This cannot be undone.`}
+        confirmLabel="Delete Cancelled"
+        destructive
+        busy={deletingCancelled}
+        onConfirm={executeDeleteCancelled}
+        onCancel={() => setDeleteCancelledTarget(null)}
+      />
     </div>
   );
 }

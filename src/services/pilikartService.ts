@@ -81,11 +81,25 @@ function normalizePilikartProduct(raw: Record<string, unknown>): PilikartProduct
     .filter((u): u is string => Boolean(u))
     .slice(0, PILIKART_MAX_PHOTOS);
 
+  const rawBadge =
+    typeof raw.badge_label === 'string' && raw.badge_label.trim() ? raw.badge_label.trim() : null;
+  const rawOriginalPrice = Number(raw.original_price_php);
+  const originalPricePhp =
+    raw.original_price_php !== null &&
+    raw.original_price_php !== undefined &&
+    raw.original_price_php !== '' &&
+    Number.isFinite(rawOriginalPrice) &&
+    rawOriginalPrice > 0
+      ? rawOriginalPrice
+      : null;
+
   return {
     id: String(raw.id ?? ''),
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Pilikart Item',
     description: typeof raw.description === 'string' ? raw.description.trim() : '',
     price_php: Number.isFinite(Number(raw.price_php)) ? Math.max(0, Number(raw.price_php)) : 0,
+    original_price_php: originalPricePhp,
+    badge_label: rawBadge,
     stock: Number.isFinite(Number(raw.stock)) ? Math.max(0, Math.floor(Number(raw.stock))) : 0,
     rating: Number.isFinite(Number(raw.rating))
       ? Math.min(5, Math.max(0, Number(raw.rating)))
@@ -142,11 +156,24 @@ function normalizePilikartOrder(raw: Record<string, unknown>): PilikartOrder {
       typeof raw.cancel_reason === 'string' && raw.cancel_reason.trim()
         ? raw.cancel_reason.trim()
         : null,
+    cancelled_at:
+      typeof raw.cancelled_at === 'string' && raw.cancelled_at.trim()
+        ? raw.cancelled_at
+        : null,
     note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : null,
     created_at: String(raw.created_at ?? new Date().toISOString()),
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
   };
 }
+
+const PILIKART_PRODUCT_SELECT_ALL_NEW =
+  'id, name, description, price_php, original_price_php, badge_label, stock, rating, sold_count, photo_urls, images, colors, sizes, is_active, created_at, updated_at';
+
+const PILIKART_PRODUCT_SELECT_PHOTO_URLS_NEW =
+  'id, name, description, price_php, original_price_php, badge_label, stock, rating, sold_count, photo_urls, colors, sizes, is_active, created_at, updated_at';
+
+const PILIKART_PRODUCT_SELECT_IMAGES_NEW =
+  'id, name, description, price_php, original_price_php, badge_label, stock, rating, sold_count, images, colors, sizes, is_active, created_at, updated_at';
 
 const PILIKART_PRODUCT_SELECT_BOTH =
   'id, name, description, price_php, stock, rating, sold_count, photo_urls, images, colors, sizes, is_active, created_at, updated_at';
@@ -156,6 +183,9 @@ const PILIKART_PRODUCT_SELECT_PHOTO_URLS =
 
 const PILIKART_PRODUCT_SELECT_IMAGES =
   'id, name, description, price_php, stock, rating, sold_count, images, colors, sizes, is_active, created_at, updated_at';
+
+const PILIKART_ORDER_SELECT_WITH_CANCELLED =
+  'id, order_number, user_id, product_id, product_name, product_image, unit_price_php, quantity, total_php, color, size, cart_items, location, recipient_name, phone_number, street_address, payment_method, status, gcash_proof_url, cancel_reason, cancelled_at, note, created_at, updated_at';
 
 const PILIKART_ORDER_SELECT_WITH_CART =
   'id, order_number, user_id, product_id, product_name, product_image, unit_price_php, quantity, total_php, color, size, cart_items, location, recipient_name, phone_number, street_address, payment_method, status, gcash_proof_url, cancel_reason, note, created_at, updated_at';
@@ -181,6 +211,9 @@ export async function fetchPilikartProducts(options?: {
   if (!supabase) return { status: 'not_configured', data: [], message: error };
 
   const selectCandidates = [
+    PILIKART_PRODUCT_SELECT_ALL_NEW,
+    PILIKART_PRODUCT_SELECT_PHOTO_URLS_NEW,
+    PILIKART_PRODUCT_SELECT_IMAGES_NEW,
     PILIKART_PRODUCT_SELECT_BOTH,
     PILIKART_PRODUCT_SELECT_PHOTO_URLS,
     PILIKART_PRODUCT_SELECT_IMAGES,
@@ -299,6 +332,8 @@ export async function adminSavePilikartProduct(params: {
   name: string;
   description: string;
   price_php: number;
+  original_price_php?: number | null;
+  badge_label?: string | null;
   stock: number;
   rating: number;
   sold_count: number;
@@ -315,10 +350,23 @@ export async function adminSavePilikartProduct(params: {
     .filter((u): u is string => Boolean(u))
     .slice(0, PILIKART_MAX_PHOTOS);
 
+  const normalizedOriginalPrice =
+    typeof params.original_price_php === 'number' &&
+    Number.isFinite(params.original_price_php) &&
+    params.original_price_php > 0
+      ? params.original_price_php
+      : null;
+  const normalizedBadgeLabel =
+    typeof params.badge_label === 'string' && params.badge_label.trim()
+      ? params.badge_label.trim()
+      : null;
+
   const basePayload: Record<string, unknown> = {
     name: params.name.trim(),
     description: params.description.trim(),
     price_php: Math.max(0, Number(params.price_php) || 0),
+    original_price_php: normalizedOriginalPrice,
+    badge_label: normalizedBadgeLabel,
     stock: Math.max(0, Math.floor(Number(params.stock) || 0)),
     rating: Math.min(5, Math.max(0, Number(params.rating) || 5)),
     sold_count: Math.max(0, Math.floor(Number(params.sold_count) || 0)),
@@ -330,32 +378,59 @@ export async function adminSavePilikartProduct(params: {
     updated_at: new Date().toISOString(),
   };
 
-  // Write both photo_urls and images; retry gracefully if only one column exists in Postgres.
-  const attempts: Array<{ payload: Record<string, unknown>; selectStr: string }> = [
-    { payload: basePayload, selectStr: PILIKART_PRODUCT_SELECT_BOTH },
-    {
-      payload: Object.fromEntries(Object.entries(basePayload).filter(([k]) => k !== 'images')),
-      selectStr: PILIKART_PRODUCT_SELECT_PHOTO_URLS,
-    },
-    {
-      payload: Object.fromEntries(Object.entries(basePayload).filter(([k]) => k !== 'photo_urls')),
-      selectStr: PILIKART_PRODUCT_SELECT_IMAGES,
-    },
-  ];
+  const omitKeys = (obj: Record<string, unknown>, keys: string[]) =>
+    Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
 
+  const buildSelectForPayload = (payload: Record<string, unknown>): string => {
+    const cols = [
+      'id',
+      'name',
+      'description',
+      'price_php',
+      ...('original_price_php' in payload ? ['original_price_php'] : []),
+      ...('badge_label' in payload ? ['badge_label'] : []),
+      'stock',
+      'rating',
+      'sold_count',
+      ...('photo_urls' in payload ? ['photo_urls'] : []),
+      ...('images' in payload ? ['images'] : []),
+      'colors',
+      'sizes',
+      'is_active',
+      'created_at',
+      'updated_at',
+    ];
+    return cols.join(', ');
+  };
+
+  // Write all optional columns; strip each missing column individually on 42703/PGRST204.
+  let currentPayload: Record<string, unknown> = { ...basePayload };
+  const optionalCols = ['images', 'photo_urls', 'original_price_php', 'badge_label'] as const;
   let rowData: Record<string, unknown> | null = null;
   let dbError: { code?: string; message?: string } | null = null;
 
-  for (const attempt of attempts) {
+  for (let attempt = 0; attempt <= optionalCols.length; attempt += 1) {
     const query = params.id
-      ? supabase.from('pilikart_products').update(attempt.payload).eq('id', params.id)
-      : supabase.from('pilikart_products').insert(attempt.payload);
-    const res = await query.select(attempt.selectStr).single();
+      ? supabase.from('pilikart_products').update(currentPayload).eq('id', params.id)
+      : supabase.from('pilikart_products').insert(currentPayload);
+    const res = await query.select(buildSelectForPayload(currentPayload)).single();
     rowData = (res.data as unknown as Record<string, unknown> | null) ?? null;
     dbError = res.error;
     if (!dbError || !isMissingColumnError(dbError)) {
       break;
     }
+
+    const msg = dbError.message ?? '';
+    const matched = optionalCols.filter((col) => col in currentPayload && new RegExp(`\\b${col}\\b`, 'i').test(msg));
+    if (matched.length > 0) {
+      currentPayload = omitKeys(currentPayload, matched);
+      continue;
+    }
+
+    // Generic 42703 without column name in message: drop next remaining optional column
+    const nextToDrop = optionalCols.find((col) => col in currentPayload);
+    if (!nextToDrop) break;
+    currentPayload = omitKeys(currentPayload, [nextToDrop]);
   }
 
   if (dbError || !rowData) {
@@ -628,6 +703,7 @@ export async function fetchMyPilikartOrders(
   if (!supabase) return { status: 'not_configured', data: [], message: error };
 
   const selectCandidates = [
+    PILIKART_ORDER_SELECT_WITH_CANCELLED,
     PILIKART_ORDER_SELECT_WITH_CART,
     PILIKART_ORDER_SELECT_FULL,
     PILIKART_ORDER_SELECT_NO_CANCEL_REASON,
@@ -671,6 +747,7 @@ export async function adminFetchPilikartOrders(): Promise<ServiceResult<Pilikart
   if (!supabase) return { status: 'not_configured', data: [], message: error };
 
   const selectCandidates = [
+    PILIKART_ORDER_SELECT_WITH_CANCELLED,
     PILIKART_ORDER_SELECT_WITH_CART,
     PILIKART_ORDER_SELECT_FULL,
     PILIKART_ORDER_SELECT_NO_CANCEL_REASON,
@@ -731,8 +808,11 @@ export async function adminUpdatePilikartOrderStatus(
   if (trimmedNote) {
     payload.note = trimmedNote;
   }
-  if (status === 'Cancelled' && trimmedReason) {
-    payload.cancel_reason = trimmedReason;
+  if (status === 'Cancelled') {
+    payload.cancelled_at = new Date().toISOString();
+    if (trimmedReason) {
+      payload.cancel_reason = trimmedReason;
+    }
   }
 
   let { data: updatedRows, error: dbError } = await supabase
@@ -741,23 +821,52 @@ export async function adminUpdatePilikartOrderStatus(
     .eq('id', orderId)
     .select('id');
 
-  if (dbError && isMissingColumnError(dbError) && /cancel_reason/i.test(dbError.message ?? '')) {
+  if (dbError && isMissingColumnError(dbError)) {
     const fallbackPayload: Record<string, unknown> = {
       status,
       updated_at: new Date().toISOString(),
     };
-    if (status === 'Cancelled' && trimmedReason) {
-      fallbackPayload.note = trimmedNote
-        ? `${trimmedNote} | Cancelled: ${trimmedReason}`
-        : `Cancelled: ${trimmedReason}`;
-    } else if (trimmedNote) {
+    const msg = dbError.message ?? '';
+    if (status === 'Cancelled') {
+      if (!/cancelled_at/i.test(msg)) {
+        fallbackPayload.cancelled_at = new Date().toISOString();
+      }
+      if (trimmedReason) {
+        if (/cancel_reason/i.test(msg)) {
+          fallbackPayload.note = trimmedNote
+            ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+            : `Cancelled: ${trimmedReason}`;
+        } else {
+          fallbackPayload.cancel_reason = trimmedReason;
+        }
+      }
+    }
+    if (trimmedNote && !('note' in fallbackPayload)) {
       fallbackPayload.note = trimmedNote;
     }
-    const retry = await supabase
+    let retry = await supabase
       .from('pilikart_orders')
       .update(fallbackPayload)
       .eq('id', orderId)
       .select('id');
+    if (retry.error && isMissingColumnError(retry.error)) {
+      const minimalPayload: Record<string, unknown> = {
+        status,
+        updated_at: new Date().toISOString(),
+      };
+      if (status === 'Cancelled' && trimmedReason) {
+        minimalPayload.note = trimmedNote
+          ? `${trimmedNote} | Cancelled: ${trimmedReason}`
+          : `Cancelled: ${trimmedReason}`;
+      } else if (trimmedNote) {
+        minimalPayload.note = trimmedNote;
+      }
+      retry = await supabase
+        .from('pilikart_orders')
+        .update(minimalPayload)
+        .eq('id', orderId)
+        .select('id');
+    }
     updatedRows = retry.data;
     dbError = retry.error;
   }
@@ -778,6 +887,136 @@ export async function adminUpdatePilikartOrderStatus(
       data: null,
       message: 'RLS/UPDATE blocked: no rows were updated in public.pilikart_orders.',
     };
+  }
+
+  // Insert deduplicated delivery_alert notification so member sees an instant pop-up
+  try {
+    let { data: orderRow, error: orderReadErr } = await supabase
+      .from('pilikart_orders')
+      .select('user_id, product_name, product_image, order_number, note, cancel_reason')
+      .eq('id', orderId)
+      .maybeSingle();
+
+    if (orderReadErr && isMissingColumnError(orderReadErr)) {
+      const retryOrder = await supabase
+        .from('pilikart_orders')
+        .select('user_id, product_name, product_image, order_number, note')
+        .eq('id', orderId)
+        .maybeSingle();
+      orderRow = retryOrder.data as typeof orderRow;
+      orderReadErr = retryOrder.error;
+    }
+
+    if (orderReadErr) {
+      console.warn('Could not read Pilikart order for delivery_alert:', orderReadErr);
+    }
+
+    const userId = typeof orderRow?.user_id === 'string' ? orderRow.user_id : null;
+    if (userId) {
+      const cutoffIso = new Date(Date.now() - 15_000).toISOString();
+      let hasRefIdColumn = true;
+      let { data: recentAlerts, error: dedupErr } = await supabase
+        .from('notifications')
+        .select('id, body')
+        .eq('user_id', userId)
+        .eq('type', 'delivery_alert')
+        .eq('ref_id', orderId)
+        .eq('is_read', false)
+        .gte('created_at', cutoffIso)
+        .limit(5);
+
+      if (dedupErr && isMissingColumnError(dedupErr)) {
+        hasRefIdColumn = false;
+        const fallbackDedup = await supabase
+          .from('notifications')
+          .select('id, body')
+          .eq('user_id', userId)
+          .eq('type', 'delivery_alert')
+          .eq('is_read', false)
+          .gte('created_at', cutoffIso)
+          .limit(10);
+        recentAlerts = fallbackDedup.data;
+        dedupErr = fallbackDedup.error;
+      }
+
+      if (dedupErr) {
+        console.warn('Could not check recent Pilikart delivery_alert rows:', dedupErr);
+      }
+
+      const alreadySent = (recentAlerts ?? []).some((row) => {
+        if (typeof row.body !== 'string') return false;
+        try {
+          const parsed = JSON.parse(row.body) as { status?: string; order_id?: string };
+          if (parsed.status !== status) return false;
+          if (!hasRefIdColumn && parsed.order_id && parsed.order_id !== orderId) return false;
+          return true;
+        } catch {
+          return false;
+        }
+      });
+
+      if (!alreadySent) {
+        const isAlarm = status === 'Out for Delivery' || status === 'Delivered';
+        const productTitle =
+          typeof orderRow?.product_name === 'string' && orderRow.product_name.trim()
+            ? orderRow.product_name.trim()
+            : 'Pilikart Store Order';
+        const productPhoto = sanitizeExternalUrl(
+          typeof orderRow?.product_image === 'string' ? orderRow.product_image : null,
+        );
+        const orderNumber =
+          typeof orderRow?.order_number === 'string' && orderRow.order_number.trim()
+            ? orderRow.order_number.trim()
+            : orderId.slice(0, 8).toUpperCase();
+        const sellerNoteText =
+          trimmedNote ||
+          trimmedReason ||
+          (typeof orderRow?.note === 'string' && orderRow.note.trim() ? orderRow.note.trim() : null);
+
+        const title =
+          status === 'Out for Delivery'
+            ? `Out for Delivery: ${productTitle}`
+            : status === 'Delivered'
+              ? `Order Delivered: ${productTitle}`
+              : `Order Update (${status}): ${orderNumber}`;
+
+        const insertPayload: Record<string, unknown> = {
+          user_id: userId,
+          type: 'delivery_alert',
+          title,
+          body: JSON.stringify({
+            order_id: orderId,
+            status,
+            is_alarm: isAlarm,
+            product_title: productTitle,
+            product_photo: productPhoto,
+            courier: 'Pilikart Express',
+            seller_note: sellerNoteText,
+            source_table: 'pilikart_orders',
+          }),
+          is_read: false,
+        };
+        if (hasRefIdColumn) {
+          insertPayload.ref_id = orderId;
+        }
+
+        let { error: notifyInsertErr } = await supabase
+          .from('notifications')
+          .insert(insertPayload);
+
+        if (notifyInsertErr && isMissingColumnError(notifyInsertErr) && 'ref_id' in insertPayload) {
+          delete insertPayload.ref_id;
+          const retryInsert = await supabase.from('notifications').insert(insertPayload);
+          notifyInsertErr = retryInsert.error;
+        }
+
+        if (notifyInsertErr) {
+          console.warn('Could not insert Pilikart delivery_alert notification:', notifyInsertErr);
+        }
+      }
+    }
+  } catch (notifyErr) {
+    console.warn('Could not insert Pilikart delivery_alert notification:', notifyErr);
   }
 
   return { status: 'success', data: null };

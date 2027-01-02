@@ -12,7 +12,11 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
+import {
+  formatRewardsPaymentLabel,
+  getCategoryFulfillmentMeta,
+  PROMO_PAYMENT_SUMMARY_LABEL,
+} from '../../config/categoryMeta';
 import { useBackNavigation } from '../../hooks/useBackNavigation';
 import { fetchApprovedProductReviews } from '../../services/memberService';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
@@ -34,6 +38,7 @@ import {
   RewardCheckoutView,
   type CheckoutDraft,
 } from './RewardCheckoutView';
+import { OrderPlacedCelebrationModal } from './OrderPlacedCelebrationModal';
 import { OrderSuccessView, type OrderSuccessData } from './OrderSuccessView';
 
 interface ProductDetailViewProps {
@@ -87,6 +92,7 @@ export function ProductDetailView({
     createInitialCheckoutDraft(safeAddresses, profile),
   );
   const [completedOrder, setCompletedOrder] = useState<OrderSuccessData | null>(null);
+  const [celebrationOpen, setCelebrationOpen] = useState(false);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [reviewLightbox, setReviewLightbox] = useState<{
     url: string;
@@ -224,14 +230,35 @@ export function ProductDetailView({
     }
   };
 
-  // Step 3: Order Successful Screen
+  // Step 3: Order Successful Screen + Confetti Celebration Modal
   if (step === 'success' && completedOrder) {
     return (
-      <OrderSuccessView
-        order={completedOrder}
-        onViewOrders={() => void onViewOrders()}
-        onBackToRewards={() => void onBackToRewards()}
-      />
+      <>
+        <OrderSuccessView
+          order={completedOrder}
+          onViewOrders={() => void onViewOrders()}
+          onBackToRewards={() => void onBackToRewards()}
+        />
+        <OrderPlacedCelebrationModal
+          open={celebrationOpen}
+          data={{
+            productImage: completedOrder.imageUrl,
+            productName: completedOrder.productName,
+            orderNumber: completedOrder.orderNumber,
+            paymentSummary:
+              completedOrder.paymentMethod ||
+              (isPromo
+                ? PROMO_PAYMENT_SUMMARY_LABEL
+                : formatRewardsPaymentLabel(completedOrder.totalPoints)),
+            storeBadge: isPromo ? 'Lazada Piligayon' : 'Pinduoduo Store',
+          }}
+          onViewOrders={() => {
+            setCelebrationOpen(false);
+            void onViewOrders();
+          }}
+          onClose={() => setCelebrationOpen(false)}
+        />
+      </>
     );
   }
 
@@ -250,6 +277,7 @@ export function ProductDetailView({
         onBack={handleCheckoutBack}
         onOrderSuccess={(order) => {
           setCompletedOrder(order);
+          setCelebrationOpen(true);
           setStep('success');
           if (onOrderRedeemed) {
             void onOrderRedeemed();
@@ -481,6 +509,11 @@ export function ProductDetailView({
                     ? `${categoryMeta.estimatedDelivery} · J&T Express / Flash Express • Assigned by Seller`
                     : `${categoryMeta.estimatedDelivery} · J&T Express`}
                 </span>
+              </p>
+              <p className="rounded-lg border border-[#E6C782] bg-[#FFF6DF] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[#7A5416]">
+                {isPromo
+                  ? PROMO_PAYMENT_SUMMARY_LABEL
+                  : formatRewardsPaymentLabel(requiredPoints)}
               </p>
             </div>
           </section>
@@ -802,6 +835,12 @@ export function ProductDetailView({
                 <span className="rounded-full border border-[#E9D3A1] bg-[#FAF5EA] px-3 py-0.5 text-[12px] font-bold text-[#7A5416] tabular-nums">
                   1 item
                 </span>
+              </div>
+
+              <div className="rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3.5 py-2.5 text-[12px] font-semibold leading-snug text-[#7A5416]">
+                {isPromo
+                  ? PROMO_PAYMENT_SUMMARY_LABEL
+                  : formatRewardsPaymentLabel(requiredPoints)}
               </div>
             </div>
 

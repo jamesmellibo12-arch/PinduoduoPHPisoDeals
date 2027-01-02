@@ -36,10 +36,12 @@ import {
 } from '../../services/memberService';
 import { sanitizeExternalUrl } from '../../utils/urlSafety';
 import {
+  formatRewardsPaymentLabel,
   getCategoryFulfillmentMeta,
   PROMO_COURIER_ASSIGNED_LABEL,
   PROMO_ESTIMATED_DELIVERY,
   PROMO_ORIGIN,
+  PROMO_PAYMENT_SUMMARY_LABEL,
   PROMO_PRICE_LABEL,
   REWARD_ESTIMATED_DELIVERY,
   REWARD_ORIGIN,
@@ -695,7 +697,17 @@ export function OrdersView({
       cancelled: 0,
       reviews: 0,
     };
+    const twoDaysMs = 48 * 60 * 60 * 1000;
+    const now = Date.now();
     unifiedOrders.forEach((entry) => {
+      if (entry.tab === 'cancelled') {
+        const cancelledAtRaw =
+          entry.order.cancelled_at || entry.order.updated_at || entry.order.created_at;
+        const cancelledMs = new Date(cancelledAtRaw).getTime();
+        if (Number.isFinite(cancelledMs) && now - cancelledMs >= twoDaysMs) {
+          return;
+        }
+      }
       counts[entry.tab] += 1;
     });
     return counts;
@@ -1256,18 +1268,28 @@ export function OrdersView({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#EFE6DC]">
                     {isPromo ? (
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
-                          {PROMO_PRICE_LABEL} Promo
-                        </span>
-                        <span className="rounded-full bg-[#EAF7F1] px-2 py-0.5 text-[10px] font-bold text-[#0F7B55]">
-                          Free Delivery
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
+                            {PROMO_PRICE_LABEL} Promo
+                          </span>
+                          <span className="rounded-full bg-[#EAF7F1] px-2 py-0.5 text-[10px] font-bold text-[#0F7B55]">
+                            Free Delivery
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-[#7A5416] leading-snug">
+                          {PROMO_PAYMENT_SUMMARY_LABEL}
                         </span>
                       </div>
                     ) : (
-                      <span className="font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
-                        {order.total_points.toLocaleString()} pts
-                      </span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-display text-[15px] font-extrabold text-[#B8142C] tabular-nums">
+                          {order.total_points.toLocaleString()} pts
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#0F7B55] leading-snug">
+                          {formatRewardsPaymentLabel(order.total_points)}
+                        </span>
+                      </div>
                     )}
                     <div className="flex flex-wrap items-center gap-2">
                       {order.status === 'Delivered' && !submittedReview ? (
@@ -1401,6 +1423,9 @@ export function OrdersView({
                       <span className="font-semibold text-[#1A1615]">{assignedCourier}</span>
                       <span className="text-[10px] text-[#64748B]">(Assigned by Seller)</span>
                     </div>
+                    <p className="rounded-lg border border-[#E6C782] bg-[#FFF8E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#7A5416] leading-snug">
+                      {PROMO_PAYMENT_SUMMARY_LABEL}
+                    </p>
                     <p className="text-[11px] text-[#475569]">{PROMO_COURIER_ASSIGNED_LABEL}</p>
                     <div className="flex items-center gap-2">
                       <MapPin className="h-4 w-4 shrink-0 text-[#0057C2]" aria-hidden="true" />
@@ -1436,6 +1461,9 @@ export function OrdersView({
                       {renderTrackingCourierBadge(assignedCourier)}
                     </div>
                   </div>
+                  <p className="rounded-lg border border-[#A8DDC6] bg-[#EAF7F1] px-2.5 py-1.5 text-[11px] font-semibold text-[#0F7B55] leading-snug">
+                    {formatRewardsPaymentLabel(trackingOrder.total_points)}
+                  </p>
                   {trackingOrder.status !== 'Cancelled' ? (
                     <div className="space-y-1 text-[12px] text-[#5E4E33]">
                       <div className="flex items-center gap-2">

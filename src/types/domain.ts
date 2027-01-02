@@ -724,11 +724,16 @@ export interface PilikartOrderCartItem {
   image_url: string | null;
 }
 
+export const PILIKART_BADGE_TAGS = ['Best Seller', 'VIP Pick', 'Hot Sell'] as const;
+export type PilikartBadgeTag = (typeof PILIKART_BADGE_TAGS)[number];
+
 export interface PilikartProduct {
   id: string;
   name: string;
   description: string;
   price_php: number;
+  original_price_php?: number | null;
+  badge_label?: string | null;
   stock: number;
   rating: number;
   sold_count: number;
@@ -761,6 +766,7 @@ export interface PilikartOrder {
   status: PilikartOrderStatus | string;
   gcash_proof_url?: string | null;
   cancel_reason?: string | null;
+  cancelled_at?: string | null;
   note?: string | null;
   created_at: string;
   updated_at?: string;

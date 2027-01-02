@@ -9,7 +9,11 @@ import {
   getProvinces,
   getRegions,
 } from '../../data/phLocations';
-import { getCategoryFulfillmentMeta } from '../../config/categoryMeta';
+import {
+  formatRewardsPaymentLabel,
+  getCategoryFulfillmentMeta,
+  PROMO_PAYMENT_SUMMARY_LABEL,
+} from '../../config/categoryMeta';
 import { playRedeemSound } from '../../lib/soundEffects';
 import { redeemPromoWithTicket, redeemReward, saveShippingAddress } from '../../services/memberService';
 import {
@@ -304,7 +308,7 @@ export function RewardCheckoutView({
           priceLabel: categoryMeta.formatPrice(requiredPoints),
           origin: categoryMeta.origin,
           currencyLabel: 'Ticket',
-          paymentMethod: `₱${PROMO_PESO_PRICE} COD • Assigned by Seller (1 Ticket used)`,
+          paymentMethod: PROMO_PAYMENT_SUMMARY_LABEL,
         });
         return;
       }
@@ -337,6 +341,7 @@ export function RewardCheckoutView({
         priceLabel: categoryMeta.formatPrice(requiredPoints),
         origin: categoryMeta.origin,
         currencyLabel: 'pts',
+        paymentMethod: formatRewardsPaymentLabel(requiredPoints),
       });
     } catch (err) {
       setErrorMsg(
@@ -653,11 +658,11 @@ export function RewardCheckoutView({
 
         {/* Payment & Wallet Breakdown */}
         <section className="rounded-2xl border border-[#E8DAC0] bg-[#FAF5EA] p-4 space-y-2 text-[13px]">
-          {isPromo ? (
-            <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold text-[#7A5416]">
-              Payment: <strong>₱{PROMO_PESO_PRICE} + 1 Ticket</strong> · Courier assigned by Seller
-            </div>
-          ) : null}
+          <div className="mb-1 rounded-xl border border-[#E6C782] bg-[#FFF8E6] px-3 py-2 text-[12px] font-semibold leading-snug text-[#7A5416]">
+            {isPromo
+              ? PROMO_PAYMENT_SUMMARY_LABEL
+              : formatRewardsPaymentLabel(requiredPoints)}
+          </div>
           <div className="flex justify-between text-[#5E4E33]">
             <span>Item Total (Qty: 1)</span>
             <span className="font-display font-bold text-[#1A1615] tabular-nums">

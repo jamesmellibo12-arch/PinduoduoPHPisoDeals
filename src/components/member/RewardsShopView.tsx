@@ -22,6 +22,7 @@ interface RewardsShopViewProps {
   availablePoints: number;
   loading: boolean;
   onOverlayChange?: (isOpen: boolean) => void;
+  onReturnTabChange?: (tab: 'rewards' | null) => void;
   onRedeemed: () => Promise<void>;
   onViewOrders: () => Promise<void>;
 }
@@ -99,6 +100,7 @@ export function RewardsShopView({
   availablePoints,
   loading,
   onOverlayChange,
+  onReturnTabChange,
   onRedeemed,
   onViewOrders,
 }: RewardsShopViewProps) {
@@ -201,10 +203,11 @@ export function RewardsShopView({
 
   useEffect(() => {
     onOverlayChange?.(isViewingItem);
+    onReturnTabChange?.(isViewingItem ? 'rewards' : null);
     return () => {
       onOverlayChange?.(false);
     };
-  }, [isViewingItem, onOverlayChange]);
+  }, [isViewingItem, onOverlayChange, onReturnTabChange]);
 
   const orderedProducts = useMemo(() => {
     const rankMap = new Map<string, number>();
@@ -241,6 +244,7 @@ export function RewardsShopView({
 
   const openProductDetail = (product: ProductWithDetails) => {
     savedScrollYRef.current = window.scrollY;
+    onReturnTabChange?.('rewards');
     setSelectedProduct(product);
   };
 
@@ -253,17 +257,20 @@ export function RewardsShopView({
 
   const handleCloseDetail = () => {
     setSelectedProduct(null);
+    onReturnTabChange?.(null);
     restoreScrollPosition();
   };
 
   const handleBackToRewards = async () => {
     setSelectedProduct(null);
+    onReturnTabChange?.(null);
     restoreScrollPosition();
     await onRedeemed();
   };
 
   const handleViewOrders = async () => {
     setSelectedProduct(null);
+    onReturnTabChange?.(null);
     await onViewOrders();
   };
 
