@@ -63,6 +63,8 @@ const QUICK_TOPICS = [
   'Promo (₱45)',
   'Pilikart Store',
   'Rewards (100 pts)',
+  'Reviews Tab',
+  'Delivery Alerts',
   'Video Tab',
   'Daily Check-In',
   'Welcome Voucher',
@@ -77,6 +79,8 @@ const GUEST_QUICK_TOPICS = [
   'Promo (₱45)',
   'Pilikart Store',
   'Rewards (100 pts)',
+  'Reviews Tab',
+  'Delivery Alerts',
   'Video Tab',
   'Daily Check-In',
   'Welcome Voucher',
@@ -591,16 +595,100 @@ function buildPilikartReply(
 
   if (lang === 'bis') {
     return {
-      text: `Maayong adlaw${hi} ug God bless! Nalipay kaayo ko nga mo-share bahin sa Pilikart Store! 🛒\n\n• Makit-an ubos sa Daily Check-In sa Home tab (walay Points o Tickets nga kinahanglan!)\n• Delivery: Pilikart Express — Free Delivery, Today - Tomorrow para sa Piligayon, Balubal, ug Kibaga lamang\n• Full-screen My Cart: Naa kay checkboxes, stock-capped quantity stepper (+ / -), Add to Cart, ug Buy Now\n• Reorder: Sa Delivered o Cancelled nga Pilikart orders sa Orders tab, pwede ka mag-one-tap Reorder\n• Payment: Cash on Delivery (COD) o GCash (09618768471 - JM) uban ang required receipt proof upload (+ Preview / Change Photo sa checkout)\n\nI-tap lang ang Pilikart Store card sa Home aron makapalit dayon! Panalanginan ka sa Ginoo! 🙏`,
+      text: `Maayong adlaw${hi} ug God bless! Nalipay kaayo ko nga mo-share bahin sa Pilikart Store! 🛒\n\n• Makit-an ubos sa Daily Check-In sa Home tab (walay Points o Tickets nga kinahanglan!)\n• Delivery: Pilikart Express — Free Delivery para sa Piligayon, Balubal, ug Kibaga lamang\n• 6:00 PM same-day cutoff: Orders before 6:00 PM i-schedule para same-day / next delivery run; human sa 6:00 PM i-apil sa sunod adlaw\n• Option Sheet & Full-screen My Cart: Naa kay Color/Size picker ("Default" pre-selected), stock-capped quantity stepper (+ / -), Add to Cart, ug Proceed / Buy Now\n• Reorder: Sa Delivered o Cancelled nga Pilikart orders sa Orders tab, pwede ka mag-one-tap Reorder\n• Payment: Cash on Delivery (COD) o GCash (09618768471 - JM) uban ang required receipt proof upload (+ Preview / Change Photo sa checkout)\n\nI-tap lang ang Pilikart Store card sa Home aron makapalit dayon! Panalanginan ka sa Ginoo! 🙏`,
     };
   }
   if (lang === 'tl') {
     return {
-      text: `Magandang araw${hi} at God bless! Masaya akong ibahagi ang tungkol sa Pilikart Store! 🛒\n\n• Makikita sa ilalim ng Daily Check-In sa Home tab (walang Points o Tickets na kailangan!)\n• Delivery: Pilikart Express — Free Delivery, Today - Tomorrow eksklusibo para sa Piligayon, Balubal, at Kibaga\n• Full-screen My Cart: May checkboxes, stock-capped quantity stepper (+ / -), Add to Cart, at Buy Now\n• Reorder: Sa Delivered o Cancelled na Pilikart orders sa Orders tab, may one-tap Reorder button\n• Payment: Cash on Delivery (COD) o GCash (09618768471 - JM) na may required receipt proof upload (+ Preview / Change Photo sa checkout)\n\nI-tap lang ang Pilikart Store card sa Home para mag-order agad! God bless! 🙏`,
+      text: `Magandang araw${hi} at God bless! Masaya akong ibahagi ang tungkol sa Pilikart Store! 🛒\n\n• Makikita sa ilalim ng Daily Check-In sa Home tab (walang Points o Tickets na kailangan!)\n• Delivery: Pilikart Express — Free Delivery eksklusibo para sa Piligayon, Balubal, at Kibaga\n• 6:00 PM same-day cutoff: Ang orders bago mag-6:00 PM ay kasama sa same-day / susunod na biyahe; pagkatapos ng 6:00 PM ay susunod na araw na\n• Option Sheet at Full-screen My Cart: May Color/Size picker ("Default" pre-selected), stock-capped quantity stepper (+ / -), Add to Cart, at Proceed / Buy Now\n• Reorder: Sa Delivered o Cancelled na Pilikart orders sa Orders tab, may one-tap Reorder button\n• Payment: Cash on Delivery (COD) o GCash (09618768471 - JM) na may required receipt proof upload (+ Preview / Change Photo sa checkout)\n\nI-tap lang ang Pilikart Store card sa Home para mag-order agad! God bless! 🙏`,
     };
   }
   return {
-    text: `God bless you${hi}! Here's everything you need to know about Pilikart Store! 🛒\n\n• Located right below Daily Check-In on your Home tab (no Points or Tickets required!)\n• Delivery: Pilikart Express — Free Delivery, Today - Tomorrow exclusively for Piligayon, Balubal, and Kibaga\n• Full-screen My Cart: Includes item checkboxes, stock-capped quantity stepper (+ / -), Add to Cart, and Buy Now\n• Reorder: Delivered and Cancelled Pilikart orders in your Orders tab include a one-tap Reorder button\n• Payment: Cash on Delivery (COD) or GCash (09618768471 - JM) with required receipt proof upload (+ Preview / Change Photo at checkout)\n\nJust tap the Pilikart Store card on Home to browse and order locally! 🙏`,
+    text: `God bless you${hi}! Here's everything you need to know about Pilikart Store! 🛒\n\n• Located right below Daily Check-In on your Home tab (no Points or Tickets required!)\n• Delivery: Pilikart Express — Free Delivery exclusively for Piligayon, Balubal, and Kibaga\n• 6:00 PM same-day cutoff: Orders placed before 6:00 PM qualify for same-day delivery; orders after 6:00 PM are delivered the next day\n• Option Sheet & Full-screen My Cart: Color/Size picker ("Default" pre-selected), stock-capped quantity stepper (+ / -), Add to Cart, and Proceed / Buy Now\n• Reorder: Delivered and Cancelled Pilikart orders in your Orders tab include a one-tap Reorder button\n• Payment: Cash on Delivery (COD) or GCash (09618768471 - JM) with required receipt proof upload (+ Preview / Change Photo at checkout)\n\nJust tap the Pilikart Store card on Home to browse and order locally! 🙏`,
+  };
+}
+
+function isReviewsQuery(q: string): boolean {
+  return (
+    q.includes('review') ||
+    q.includes('rate') ||
+    q.includes('rating') ||
+    q.includes('star') ||
+    q.includes('feedback') ||
+    q.includes('comment')
+  );
+}
+
+function isDeliveryAlertQuery(q: string): boolean {
+  return (
+    q.includes('alarm') ||
+    q.includes('chime') ||
+    q.includes('pop-up') ||
+    q.includes('popup') ||
+    q.includes('delivery alert') ||
+    q.includes('out for delivery') ||
+    q.includes('sound')
+  );
+}
+
+function isNavigationQuery(q: string): boolean {
+  return (
+    q.includes('back button') ||
+    q.includes('← back') ||
+    q.includes('step-by-step') ||
+    q.includes('jump to home') ||
+    q.includes('navigate')
+  );
+}
+
+function buildReviewsReply(lang: ReplyLanguage, displayName?: string): { text: string } {
+  const hi = displayName ? `, ${displayName}` : '';
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${hi} ug God bless! Sa Reviews tab sulod sa My Orders, pwede ka mag-rate sa imong Delivered orders gikan sa Pinduoduo Store, Lazada Piligayon, ug Pilikart Store! ⭐\n\n• 1–5 stars rating + comment\n• Pwede ka mag-upload og hangtod 3 ka photos (auto-WebP) O 1 ka video\n• Makita dayon ang imong review sa Reviews tab, ug kung ma-approve na sa Admin, mogawas pud kini sa Product Detail page aron makatabang sa ubang members! 🙏`,
+    };
+  }
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${hi} at God bless! Sa Reviews tab sa loob ng My Orders, pwede kang mag-rate ng iyong Delivered orders mula sa Pinduoduo Store, Lazada Piligayon, at Pilikart Store! ⭐\n\n• 1–5 stars rating + comment\n• Pwede kang mag-upload ng hanggang 3 photos (auto-WebP) O 1 video\n• Makikita agad ang iyong review sa Reviews tab, at kapag na-approve ng Admin ay lalabas din ito sa Product Detail page! 🙏`,
+    };
+  }
+  return {
+    text: `God bless you${hi}! Inside the Orders → Reviews tab, you can rate any Delivered order across Pinduoduo Store, Lazada Piligayon, and Pilikart Store! ⭐\n\n• 1–5 star rating + written comment\n• Attach up to 3 photos (auto-compressed WebP) OR 1 video\n• Your submitted review appears in the Reviews tab immediately, and once approved by our Admin it shows on the product page for fellow members! 🙏`,
+  };
+}
+
+function buildDeliveryAlertsReply(lang: ReplyLanguage, displayName?: string): { text: string } {
+  const hi = displayName ? `, ${displayName}` : '';
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${hi} ug God bless! Naa tay live Delivery Status Alert pop-up para sa tanang orders (Pinduoduo Store, Lazada Piligayon, ug Pilikart Store)! 🔔\n\n• Kung ang status mahimong "Out for Delivery" o "Delivered", naay high-visibility pop-up ug repeating gentle alarm chime aron dili gyud ka masipyat\n• Para sa ubang status updates, usa ka gentle chime ang motingog\n• I-tap lang ang bell / sound toggle sa top header kung gusto nimo i-mute o i-unmute! 🙏`,
+    };
+  }
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${hi} at God bless! May live Delivery Status Alert pop-up tayo para sa lahat ng orders (Pinduoduo Store, Lazada Piligayon, at Pilikart Store)! 🔔\n\n• Kapag naging "Out for Delivery" o "Delivered" ang order, lalabas ang malinaw na pop-up na may repeating gentle alarm chime\n• Para sa ibang status updates, isang gentle chime ang tutunog\n• Sumusunod ito sa sound toggle sa top header! 🙏`,
+    };
+  }
+  return {
+    text: `God bless you${hi}! We have live Delivery Status Alert pop-ups across all 3 stores (Pinduoduo Store, Lazada Piligayon, and Pilikart Store)! 🔔\n\n• "Out for Delivery" and "Delivered" trigger a high-visibility pop-up with a repeating gentle alarm chime so you never miss your rider\n• Other status updates play a single gentle chime\n• All chimes respect the sound toggle right in your top header! 🙏`,
+  };
+}
+
+function buildNavigationReply(lang: ReplyLanguage, displayName?: string): { text: string } {
+  const hi = displayName ? `, ${displayName}` : '';
+  if (lang === 'bis') {
+    return {
+      text: `Maayong adlaw${hi} ug God bless! Step-by-step na ang atoang ← Back button ug Android Back: 🔙\n• Gikan sa Product Detail → mobalik diretso sa Rewards Shop list (o Pilikart Store list)\n• Gikan sa Order Detail / Tracking / Review → mobalik diretso sa My Orders sa imong current tab (Processing, Shipped, Delivered, Cancelled, o Reviews)\n• Gikan sa Pilikart Option Sheet / Checkout / Cart → mobalik og usa ka step lang, dili mo-jump diretso sa Home! 🙏`,
+    };
+  }
+  if (lang === 'tl') {
+    return {
+      text: `Magandang araw${hi} at God bless! Step-by-step na ang ating ← Back button at Android Back: 🔙\n• Mula sa Product Detail → babalik agad sa Rewards Shop list (o Pilikart Store list)\n• Mula sa Order Detail / Tracking / Review → babalik agad sa My Orders sa iyong active tab (Processing, Shipped, Delivered, Cancelled, o Reviews)\n• Mula sa Pilikart Option Sheet / Checkout / Cart → isang step pabalik lang at hindi tatalon agad sa Home! 🙏`,
+    };
+  }
+  return {
+    text: `God bless you${hi}! Our ← Back button and Android hardware Back now work strictly step-by-step: 🔙\n• Product Detail → returns straight to the Rewards Shop or Pilikart Store list (preserving your category & scroll)\n• Order Detail / Tracking / Review → returns to My Orders on your current sub-tab (Processing, Shipped, Delivered, Cancelled, or Reviews)\n• Pilikart Option Sheet / Checkout / Cart → steps back one level at a time instead of jumping straight to Home! 🙏`,
   };
 }
 
@@ -757,11 +845,11 @@ function buildCasualReply(
   if (q.includes('who are you') || q.includes('what can you do')) {
     if (lang === 'bis') {
       return {
-        text: `Maayong adlaw${hi} ug God bless! Ako si Samantha, imong friendly Customer Service agent sa PINDUODUO PH. 🙏\nMakatabang ko nimo sa live Points ug Tickets balance (+ Ticket History tupad sa Points History sa Profile), Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery via Seller-assigned J&T / Flash Express), Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD para sa Piligayon, Balubal, Kibaga), Rewards (100 pts), Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, Forgot Password help, ug info sa atoang founders. Pangutana lang bisan unsa!`,
+        text: `Maayong adlaw${hi} ug God bless! Ako si Samantha, imong friendly Customer Service agent sa PINDUODUO PH. 🙏\nMakatabang ko nimo sa live Points ug Tickets balance (+ Ticket History tupad sa Points History sa Profile), Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · Lazada Piligayon), Pilikart Store (Piligayon, Balubal, Kibaga · 6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts · Pinduoduo Store), Reviews tab (1–5 stars + hangtod 3 photos o 1 video), delivery alarm pop-ups, step-by-step ← Back navigation, Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, ug Forgot Password help!`,
       };
     }
     return {
-      text: `God bless you${hi}! I'm Samantha, your friendly Customer Service agent at PINDUODUO PH. 🙏\nI can help with your live Points & Tickets balances (+ Ticket History beside Points History on Profile), Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery via Seller-assigned J&T / Flash Express), Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD for Piligayon, Balubal, and Kibaga), Rewards (100 pts), Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, Forgot Password help, and our founders.`,
+      text: `God bless you${hi}! I'm Samantha, your friendly Customer Service agent at PINDUODUO PH. 🙏\nI can help with your live Points & Tickets balances (+ Ticket History beside Points History on Profile), Top 5 Leaderboard, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · Lazada Piligayon), Pilikart Store (Piligayon, Balubal, Kibaga · 6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts · Pinduoduo Store), Reviews tab (1–5 stars + up to 3 photos or 1 video), delivery alarm pop-ups, step-by-step ← Back navigation, Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, and Forgot Password help.`,
     };
   }
 
@@ -909,6 +997,18 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
     return buildRewardsOverviewReply(lang);
   }
 
+  if (isReviewsQuery(q)) {
+    return buildReviewsReply(lang);
+  }
+
+  if (isDeliveryAlertQuery(q)) {
+    return buildDeliveryAlertsReply(lang);
+  }
+
+  if (isNavigationQuery(q)) {
+    return buildNavigationReply(lang);
+  }
+
   if (isCasualChatOrGreeting(q)) {
     return buildCasualReply(query, lang);
   }
@@ -917,10 +1017,10 @@ function buildGuestReply(query: string): { text: string; showMessengerCta?: bool
     showMessengerCta: true,
     text:
       lang === 'bis'
-        ? `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts), Video tab (30s watch reward + 6 reactions), Gift Codes (with expiry), Invite a Friend, ug founder info. Para sa account check o diretso nga tabang gikan sa Admin, i-tap lang ang "Message Admin on Messenger" sa ubos (ayaw i-post ang imong password sa public chat).`
+        ? `Maayong adlaw ug God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · Lazada Piligayon), Pilikart Store (6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts · Pinduoduo Store), Reviews tab (1–5 stars + hangtod 3 photos o 1 video), delivery alarm pop-ups, step-by-step ← Back navigation, Video tab (30s watch reward + 6 reactions), Gift Codes, Invite a Friend, ug founder info. Para sa account check o diretso nga tabang gikan sa Admin, i-tap lang ang "Message Admin on Messenger" sa ubos (ayaw i-post ang imong password sa public chat).`
         : lang === 'tl'
-          ? `Magandang araw at God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts), Video tab (30s watch reward + 6 reactions), Gift Codes (with expiry), Invite a Friend, at founder info. Para sa direktang tulong mula sa Admin, i-tap ang "Message Admin on Messenger" sa ibaba (huwag i-post ang password sa public chat).`
-          : `God bless you! This is Samantha. 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery), Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts), Video tab (30s watch reward + 6 reactions), Gift Codes (with expiry), Invite a Friend, and founder info. For account checks or direct help from our Admin, tap "Message Admin on Messenger" below (never post your password publicly).`,
+          ? `Magandang araw at God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · Lazada Piligayon), Pilikart Store (6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts · Pinduoduo Store), Reviews tab (1–5 stars + hanggang 3 photos o 1 video), delivery alarm pop-ups, step-by-step ← Back navigation, Video tab (30s watch reward + 6 reactions), Gift Codes, Invite a Friend, at founder info. Para sa direktang tulong mula sa Admin, i-tap ang "Message Admin on Messenger" sa ibaba (huwag i-post ang password sa public chat).`
+          : `God bless you! This is Samantha. 🙏 I can help with password recovery, registration, Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · Lazada Piligayon), Pilikart Store (6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD), Rewards (100 pts · Pinduoduo Store), Reviews tab (1–5 stars + up to 3 photos or 1 video), delivery alarm pop-ups, step-by-step ← Back navigation, Video tab (30s watch reward + 6 reactions), Gift Codes, Invite a Friend, and founder info. For account checks or direct help from our Admin, tap "Message Admin on Messenger" below (never post your password publicly).`,
   };
 }
 
@@ -943,9 +1043,24 @@ function buildVerifiedReply(
     return buildLeadershipReply(lang, displayName);
   }
 
-  // Pilikart Store Local Delivery (Piligayon, Balubal, Kibaga; GCash & COD)
+  // Pilikart Store Local Delivery (Piligayon, Balubal, Kibaga; 6:00 PM cutoff; GCash & COD)
   if (isPilikartQuery(q)) {
     return buildPilikartReply(lang, displayName);
+  }
+
+  // Verified Order Reviews Tab
+  if (isReviewsQuery(q)) {
+    return buildReviewsReply(lang, displayName);
+  }
+
+  // Delivery Status Alert Pop-ups & Repeating Alarm Chime
+  if (isDeliveryAlertQuery(q)) {
+    return buildDeliveryAlertsReply(lang, displayName);
+  }
+
+  // Step-by-step Back Navigation
+  if (isNavigationQuery(q)) {
+    return buildNavigationReply(lang, displayName);
   }
 
   // Welcome Voucher
@@ -1260,18 +1375,18 @@ function buildVerifiedReply(
   if (lang === 'bis') {
     return {
       showMessengerCta: true,
-      text: `Salamat kaayo sa imong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History tupad sa Points History) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD · Piligayon, Balubal, Kibaga)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, & Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap lang ang "Message Admin on Messenger" sa ubos!`,
+      text: `Salamat kaayo sa imong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakatabang ko sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History tupad sa Points History) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · 6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Reviews tab (1–5 stars + hangtod 3 photos o 1 video), live delivery alarm pop-ups (Out for Delivery / Delivered), ug step-by-step ← Back navigation\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Invite a Friend, & Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap lang ang "Message Admin on Messenger" sa ubos!`,
     };
   }
   if (lang === 'tl') {
     return {
       showMessengerCta: true,
-      text: `Maraming salamat sa iyong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History katabi ng Points History) at Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD · Piligayon, Balubal, Kibaga)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, at Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap ang "Message Admin on Messenger" sa ibaba!`,
+      text: `Maraming salamat sa iyong mensahe, ${displayName}! God bless! Ako si Samantha. 🙏\n\nMakakatulong ako sa:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History katabi ng Points History) at Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · 6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Reviews tab (1–5 stars + hanggang 3 photos o 1 video), live delivery alarm pop-ups (Out for Delivery / Delivered), at step-by-step ← Back navigation\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Invite a Friend, at Forgot Password\n\nPara sa account check, password reset, o order verification, i-tap ang "Message Admin on Messenger" sa ibaba!`,
     };
   }
   return {
     showMessengerCta: true,
-    text: `Thank you for reaching out, ${displayName}! God bless! This is Samantha. 🙏\n\nI can help with:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History beside Points History) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (My Cart, Reorder, GCash 09618768471 - JM & COD · Piligayon, Balubal, Kibaga)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes (with expiry), Invite a Friend, & Forgot Password\n\nFor account checks, password resets, or order verification, tap "Message Admin on Messenger" below!`,
+    text: `Thank you for reaching out, ${displayName}! God bless! This is Samantha. 🙏\n\nI can help with:\n• Live wallets (${livePoints.toLocaleString()} pts · ${liveTickets.toLocaleString()} ${ticketLabel}, Ticket History beside Points History) & Top 5 Leaderboard\n• Promo (${PROMO_PRICE_LABEL} + 1 Ticket, Free Delivery · ${PROMO_ORIGIN} · ${PROMO_ESTIMATED_DELIVERY})\n• Pilikart Store (Piligayon, Balubal, Kibaga · 6:00 PM same-day cutoff · My Cart, Reorder, GCash 09618768471 - JM & COD)\n• Rewards (100 pts · ${REWARD_ORIGIN} · ${REWARD_ESTIMATED_DELIVERY})\n• Reviews tab (1–5 stars + up to 3 photos or 1 video), live delivery alarm pop-ups (Out for Delivery / Delivered), & step-by-step ← Back navigation\n• Video tab (30s watch reward + 6 reactions), Daily Check-In (6:00 AM–11:59 PM PH time), Welcome Voucher, Gift Codes, Invite a Friend, & Forgot Password\n\nFor account checks, password resets, or order verification, tap "Message Admin on Messenger" below!`,
   };
 }
 

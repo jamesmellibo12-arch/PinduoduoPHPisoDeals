@@ -48,7 +48,11 @@ export function PromoShowcasePair({
   return (
     <div className={containerClassName} aria-label={ariaLabel}>
       {/* Left column: Auto-fitting looping video (with image fallback) */}
-      <div className="relative aspect-[4/4.2] w-full overflow-hidden rounded-2xl border border-[#E9D3A1]/80 bg-[#F6EFE4] shadow-sm select-none">
+      <div
+        className={`relative aspect-[4/4.2] w-full overflow-hidden rounded-2xl border border-[#E9D3A1]/85 shadow-sm select-none ${
+          activeVideoUrl ? 'bg-black' : 'bg-[#F6EFE4]'
+        }`}
+      >
         {activeVideoUrl ? (
           <>
             <video
@@ -60,7 +64,7 @@ export function PromoShowcasePair({
               playsInline
               preload="metadata"
               onError={() => setVideoFailed(true)}
-              className="h-full w-full object-cover object-center"
+              className="h-full w-full bg-black object-contain object-center"
             />
             <button
               type="button"

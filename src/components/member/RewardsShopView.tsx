@@ -311,7 +311,7 @@ export function RewardsShopView({
         <div
           role="tablist"
           aria-label="Filter rewards by category"
-          className="flex flex-wrap items-center gap-1 rounded-xl border border-[#E9DFD5] bg-[#FAF4EB] p-1"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#E9D3A1]/85 bg-[#FAF4EB] p-1 shadow-[inset_0_1px_2px_rgba(122,9,24,0.04)]"
         >
           {(
             [
@@ -327,9 +327,9 @@ export function RewardsShopView({
               role="tab"
               aria-selected={filter === tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`press-tactile min-h-[34px] flex-1 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`press-tactile min-h-[36px] shrink-0 rounded-lg px-3.5 text-[12px] font-bold transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
                 filter === tab.id
-                  ? 'bg-[#B8142C] text-white'
+                  ? 'bg-gradient-to-b from-[#C71A34] to-[#990F23] text-white shadow-sm'
                   : 'text-[#5E5552] hover:bg-white hover:text-[#1A1615]'
               }`}
             >
@@ -394,7 +394,7 @@ export function RewardsShopView({
                 role="button"
                 tabIndex={0}
                 aria-label={`View details for ${product.name}`}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-[#E9D3A1]/70 bg-white text-left transition-all hover:border-[#C59B42] cursor-pointer card-elevated focus:outline-none focus:ring-2 focus:ring-[#B8142C]/35"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-[#E9D3A1]/80 bg-white text-left transition-all duration-150 hover:border-[#C59B42] active:scale-[0.98] cursor-pointer card-elevated focus:outline-none focus:ring-2 focus:ring-[#B8142C]/35"
               >
                 <div className="relative aspect-square w-full overflow-hidden bg-[#F6EFE4]">
                   <FadeProductImage

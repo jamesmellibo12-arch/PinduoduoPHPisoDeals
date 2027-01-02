@@ -1767,6 +1767,7 @@ export function MemberDashboard({
           onChangeLocation={() => {
             setPilikartLocationModalOpen(true);
           }}
+          onRefreshProducts={loadMemberData}
           onOrderPlaced={loadMemberData}
           onViewOrders={async () => {
             setPilikartStoreOpen(false);

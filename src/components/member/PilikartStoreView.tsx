@@ -9,6 +9,7 @@ import {
   Minus,
   Play,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
   ShoppingCart,
@@ -55,6 +56,7 @@ interface PilikartStoreViewProps {
   initialStep?: 'grid' | 'cart';
   cartSyncNonce?: number;
   onChangeLocation: () => void;
+  onRefreshProducts?: () => Promise<void> | void;
   onOrderPlaced?: () => Promise<void> | void;
   onViewOrders?: () => Promise<void> | void;
   onClose: () => void;
@@ -183,6 +185,7 @@ export function PilikartStoreView({
   initialStep = 'grid',
   cartSyncNonce = 0,
   onChangeLocation,
+  onRefreshProducts,
   onOrderPlaced,
   onViewOrders,
   onClose,
@@ -217,7 +220,30 @@ export function PilikartStoreView({
     url: string;
     type: 'photo' | 'video';
   } | null>(null);
+  const [optionSheetOpen, setOptionSheetOpen] = useState(false);
+  const [refreshingStore, setRefreshingStore] = useState(false);
   const [shuffleState, setShuffleState] = useState<PilikartSessionShuffleState>(() => {
+    try {
+      const navEntries =
+        typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
+          ? (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[])
+          : [];
+      const isPageReload = navEntries[0]?.type === 'reload';
+      if (isPageReload && products.length > 0) {
+        const fresh = {
+          ids: buildShuffledPilikartIds(products),
+          shuffledAt: Date.now(),
+        };
+        savePilikartShuffleState(fresh);
+        return fresh;
+      }
+      if (isPageReload) {
+        window.sessionStorage.removeItem(PILIKART_SESSION_ORDER_KEY);
+        return { ids: [], shuffledAt: 0 };
+      }
+    } catch {
+      // Fallback to stored shuffle state
+    }
     return loadPilikartShuffleState() ?? { ids: [], shuffledAt: 0 };
   });
   const touchStartX = useRef<number | null>(null);
@@ -230,7 +256,7 @@ export function PilikartStoreView({
   const lastReturnedAtRef = useRef<number>(0);
 
   productsRef.current = products;
-  const isAwayFromGrid = step !== 'grid' || receiptPreviewOpen;
+  const isAwayFromGrid = step !== 'grid' || receiptPreviewOpen || optionSheetOpen || Boolean(reviewLightbox);
   isAwayFromGridRef.current = isAwayFromGrid;
 
   const liveProductMap = useMemo(
@@ -372,12 +398,16 @@ export function PilikartStoreView({
   }, [checkoutSource, checkedCartItems, selectedProduct, selectedColor, selectedSize, quantity]);
 
   const handleCloseStore = useCallback(() => {
+    setOptionSheetOpen(false);
+    setReviewLightbox(null);
     setSelectedProduct(null);
     setStep('grid');
     onClose();
   }, [onClose]);
 
   const handleBackToGrid = useCallback(() => {
+    setOptionSheetOpen(false);
+    setReviewLightbox(null);
     setSelectedProduct(null);
     setCheckoutError(null);
     setGcashProofUrl(null);
@@ -398,6 +428,7 @@ export function PilikartStoreView({
   }, [checkoutSource]);
 
   const openCart = useCallback(() => {
+    setOptionSheetOpen(false);
     setCheckoutError(null);
     setStep('cart');
   }, []);
@@ -407,10 +438,45 @@ export function PilikartStoreView({
     setReceiptZoomed(false);
   }, []);
 
+  const handleRefreshAndShuffle = useCallback(async () => {
+    if (refreshingStore) return;
+    setRefreshingStore(true);
+    try {
+      if (onRefreshProducts) {
+        await onRefreshProducts();
+      }
+      const latestProducts = productsRef.current;
+      if (latestProducts.length > 0) {
+        const fresh: PilikartSessionShuffleState = {
+          ids: buildShuffledPilikartIds(latestProducts),
+          shuffledAt: Date.now(),
+        };
+        savePilikartShuffleState(fresh);
+        setShuffleState(fresh);
+      }
+      showCartToast('Refreshed & shuffled items!');
+    } finally {
+      window.setTimeout(() => setRefreshingStore(false), 350);
+    }
+  }, [onRefreshProducts, refreshingStore, showCartToast]);
+
+  useEffect(() => {
+    if (step !== 'detail') {
+      setOptionSheetOpen(false);
+    }
+  }, [step]);
+
   useBackNavigation(true, handleCloseStore);
-  useBackNavigation(step === 'detail', handleBackToGrid);
+  useBackNavigation(
+    step === 'detail' && !optionSheetOpen && !reviewLightbox,
+    handleBackToGrid,
+  );
+  useBackNavigation(
+    step === 'detail' && optionSheetOpen && !reviewLightbox,
+    () => setOptionSheetOpen(false),
+  );
   useBackNavigation(step === 'cart', handleBackFromCart);
-  useBackNavigation(step === 'checkout', handleBackFromCheckout);
+  useBackNavigation(step === 'checkout' && !receiptPreviewOpen, handleBackFromCheckout);
   useBackNavigation(step === 'receipt', handleBackToGrid);
   useBackNavigation(receiptPreviewOpen, handleCloseReceiptPreview);
   useBackNavigation(Boolean(reviewLightbox), () => setReviewLightbox(null));
@@ -546,6 +612,7 @@ export function PilikartStoreView({
     setSelectedColor(product.colors[0] ?? null);
     setSelectedSize(product.sizes[0] ?? null);
     setQuantity(1);
+    setOptionSheetOpen(false);
     setBarangay(location);
     setGcashProofUrl(null);
     setGcashProofSummary(null);
@@ -1914,52 +1981,14 @@ export function PilikartStoreView({
           </div>
         ) : null}
 
-        <div className="fixed bottom-0 left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#E9D3A1] bg-white/95 px-3.5 pt-2.5 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-6px_24px_-12px_rgba(90,6,18,0.18)] space-y-2.5">
-          {/* Quantity Row right above split Add to Cart / Buy Now bar */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-[13px] font-bold text-[#1A1615]">Quantity</span>
-              <span className="rounded-full bg-[#FAF5EA] border border-[#E8DAC0] px-2 py-0.5 text-[10px] font-bold text-[#7A5416] tabular-nums">
-                Stock: {selectedProduct.stock}
-              </span>
-            </div>
-
-            {!outOfStock ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={quantity <= 1}
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  aria-label="Decrease quantity"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDD6D2] bg-white text-[#1A1615] disabled:opacity-40 cursor-pointer"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <span className="w-7 text-center font-display text-[15px] font-bold tabular-nums">
-                  {quantity}
-                </span>
-                <button
-                  type="button"
-                  disabled={quantity >= selectedProduct.stock}
-                  onClick={() => setQuantity((q) => Math.min(selectedProduct.stock, q + 1))}
-                  aria-label="Increase quantity"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDD6D2] bg-white text-[#1A1615] disabled:opacity-40 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <span className="text-[11px] font-bold text-[#B8142C]">Out of Stock</span>
-            )}
-          </div>
-
-          {/* Two Equal-Width Split Action Buttons */}
+        <div className="fixed bottom-0 left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#E9D3A1] bg-white/95 px-3.5 pt-2.5 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-6px_24px_-12px_rgba(90,6,18,0.18)]">
+          {/* Two Equal-Width Split Action Buttons that open the crisp Option Confirmation Sheet */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={outOfStock}
-              onClick={handleAddToCart}
-              className="press-tactile inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#D4AF37] bg-[#FFF8E6] px-3 text-[13px] font-extrabold text-[#7A5416] shadow-xs hover:bg-[#FFF0CC] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              onClick={() => setOptionSheetOpen(true)}
+              className="press-tactile inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#D4AF37] bg-[#FFF8E6] px-3 text-[13px] font-extrabold text-[#7A5416] shadow-xs hover:bg-[#FFF0CC] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Add to Cart</span>
@@ -1967,20 +1996,218 @@ export function PilikartStoreView({
             <button
               type="button"
               disabled={outOfStock}
-              onClick={() => {
-                setCheckoutSource('detail');
-                setBarangay(location);
-                setGcashProofUrl(null);
-                setGcashProofSummary(null);
-                setCheckoutError(null);
-                setStep('checkout');
-              }}
-              className="btn-shimmer-gold press-tactile inline-flex min-h-[46px] items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-3 text-[13px] font-extrabold text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              onClick={() => setOptionSheetOpen(true)}
+              className="btn-shimmer-gold press-tactile inline-flex min-h-[46px] items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-3 text-[13px] font-extrabold text-white shadow-sm active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {outOfStock ? 'Out of Stock' : 'Buy Now'}
             </button>
           </div>
         </div>
+
+        {/* Bottom Option Confirmation Sheet (matching Rewards Shop style) */}
+        {optionSheetOpen ? (
+          <div
+            key="pilikart-option-sheet"
+            className="fixed inset-0 z-[70] mx-auto flex w-full max-w-[430px] flex-col justify-end pointer-events-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm Pilikart item options"
+          >
+            <div
+              onClick={() => setOptionSheetOpen(false)}
+              aria-hidden="true"
+              className="absolute inset-0 bg-black/50 cursor-pointer pointer-events-auto"
+            />
+
+            <div className="relative z-10 flex max-h-[82dvh] flex-col rounded-t-3xl border-t border-[#E9D3A1] bg-[#FFFDF9] shadow-2xl pointer-events-auto">
+              {/* Sheet Header: Thumbnail, Peso Price, Stock & Close */}
+              <div className="flex items-start gap-3 border-b border-[#EFE6DC] p-4">
+                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#E9D3A1] bg-[#F5F1EE]">
+                  {photos[0] && !failedImages[photos[0]] ? (
+                    <img
+                      src={photos[0]}
+                      alt={selectedProduct.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[#B9AEA9]">
+                      <ShoppingBag className="h-7 w-7" aria-hidden="true" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-[22px] font-extrabold leading-none text-[#B8142C] tabular-nums">
+                    {formatPeso(selectedProduct.price_php)}
+                  </p>
+                  <p className="mt-1.5 text-[13px] font-semibold text-[#1A1615] line-clamp-2 leading-snug">
+                    {selectedProduct.name}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-[#7A6F6B] tabular-nums">
+                    {outOfStock ? 'Out of stock' : `${selectedProduct.stock} in stock`} · Qty: {quantity}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setOptionSheetOpen(false)}
+                  aria-label="Close options"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5DDD5] bg-white text-[#5E5552] hover:bg-[#FAF5EA] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Scrollable Color / Size Picker & Quantity Stepper */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-4 space-y-4">
+                {selectedProduct.colors.length === 0 && selectedProduct.sizes.length === 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-display text-[13px] font-bold text-[#1A1615]">Option</p>
+                      <span className="text-[12px] font-semibold text-[#B8142C]">Default</span>
+                    </div>
+                    <div className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B8142C] bg-[#FDF2F3] px-4 py-2 text-[13px] font-semibold text-[#B8142C] ring-1 ring-[#B8142C]/30">
+                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Default</span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {selectedProduct.colors.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-display text-[13px] font-bold text-[#1A1615]">Color</p>
+                          {selectedColor ? (
+                            <span className="text-[12px] font-semibold text-[#B8142C] truncate">
+                              {selectedColor}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedProduct.colors.map((color) => {
+                            const isSelected = selectedColor === color;
+                            return (
+                              <button
+                                key={color}
+                                type="button"
+                                onClick={() => setSelectedColor(color)}
+                                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#B8142C] bg-[#FDF2F3] text-[#B8142C] ring-1 ring-[#B8142C]/35'
+                                    : 'border-[#DDD6D2] bg-white text-[#1A1615] hover:border-[#B8142C]/50'
+                                }`}
+                              >
+                                {isSelected ? (
+                                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                ) : null}
+                                <span>{color}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {selectedProduct.sizes.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-display text-[13px] font-bold text-[#1A1615]">Size</p>
+                          {selectedSize ? (
+                            <span className="text-[12px] font-semibold text-[#B8142C] truncate">
+                              {selectedSize}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedProduct.sizes.map((size) => {
+                            const isSelected = selectedSize === size;
+                            return (
+                              <button
+                                key={size}
+                                type="button"
+                                onClick={() => setSelectedSize(size)}
+                                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#B8142C] bg-[#FDF2F3] text-[#B8142C] ring-1 ring-[#B8142C]/35'
+                                    : 'border-[#DDD6D2] bg-white text-[#1A1615] hover:border-[#B8142C]/50'
+                                }`}
+                              >
+                                {isSelected ? (
+                                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                ) : null}
+                                <span>{size}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+
+                <div className="flex items-center justify-between rounded-xl border border-[#EFE6DC] bg-white px-3.5 py-2.5 text-[13px]">
+                  <span className="font-semibold text-[#1A1615]">Quantity</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={quantity <= 1}
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      aria-label="Decrease quantity"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDD6D2] bg-white text-[#1A1615] disabled:opacity-40 cursor-pointer"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="w-7 text-center font-display text-[15px] font-bold tabular-nums">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={quantity >= selectedProduct.stock}
+                      onClick={() => setQuantity((q) => Math.min(selectedProduct.stock, q + 1))}
+                      aria-label="Increase quantity"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DDD6D2] bg-white text-[#1A1615] disabled:opacity-40 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Split Add to Cart / Proceed Buttons */}
+              <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-[#EFE6DC] bg-white px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  disabled={outOfStock}
+                  onClick={() => {
+                    handleAddToCart();
+                    setOptionSheetOpen(false);
+                  }}
+                  className="press-tactile inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#D4AF37] bg-[#FFF8E6] px-3 text-[13px] font-extrabold text-[#7A5416] shadow-xs hover:bg-[#FFF0CC] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Add to Cart</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={outOfStock}
+                  onClick={() => {
+                    setOptionSheetOpen(false);
+                    setCheckoutSource('detail');
+                    setBarangay(location);
+                    setGcashProofUrl(null);
+                    setGcashProofSummary(null);
+                    setCheckoutError(null);
+                    setStep('checkout');
+                  }}
+                  className="btn-shimmer-gold press-tactile inline-flex min-h-[48px] items-center justify-center rounded-xl bg-gradient-to-b from-[#C71A34] to-[#990F23] px-4 text-[14px] font-extrabold text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Proceed
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {/* Full-Screen Review Media Lightbox */}
         {reviewLightbox ? (
@@ -2063,19 +2290,34 @@ export function PilikartStoreView({
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={openCart}
-            aria-label={`Open cart (${cartBadgeCount} items)`}
-            className="press-tactile relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#FFE59B]/60 bg-black/20 text-white hover:bg-black/30 cursor-pointer"
-          >
-            <ShoppingCart className="h-4.5 w-4.5" aria-hidden="true" />
-            {cartBadgeCount > 0 ? (
-              <span className="absolute -top-1 -right-1 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white bg-gradient-to-b from-[#FFD86B] to-[#C98A00] px-1 text-[10px] font-extrabold text-[#5E0612] shadow-sm tabular-nums">
-                {cartBadgeCount > 99 ? '99+' : cartBadgeCount}
-              </span>
-            ) : null}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleRefreshAndShuffle()}
+              disabled={refreshingStore}
+              aria-label="Refresh and shuffle Pilikart Store"
+              title="Refresh & shuffle"
+              className="press-tactile inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#FFE59B]/60 bg-black/20 text-white hover:bg-black/30 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${refreshingStore ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={openCart}
+              aria-label={`Open cart (${cartBadgeCount} items)`}
+              className="press-tactile relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#FFE59B]/60 bg-black/20 text-white hover:bg-black/30 cursor-pointer"
+            >
+              <ShoppingCart className="h-4.5 w-4.5" aria-hidden="true" />
+              {cartBadgeCount > 0 ? (
+                <span className="absolute -top-1 -right-1 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white bg-gradient-to-b from-[#FFD86B] to-[#C98A00] px-1 text-[10px] font-extrabold text-[#5E0612] shadow-sm tabular-nums">
+                  {cartBadgeCount > 99 ? '99+' : cartBadgeCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -2168,7 +2410,7 @@ export function PilikartStoreView({
                       openProduct(product);
                     }
                   }}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-[#E9D3A1]/75 bg-white text-left transition-all hover:border-[#0F7B55] cursor-pointer card-elevated"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-[#E9D3A1]/80 bg-white text-left transition-all duration-150 hover:border-[#0F7B55] active:scale-[0.98] cursor-pointer card-elevated"
                 >
                   <div className="relative aspect-square w-full overflow-hidden bg-[#F6EFE4]">
                     <FadeProductImage

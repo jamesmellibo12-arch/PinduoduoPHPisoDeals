@@ -217,9 +217,48 @@ export async function fetchFreedomChatMessages(
   const { supabase, error } = requireClient();
   if (!supabase) return { status: 'not_configured', data: [], message: error };
 
-  const { data, error: rpcError } = await supabase.rpc('get_freedom_chat_messages', {
+  let { data, error: rpcError } = await supabase.rpc('get_freedom_chat_messages', {
     p_limit: limit,
   });
+
+  if (rpcError) {
+    const isMissingRpc =
+      rpcError.code === 'PGRST202' ||
+      rpcError.code === '42883' ||
+      /could not find the function|function .* does not exist/i.test(rpcError.message ?? '');
+
+    if (isMissingRpc) {
+      let directRes = await supabase
+        .from('freedom_messages')
+        .select('id, user_id, body, image_url, is_admin_badge, is_pinned, boost_reactions, created_at')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+
+      if (
+        directRes.error &&
+        (directRes.error.code === '42703' || directRes.error.code === 'PGRST204')
+      ) {
+        directRes = (await supabase
+          .from('freedom_messages')
+          .select('id, user_id, body, is_admin_badge, is_pinned, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit)) as typeof directRes;
+      }
+
+      if (!directRes.error) {
+        data = directRes.data;
+        rpcError = null;
+      } else if (isMissingTableError(directRes.error)) {
+        return { status: 'success', data: [] };
+      } else {
+        return {
+          status: 'error',
+          data: [],
+          message: formatSupabaseError(directRes.error, 'Could not load Freedom Chat messages.'),
+        };
+      }
+    }
+  }
 
   if (rpcError) {
     if (isMissingTableError(rpcError)) {

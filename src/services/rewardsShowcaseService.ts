@@ -342,11 +342,10 @@ export async function fetchPilikartPromoShowcase(): Promise<
     .maybeSingle();
 
   if (dbError) {
-    if (isMissingTableError(dbError)) {
+    if (isMissingTableError(dbError) || isMissingColumnError(dbError)) {
       return {
-        status: 'error',
-        data: null,
-        message: 'Table public.pilikart_promo_showcase is not created yet in Supabase.',
+        status: 'success',
+        data: { id: 1, left_video_url: null, right_photo_url: null },
       };
     }
     return {

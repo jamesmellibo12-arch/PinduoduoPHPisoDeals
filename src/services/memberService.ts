@@ -110,6 +110,13 @@ export async function fetchTodayCheckIn(userId: string): Promise<ServiceResult<D
     .maybeSingle();
 
   if (dbError) {
+    if (
+      dbError.code === 'PGRST205' ||
+      dbError.code === '42P01' ||
+      dbError.code === '42501'
+    ) {
+      return { status: 'success', data: null };
+    }
     return { status: 'error', data: null, message: formatDbError(dbError, 'Could not check status.') };
   }
   return { status: 'success', data: (data ?? null) as DailyCheckInRow | null };
@@ -838,6 +845,24 @@ export async function fetchNotifications(userId: string): Promise<ServiceResult<
     .limit(40);
 
   if (dbError) {
+    if (
+      dbError.code === 'PGRST205' ||
+      dbError.code === '42P01' ||
+      dbError.code === '42501'
+    ) {
+      return { status: 'success', data: [] };
+    }
+    if (dbError.code === '42703' || dbError.code === 'PGRST204') {
+      const retry = await supabase
+        .from('notifications')
+        .select('id, user_id, title, body, type, is_read, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(40);
+      if (!retry.error) {
+        return { status: 'success', data: (retry.data ?? []) as NotificationItem[] };
+      }
+    }
     return {
       status: 'error',
       data: [],
@@ -1485,6 +1510,17 @@ export async function fetchMyReferralInvites(
     .limit(50);
 
   if (dbError) {
+    if (dbError.code === '42703' || dbError.code === 'PGRST204') {
+      const retry = await supabase
+        .from('referral_invites')
+        .select('id, referrer_id, invited_user_id, referral_code, status, bonus_points_awarded, created_at')
+        .eq('referrer_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (!retry.error) {
+        return { status: 'success', data: (retry.data ?? []) as ReferralInvite[] };
+      }
+    }
     if (
       dbError.code === 'PGRST205' ||
       dbError.code === '42P01' ||
@@ -2026,16 +2062,122 @@ export async function submitVerifiedOrderReview(params: {
     safeMediaUrls.length > 0 ? (params.mediaType === 'video' ? 'video' : 'photo') : null;
 
   const { data, error: rpcError } = await supabase.rpc('submit_verified_order_review', {
+    p_comment: cleanComment,
+    p_media_type: safeMediaType,
+    p_media_urls: safeMediaUrls,
     p_order_id: params.orderId,
     p_product_id: params.productId,
-    p_store_type: params.storeType,
     p_rating: safeRating,
-    p_comment: cleanComment,
-    p_media_urls: safeMediaUrls,
-    p_media_type: safeMediaType,
+    p_store_type: params.storeType,
   });
 
   if (rpcError) {
+    const isMissingRpc =
+      rpcError.code === 'PGRST202' ||
+      rpcError.code === '42883' ||
+      /could not find the function|function .* does not exist/i.test(rpcError.message ?? '');
+
+    if (isMissingRpc) {
+      try {
+        const { data: userData } = await supabase.auth.getUser();
+        const userId = userData?.user?.id ?? null;
+        if (!userId) {
+          return {
+            status: 'error',
+            data: null,
+            message: 'Please sign in again before submitting your review.',
+          };
+        }
+
+        const primaryUrl = safeMediaUrls[0] ?? null;
+        const fullRow: Record<string, unknown> = {
+          order_id: params.orderId,
+          product_id: params.productId,
+          user_id: userId,
+          rating: safeRating,
+          comment: cleanComment,
+          media_url: primaryUrl,
+          media_urls: safeMediaUrls,
+          media_type: safeMediaType,
+          store_type: params.storeType,
+          status: 'Pending',
+        };
+        const minimalRow: Record<string, unknown> = {
+          order_id: params.orderId,
+          product_id: params.productId,
+          user_id: userId,
+          rating: safeRating,
+          comment: cleanComment,
+          media_url: primaryUrl,
+          media_type: safeMediaType,
+          status: 'Pending',
+        };
+
+        // Check for existing review row for this order so edits update cleanly even without a unique index
+        const existingRes = await supabase
+          .from('product_reviews')
+          .select('id')
+          .eq('order_id', params.orderId)
+          .eq('user_id', userId)
+          .limit(1)
+          .maybeSingle();
+
+        const existingId =
+          !existingRes.error && existingRes.data && typeof existingRes.data.id === 'string'
+            ? existingRes.data.id
+            : null;
+
+        const saveAttempt = async (payload: Record<string, unknown>) => {
+          if (existingId) {
+            return supabase
+              .from('product_reviews')
+              .update(payload)
+              .eq('id', existingId)
+              .select('id')
+              .maybeSingle();
+          }
+          return supabase
+            .from('product_reviews')
+            .insert(payload)
+            .select('id')
+            .maybeSingle();
+        };
+
+        let fallbackRes = await saveAttempt(fullRow);
+        if (
+          fallbackRes.error &&
+          (fallbackRes.error.code === '42703' ||
+            fallbackRes.error.code === 'PGRST204' ||
+            /media_urls|store_type/i.test(fallbackRes.error.message ?? ''))
+        ) {
+          fallbackRes = await saveAttempt(minimalRow);
+        }
+
+        if (fallbackRes.error) {
+          return {
+            status: 'error',
+            data: null,
+            message: formatDbError(fallbackRes.error, 'Could not submit your review.'),
+          };
+        }
+
+        const savedId =
+          fallbackRes.data && typeof fallbackRes.data.id === 'string'
+            ? fallbackRes.data.id
+            : existingId;
+        return {
+          status: 'success',
+          data: { review_id: savedId },
+        };
+      } catch (err) {
+        return {
+          status: 'error',
+          data: null,
+          message: err instanceof Error ? err.message : 'Could not submit your review.',
+        };
+      }
+    }
+
     return {
       status: 'error',
       data: null,
